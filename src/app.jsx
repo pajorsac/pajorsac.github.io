@@ -231,6 +231,7 @@ function analizar(v, records) {
   const t0 = startOfDay(now).getTime();
   const docs = DOCS.map(([key, nombre, corto]) => {
     const f = v.docs && v.docs[key];
+    if (f === 'NA') return { key, nombre, corto, fecha: null, dias: null, na: true, estado: 'verde' };
     if (!f) return { key, nombre, corto, fecha: null, dias: null, estado: 'rojo' };
     const [y, m, d] = f.split('-').map(Number);
     const dias = Math.round((new Date(y, m - 1, d).getTime() - t0) / DAY);
@@ -256,7 +257,7 @@ function analizar(v, records) {
   });
   const pendientes = recs.filter(r => r.tipo === 'mantenimiento' && r.estado === 'pendiente');
   const peor = componentes.slice().sort((x, y) => x.restante - y.restante)[0] || null;
-  const peorDoc = docs.slice().sort((x, y) => RANK[y.estado] - RANK[x.estado] || (x.dias ?? -1e9) - (y.dias ?? -1e9))[0];
+  const peorDoc = docs.slice().sort((x, y) => RANK[y.estado] - RANK[x.estado] || (x.na ? 1e9 : x.dias ?? -1e9) - (y.na ? 1e9 : y.dias ?? -1e9))[0];
   const estadoGeneral = ['rojo', 'ambar', 'verde'].find(e => [peor && peor.estado, peorDoc.estado, kmEstado, revEstado].includes(e));
   return { recs, ultima, promDia, diasSinLectura, revs, periodos, ultimaRev, ultimoPeriodo, enCurso, diasDesdeRev, tocaHoy, revEstado, kmEstado, componentes, docs, rend, alertaRend, gasto, meses, pendientes, peor, peorDoc, estadoGeneral, costoDe };
 }
@@ -348,16 +349,16 @@ async function crearExcel(db, data) {
   const orden = data.slice().sort((x, y) => x.v.placa.localeCompare(y.v.placa));
 
   hoja('Resumen', 'Resumen de flota', `${data.length} unidades · Límite: ${LIMITE_DIA} km × días entre revisiones`, [
-    { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Propietario', w: 18 }, { h: 'Tarjeta de propiedad', w: 18 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
     { h: 'Día de revisión', w: 12 }, { h: 'Última revisión', w: 13, fmt: F.fecha }, { h: 'Días desde revisión', w: 11, num: 1 }, { h: 'Estado revisión', w: 13 },
     { h: 'Último periodo (días)', w: 11, num: 1 }, { h: 'Recorrido último periodo', w: 14, num: 1, fmt: F.km }, { h: 'Límite del periodo', w: 13, num: 1, fmt: F.km }, { h: 'Diferencia', w: 12, num: 1, fmt: '+#,##0" km";-#,##0" km";0' }, { h: 'Estado kilometraje', w: 13 },
     { h: 'Pieza más urgente', w: 20 }, { h: 'KM restantes', w: 12, num: 1, fmt: '#,##0;[Red]-#,##0' }, { h: 'Documento más próximo', w: 22 }, { h: 'Días para vencer', w: 11, num: 1 },
     { h: 'Gasto del mes', w: 14, num: 1, fmt: F.sol }, { h: 'Gasto total', w: 14, num: 1, fmt: F.sol },
   ], orden.map(({ v, a }) => { const up = a.ultimoPeriodo; return {
-    v: [v.placa, `${v.marca} ${v.modelo} ${v.anio}`, v.conductor, ESTADO_TXT[a.estadoGeneral], v.kmActual, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', a.ultimaRev ? xd(startOfDay(a.ultimaRev.t)) : null, a.diasDesdeRev, a.tocaHoy ? 'Le toca hoy' : ESTADO_TXT[a.revEstado],
+    v: [v.placa, `${v.marca} ${v.modelo} ${v.anio}`.trim(), v.conductor, v.propietario || '', v.tarjeta || '', ESTADO_TXT[a.estadoGeneral], v.kmActual, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', a.ultimaRev ? xd(startOfDay(a.ultimaRev.t)) : null, a.diasDesdeRev, a.tocaHoy ? 'Le toca hoy' : ESTADO_TXT[a.revEstado],
       up ? up.dias : null, up ? up.km : null, up ? up.limite : null, up ? up.exceso : null, up ? (up.exceso > 0 ? 'Excedió' : 'Dentro') : '',
       a.peor ? a.peor.nombre : '', a.peor ? a.peor.restante : null, a.peorDoc ? a.peorDoc.nombre : '', a.peorDoc ? a.peorDoc.dias : null, (a.meses[mes] || {}).total || 0, a.gasto.total],
-    p: { 0: a.estadoGeneral, 3: a.estadoGeneral, 8: a.revEstado, 13: up ? (up.exceso > 0 ? 'rojo' : 'verde') : null, 15: a.peor && a.peor.estado, 17: a.peorDoc && a.peorDoc.estado } }; }), [18, 19]);
+    p: { 0: a.estadoGeneral, 5: a.estadoGeneral, 10: a.revEstado, 15: up ? (up.exceso > 0 ? 'rojo' : 'verde') : null, 17: a.peor && a.peor.estado, 19: a.peorDoc && a.peorDoc.estado } }; }), [20, 21]);
 
   const per = [];
   orden.forEach(({ v, a }) => a.periodos.forEach(p => per.push({ v, p })));
@@ -379,7 +380,7 @@ async function crearExcel(db, data) {
   orden.forEach(({ v, a }) => a.docs.forEach(d => docs.push({ v, d })));
   hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Documento', w: 26 }, { h: 'Vence', w: 13, fmt: F.fecha }, { h: 'Días restantes', w: 11, num: 1 }, { h: 'Estado', w: 14 },
-  ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, xdia(v.docs && v.docs[d.key]), d.dias, d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
+  ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, d.na ? null : xdia(v.docs && v.docs[d.key]), d.dias, d.na ? 'No aplica' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
 
   const gm = [];
   orden.forEach(({ v, a }) => Object.keys(a.meses).sort().forEach(k => gm.push({ v, k, m: a.meses[k] })));
@@ -415,8 +416,8 @@ const cacheGet = k => { try { const r = localStorage.getItem(k); return r ? JSON
 const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 const cacheDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
 
-const vToDb = v => ({ placa: v.placa, marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, activo: true });
-const vFromDb = r => ({ placa: r.placa, marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {} });
+const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, activo: true });
+const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {} });
 const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
 const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
 
@@ -743,7 +744,7 @@ function Buscador({ data, onOpen, q, setQ }) {
   const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
   const n = norm(q).trim();
   const sug = !n ? [] : data.map(({ v, a }) => {
-    const campos = [[v.placa, 'Placa'], [v.conductor, 'Conductor'], [`${v.marca} ${v.modelo} ${v.anio}`, 'Vehículo']];
+    const campos = [[v.placa, 'Placa'], [v.conductor, 'Conductor'], [`${v.marca} ${v.modelo} ${v.anio}`, 'Vehículo'], [v.propietario || '', 'Propietario']];
     const hit = campos.find(([t]) => norm(t).replace(/-/g, '').includes(n.replace(/-/g, '')));
     if (!hit) return null;
     const score = norm(hit[0]).replace(/-/g, '').startsWith(n.replace(/-/g, '')) ? 0 : 1;
@@ -757,7 +758,7 @@ function Buscador({ data, onOpen, q, setQ }) {
         <Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={q} onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={e => { if (!sug.length) return; if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((idx + 1) % sug.length); } if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((idx - 1 + sug.length) % sug.length); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[idx]); } if (e.key === 'Escape') setOpen(false); }}
-          placeholder="Buscar placa, conductor o modelo…" aria-label="Buscar vehículo" role="combobox" aria-expanded={open && sug.length > 0} className={inputCls + ' pl-10 pr-10'} />
+          placeholder="Buscar placa, conductor, modelo o propietario…" aria-label="Buscar vehículo" role="combobox" aria-expanded={open && sug.length > 0} className={inputCls + ' pl-10 pr-10'} />
         {q && <button onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button>}
       </div>
       {open && sug.length > 0 && (
@@ -789,7 +790,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   const mesActual = monthKey(Date.now());
   const totalMes = data.reduce((s, d) => s + ((d.a.meses[mesActual] || {}).total || 0), 0);
   const nq = norm(q).replace(/-/g, '').trim();
-  const lista = data.filter(({ v, a }) => (fil === 'todos' || a.estadoGeneral === fil) && (!nq || [v.placa, v.conductor, `${v.marca} ${v.modelo} ${v.anio}`].some(t => norm(t).replace(/-/g, '').includes(nq))))
+  const lista = data.filter(({ v, a }) => (fil === 'todos' || a.estadoGeneral === fil) && (!nq || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo} ${v.anio}`].some(t => norm(t).replace(/-/g, '').includes(nq))))
     .sort((x, y) => RANK[y.a.estadoGeneral] - RANK[x.a.estadoGeneral] || x.v.placa.localeCompare(y.v.placa));
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
@@ -854,7 +855,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
               <button key={v.placa} onClick={() => onOpen(v.placa)} className={`w-full text-left bg-white rounded-2xl border-2 p-3 flex items-center gap-3 ${a.estadoGeneral === 'rojo' ? 'border-red-300' : a.estadoGeneral === 'ambar' ? 'border-amber-300' : 'border-slate-200'}`}>
                 <span className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center border ${COLORS[a.estadoGeneral].card}`}><EstadoIcon estado={a.estadoGeneral} className="w-6 h-6" /></span>
                 <div className="flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><Plate placa={v.placa} /><span className="text-sm text-slate-600">{v.marca} {v.modelo} · {v.conductor}</span></div>
+                  <div className="flex flex-wrap items-center gap-2"><Plate placa={v.placa} /><span className="text-sm text-slate-600">{[`${v.marca} ${v.modelo}`.trim(), v.conductor || 'Sin conductor', v.propietario].filter(Boolean).join(' · ')}</span></div>
                   <p className="text-sm mt-1"><b>{fmt(v.kmActual)} km</b> · <span className={COLORS[a.kmEstado].text + ' font-semibold'}>{periodoTxt(a)}</span></p>
                   <p className="text-xs text-slate-600 mt-0.5"><span className={COLORS[a.revEstado].text + ' font-semibold'}>Revisión: {revTxt(a).toLowerCase()}</span>{a.peor ? ` · ${a.peor.nombre}: ${a.peor.restante < 0 ? 'vencido ' + fmt(-a.peor.restante) : 'faltan ' + fmt(a.peor.restante)} km` : ''}{a.peorDoc && a.peorDoc.estado !== 'verde' ? ` · ${a.peorDoc.corto}: ${a.peorDoc.dias == null ? 'sin fecha' : a.peorDoc.dias < 0 ? 'vencido' : a.peorDoc.dias + ' d'}` : ''}</p>
                 </div>
@@ -931,7 +932,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
 }
 
 function EstadoFlota({ data, onOpen, toast }) {
-  const docCorto = d => d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
+  const docCorto = d => d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
   const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; } });
   const GRUPOS = [
     { t: 'Kilometraje y revisiones', icon: Gauge, items: [
@@ -946,7 +947,7 @@ function EstadoFlota({ data, onOpen, toast }) {
       { k: 'presup', titulo: 'Presupuestos por aprobar', nivel: 'ambar', f: a => a.pendientes.length ? a.pendientes.map(p => soles(p.costo)).join(', ') : null },
     ] },
     { t: 'Documentos', icon: FileText, items: [
-      docInd('docsv', 'Vencidos o sin fecha', d => d.dias == null || d.dias < 0, 'rojo'),
+      docInd('docsv', 'Vencidos o sin fecha', d => !d.na && (d.dias == null || d.dias < 0), 'rojo'),
       docInd('hoy', 'Vencen hoy', d => d.dias === 0, 'rojo'),
       docInd('d7', 'Vencen en 7 días', d => d.dias != null && d.dias > 0 && d.dias <= 7, 'ambar'),
       docInd('d30', 'Vencen en 8 a 30 días', d => d.dias != null && d.dias > 7 && d.dias <= 30, 'ambar'),
@@ -1001,7 +1002,7 @@ function EstadoFlota({ data, onOpen, toast }) {
                 <Cell estado={a.revEstado}>{a.diasDesdeRev == null ? 'Sin dato' : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev)}</Cell>
                 <Cell estado={a.kmEstado}>{p ? `${fmt(p.km)}/${fmt(p.limite)} (${p.dias} d)` : '—'}</Cell>
                 {a.peor ? <Cell estado={a.peor.estado}>{a.peor.nombre}: {a.peor.restante < 0 ? `−${fmt(-a.peor.restante)}` : fmt(a.peor.restante)} km</Cell> : <td className="px-2 py-2">—</td>}
-                {a.docs.map(d => <Cell key={d.key} estado={d.estado}>{d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'}</Cell>)}
+                {a.docs.map(d => <Cell key={d.key} estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'}</Cell>)}
               </tr>); })}
           </tbody>
         </table>
@@ -1032,7 +1033,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
             <OfflineBadge online={online} />
           </div>
           <div className="flex items-end justify-between mt-2 gap-3">
-            <div><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{v.marca} {v.modelo} {v.anio} · {v.conductor}</p></div>
+            <div><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div>
             <div className="text-right"><p className="text-xs text-zinc-400">KM actual</p><p className="font-display font-extrabold text-2xl nowrap">{fmt(v.kmActual)}</p></div>
           </div>
         </div>
@@ -1090,8 +1091,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
             {a.docs.map(d => (
               <div key={d.key} className="flex items-center gap-3 p-3">
                 {(() => { const I = DOC_ICON[d.key] || FileText; return <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border`}><I className="w-5 h-5" /></span>; })()}
-                <div className="flex-1"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada · use Editar vehículo'}</p></div>
-                <Pill estado={d.estado}>{d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
+                <div className="flex-1"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.na ? 'No aplica a esta unidad (GLP)' : d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada · use Editar vehículo'}</p></div>
+                <Pill estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
               </div>
             ))}
           </div>
@@ -1517,7 +1518,7 @@ function EntregaForm({ v, onClose, onSave }) {
 }
 
 function EditForm({ v, onClose, onSave, onDelete }) {
-  const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
+  const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: String(c.frecuencia), ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
   const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -1530,13 +1531,15 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === '')) return setErr('Revise frecuencias y último KM de cada componente.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
     const docs = Object.fromEntries(DOC_KEYS.map(k => [k, f[k]]));
-    const patch = { marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
+    const patch = { marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
     const cambios = [];
     if (patch.conductor !== v.conductor) cambios.push(`Conductor: ${v.conductor} → ${patch.conductor}`);
     if (patch.telefono !== (v.telefono || '')) cambios.push('Celular actualizado');
+    if (patch.propietario !== (v.propietario || '')) cambios.push(`Propietario: ${patch.propietario || 'sin dato'}`);
+    if (patch.tarjeta !== (v.tarjeta || '')) cambios.push(`Tarjeta de propiedad: ${patch.tarjeta || 'sin dato'}`);
     if (String(patch.diaRevision) !== String(v.diaRevision ?? '')) cambios.push(`Día de revisión: ${patch.diaRevision === '' ? 'sin definir' : DIAS_SEM[patch.diaRevision]}`);
     if (kmCambio) cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
-    DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k]) cambios.push(`${n}: vence ${docs[k] || 'sin fecha'}`); });
+    DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
     comps.forEach(c => { const o = v.componentes[c.key]; if (Number(c.frecuencia) !== o.frecuencia) cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia)} km`); if (Number(c.ultimoKm) !== o.ultimoKm) cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
     if (patch.marca !== v.marca || patch.modelo !== v.modelo || String(patch.anio) !== String(v.anio)) cambios.push(`Vehículo: ${patch.marca} ${patch.modelo} ${patch.anio}`);
     onSave(patch, cambios.join(' · '), kmCambio ? kmN : null);
@@ -1550,13 +1553,18 @@ function EditForm({ v, onClose, onSave, onDelete }) {
         <Field label="KM actual"><input inputMode="numeric" value={f.km} onChange={e => setF({ ...f, km: e.target.value.replace(/\D/g, '') })} className={inputCls} /></Field>
       </div>
       {kmCambio && <Field label="Motivo de la corrección de KM" hint="Queda registrado en el historial."><input value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls} placeholder="Ej. error de digitación" /></Field>}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Field label="Color"><input value={f.color} onChange={set('color')} className={inputCls} /></Field>
+        <Field label="Propietario"><input value={f.propietario} onChange={set('propietario')} className={inputCls} /></Field>
+        <Field label="Tarjeta de propiedad a nombre de"><input value={f.tarjeta} onChange={set('tarjeta')} className={inputCls} /></Field>
+      </div>
       <Field label="Conductor asignado" hint="El cambio queda en el historial."><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
       <Field label="Celular del conductor (WhatsApp)"><input inputMode="tel" value={f.telefono} onChange={set('telefono')} className={inputCls} placeholder="51 9__ ___ ___" /></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-2">Vencimiento de documentos</span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {DOCS.map(([k, n]) => <Field key={k} label={n}><input type="date" value={f[k]} onChange={set(k)} className={inputCls} /></Field>)}
+          {DOCS.map(([k, n]) => <Field key={k} label={n}><div className="flex items-center gap-2"><input type="date" value={f[k] === 'NA' ? '' : f[k]} disabled={f[k] === 'NA'} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f[k] === 'NA'} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>)}
         </div>
       </div>
       <div>
@@ -1583,7 +1591,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
 }
 
 function AltaForm({ db, onClose, onSave }) {
-  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), conductor: '', telefono: '', diaRevision: '', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', conductor: '', telefono: '', diaRevision: '', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
   const [err, setErr] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const submit = () => {
@@ -1593,7 +1601,7 @@ function AltaForm({ db, onClose, onSave }) {
     if (!f.marca || !f.modelo || !f.conductor) return setErr('Complete marca, modelo y conductor.');
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
     const km = Number(f.km); const hoy = new Date().toISOString();
-    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, f[k]])),
+    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, f[k]])),
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
   };
   return (
@@ -1604,6 +1612,11 @@ function AltaForm({ db, onClose, onSave }) {
         <Field label="Modelo"><input value={f.modelo} onChange={set('modelo')} className={inputCls} /></Field>
         <Field label="Año"><input inputMode="numeric" value={f.anio} onChange={set('anio')} className={inputCls} /></Field>
         <Field label="KM actual"><input inputMode="numeric" value={f.km} onChange={e => setF({ ...f, km: e.target.value.replace(/\D/g, '') })} className={inputCls} /></Field>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Field label="Color"><input value={f.color} onChange={set('color')} className={inputCls} /></Field>
+        <Field label="Propietario"><input value={f.propietario} onChange={set('propietario')} className={inputCls} /></Field>
+        <Field label="Tarjeta de propiedad a nombre de"><input value={f.tarjeta} onChange={set('tarjeta')} className={inputCls} /></Field>
       </div>
       <Field label="Conductor asignado"><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
       <Field label="Celular del conductor (opcional)"><input inputMode="tel" value={f.telefono} onChange={set('telefono')} className={inputCls} placeholder="51 9__ ___ ___" /></Field>
