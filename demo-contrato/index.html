@@ -159,7 +159,7 @@ function datos() {
     arrNombre: a.nombre, nombre: c.nombre.toUpperCase(), dni: c.dni, civil: c.civil, domicilio: c.domicilio.toUpperCase(), cel: c.cel, ref: c.ref, refRel: c.refRel,
     renta: c.renta, rentaL: letras(c.renta), garantia: c.garantia, garantiaL: letras(c.garantia), plazo: c.plazo, plazoL: letras(c.plazo), plazoU: plazoU(c), fin: fLarga(fin),
     pen3: c.renta * 3, pen3L: letras(c.renta * 3), pen2: c.renta * 2, pen2L: letras(c.renta * 2), km: fmtKm(u.kmActual), dia: DIAS[c.dia], horario: c.horario,
-    firma: `${ini.getDate()} días del mes de ${MESES[ini.getMonth()].charAt(0).toUpperCase() + MESES[ini.getMonth()].slice(1)} de ${ini.getFullYear()}`
+    firma: `${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${MESES[ini.getMonth()].charAt(0).toUpperCase() + MESES[ini.getMonth()].slice(1)} de ${ini.getFullYear()}`
   };
 }
 /* Plantilla: texto de su contrato; [x] = dato del conductor/contrato (amarillo), {x} = dato fijo de la unidad (verde) */
@@ -197,7 +197,7 @@ function clausulas(d) {
 }
 function contratoHTML(d, conFirmas) {
   const cs = clausulas(d).map(([t, txt, nuevo]) => `<div class="${nuevo ? 'nuevo' : ''}">${t ? `<p class="cl">${esc(t)}${nuevo ? ' <span class="pill">Cláusula nueva sugerida · revisar con abogado</span>' : ''}</p>` : ''}<p>${txt}</p></div>`).join('');
-  return `<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>${cs}<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <mark>${esc(d.firma)}</mark>.</p>
+  return `<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>${cs}<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO <mark>${esc(d.firma)}</mark>.</p>
   <div class="firmas"><div>${conFirmas && st.firmaArr ? `<img src="${st.firmaArr}" alt="Firma del arrendador">` : '<div style="height:70px"></div>'}<div class="ln">EL ARRENDADOR<br>${esc(d.arrNombre)}</div></div>
   <div>${conFirmas && st.firmaCond ? `<img src="${st.firmaCond}" alt="Firma del arrendatario">` : '<div style="height:70px"></div>'}<div class="ln">EL ARRENDATARIO<br>${esc(d.nombre)} · DNI ${esc(d.dni)}</div></div></div>`;
 }
@@ -347,7 +347,7 @@ function hojas(d) {
   return grupos.map(([a, b], i) => {
     const txt = cs.slice(a, b).map(([t, x]) => `${t ? `<p class="cl">${esc(t)}</p>` : ''}<p>${x}</p>`).join('').replace(/<mark[^>]*>/g, '<b>').replace(/<\/mark>/g, '</b>');
     const ult = i === grupos.length - 1;
-    return `<div class="hoja" style="padding-left:8%"><div class="txt">${i === 0 ? '<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>' : ''}${txt}${ult ? `<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <b>${esc(d.firma)}</b>.</p>
+    return `<div class="hoja" style="padding-left:8%"><div class="txt">${i === 0 ? '<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>' : ''}${txt}${ult ? `<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO <b>${esc(d.firma)}</b>.</p>
       <div class="fin"><div><div class="sg">${st.firmaArr ? `<img src="${st.firmaArr}" alt="">` : ''}</div><div class="ln">OSCAR MINAYA<br>EL ARRENDADOR · ${esc(arrName)}</div></div>
       <div><div class="sg">${st.firmaCond ? `<img src="${st.firmaCond}" alt="">` : ''}${st.huella ? `<img class="h" src="${st.huella}" alt="">` : ''}</div><div class="ln">EL ARRENDATARIO<br>${esc(d.nombre)} · DNI ${esc(d.dni)}</div></div></div>` : ''}</div><span class="nro">Hoja ${i + 1} de 4 · CTR-${esc(UNIDAD.placa)}</span></div>`;
   }).join('') + `<div class="hoja" style="aspect-ratio:auto;padding:6%"><div class="txt"><h4>ANEXOS</h4><p>1. Foto del DNI (ambos lados) · 2. Foto de la licencia de conducir · 3. Check list de entrega de la unidad (documentos, accesorios, KM, combustible y observaciones), firmado por el conductor y el responsable · 4. Constancia electrónica de firma.</p></div></div>`;
