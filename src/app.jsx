@@ -811,8 +811,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
 
   return (
     <div className="min-h-[100dvh]">
-      <header className="bg-black text-white px-4 py-3 sticky top-0 z-20 border-b-2 border-[#c9962b]">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <header className="bg-black text-white px-4 lg:px-8 py-3 sticky top-0 z-20 border-b-2 border-[#c9962b]">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2"><img src={LOGO} alt="Pajor" className="w-16 h-12 object-contain" /><div><p className="text-xs text-[#e3b54a] font-semibold">Pajor SAC</p><h1 className="font-display font-extrabold text-xl chrome">Control de flota</h1></div></div>
           <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{esGer ? 'Gerencia' : 'Personal'}</button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
@@ -821,17 +821,17 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
               <button onClick={() => { setMenu(false); onExit(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2 text-red-700"><LogOut className="w-4 h-4" />Cerrar sesión</button>
             </div>}</div></div>
         </div>
-        <div className="sm:hidden max-w-3xl mx-auto mt-1"><OfflineBadge online={online} /></div>
-        <nav className="max-w-3xl mx-auto mt-2 -mb-3 grid grid-cols-5" aria-label="Secciones">
+        <div className="sm:hidden max-w-[1440px] mx-auto mt-1"><OfflineBadge online={online} /></div>
+        <nav className="max-w-[1440px] mx-auto mt-2 -mb-3 grid grid-cols-5 lg:flex lg:gap-2" aria-label="Secciones">
           {TABS_PANEL.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k; return (
-            <button key={k} onClick={() => cambiarTab(k)} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
+            <button key={k} onClick={() => cambiarTab(k)} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
               <span className="relative"><I className="w-5 h-5 sm:w-5 sm:h-5" />{badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}</span>
               {l}
               {on && <span className="absolute bottom-0 left-2 right-2 h-[3px] rounded-t bg-[#e3b54a]" />}
             </button>); })}
         </nav>
       </header>
-      <main className="max-w-3xl mx-auto px-4 mt-4 space-y-6 pb-12">
+      <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-6 pb-12">
         {tab === 'inicio' && <>
         <section className="grid grid-cols-2 gap-2">
           <button onClick={() => setModal('masiva')} className="min-h-[88px] rounded-2xl bg-black text-white p-3 text-left ring-1 ring-[#c9962b] flex flex-col justify-between"><ListChecks className="w-7 h-7 text-[#e3b54a]" /><span className="font-display font-extrabold leading-tight">Registrar revisiones / KM de la flota</span></button>
@@ -849,8 +849,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
               <button key={k} onClick={() => setFil(k)} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{k !== 'todos' ? <EstadoIcon estado={k} className="w-4 h-4" /> : <Car className="w-4 h-4" />}{l} <span className="opacity-70">{c}</span></button>
             ))}
           </div>
-          <div className="space-y-2">
-            {lista.length === 0 && <p className="text-slate-500 text-center py-6 bg-white rounded-xl border">Ningún vehículo coincide con la búsqueda.</p>}
+          <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2">
+            {lista.length === 0 && <p className="lg:col-span-2 2xl:col-span-3 text-slate-500 text-center py-6 bg-white rounded-xl border">Ningún vehículo coincide con la búsqueda.</p>}
             {lista.map(({ v, a }) => (
               <button key={v.placa} onClick={() => onOpen(v.placa)} className={`w-full text-left bg-white rounded-2xl border-2 p-3 flex items-center gap-3 ${a.estadoGeneral === 'rojo' ? 'border-red-300' : a.estadoGeneral === 'ambar' ? 'border-amber-300' : 'border-slate-200'}`}>
                 <span className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center border ${COLORS[a.estadoGeneral].card}`}><EstadoIcon estado={a.estadoGeneral} className="w-6 h-6" /></span>
@@ -869,7 +869,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
         <section>
           <h2 className="font-display font-extrabold text-xl mb-2 flex items-center gap-2"><Receipt className="w-6 h-6 text-[#a87a1c]" />Presupuestos de taller por aprobar</h2>
           {pendientes.length === 0 ? <p className="text-slate-500 bg-white rounded-xl p-3 border">No hay presupuestos pendientes.</p> : (
-            <div className="space-y-2">{pendientes.map(p => (
+            <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2 items-start">{pendientes.map(p => (
               <div key={p.id} className="bg-white rounded-2xl border-2 border-amber-300 p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2"><div><p className="font-bold">{p.placa} · {p.pieza}{p.posicion ? ' (' + p.posicion + ')' : ''}</p><p className="text-sm text-slate-600">{p.taller || 'Sin taller'} · {fmt(p.km)} km · {fLarga(p.fecha)}</p></div><p className="font-display font-extrabold text-xl nowrap">{soles(p.costo)}</p></div>
                 {p.descripcion && <p className="text-sm text-slate-700">{p.descripcion}</p>}
@@ -883,7 +883,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
         {tab === 'gastos' && <>
         <section>
           <div className="flex items-baseline justify-between gap-2 mb-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto acumulado por placa</h2><p className="text-sm text-slate-600">Este mes: <b className="nowrap">{soles(totalMes)}</b> · Total: <b className="nowrap">{soles(totalFlota)}</b></p></div>
-          <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
+          <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 grid lg:grid-cols-2 2xl:grid-cols-3 gap-x-8 gap-y-4">
             {data.slice().sort((x, y) => y.a.gasto.total - x.a.gasto.total).map(({ v, a }) => {
               const g = a.gasto; const w = x => (x / maxG * 100) + '%';
               return (
@@ -894,11 +894,11 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
                 </button>
               );
             })}
-            <div className="flex flex-wrap gap-3 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-[#c9962b] inline-block" />Mantenimiento</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-zinc-400 inline-block" />Combustible</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-red-500 inline-block" />Papeletas</span><span>Toque una placa para ver el gasto por mes.</span></div>
+            <div className="lg:col-span-2 2xl:col-span-3 flex flex-wrap gap-3 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-[#c9962b] inline-block" />Mantenimiento</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-zinc-400 inline-block" />Combustible</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-red-500 inline-block" />Papeletas</span><span>Toque una placa para ver el gasto por mes.</span></div>
           </div>
         </section>
         </>}
-        {tab === 'mas' && <>
+        {tab === 'mas' && <div className="grid lg:grid-cols-2 gap-6 items-start">
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Download className="w-5 h-5 text-[#a87a1c]" />Exportar y respaldo</h2>
           <Btn variant="dark" className="w-full" onClick={excel} disabled={busy}><FileSpreadsheet className="w-5 h-5" />{busy ? 'Generando…' : 'Reporte Excel completo (.xlsx)'}</Btn>
@@ -914,7 +914,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
             <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b> · {esGer ? 'Gerencia' : 'Personal'}</p>
             <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={api.clave}><Lock className="w-5 h-5" />Cambiar contraseña</Btn><Btn variant="ghost" className="text-red-700" onClick={onExit}><LogOut className="w-5 h-5" />Cerrar sesión</Btn></div>
           </section>
-        </>}
+        </div>}
       </main>
 
       {modal === 'masiva' && <LecturaMasiva db={db} data={data} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); setModal(null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
@@ -977,7 +977,7 @@ function EstadoFlota({ data, onOpen, toast }) {
         <div className="h-3 rounded-full overflow-hidden flex mt-3 bg-zinc-800">{['rojo', 'ambar', 'verde'].map(e => <div key={e} className={COLORS[e].dot} style={{ width: (c(e) / total * 100) + '%' }} />)}</div>
         <p className="text-xs text-zinc-400 mt-2">{data.length} unidades · cada unidad toma el color de su alerta más grave.</p>
       </div>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 2xl:grid-cols-4 gap-3 items-start">
         {res.map(g => { const I = g.icon; return (
           <div key={g.t} className="bg-white rounded-2xl border-2 border-slate-200 overflow-hidden">
             <h3 className="font-display font-extrabold px-3 pt-3 pb-1 flex items-center gap-2"><I className="w-5 h-5 text-[#a87a1c]" />{g.t}</h3>
@@ -1026,8 +1026,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
 
   return (
     <div className="min-h-[100dvh] pb-12">
-      <header className="bg-black text-white px-4 pt-3 pb-4 sticky top-0 z-20 border-b-2 border-[#c9962b]">
-        <div className="max-w-3xl mx-auto">
+      <header className="bg-black text-white px-4 lg:px-8 pt-3 pb-4 sticky top-0 z-20 border-b-2 border-[#c9962b]">
+        <div className="max-w-[1440px] mx-auto">
           <div className="flex items-center justify-between gap-2">
             <button onClick={onBack} className="min-h-[44px] pr-3 rounded-lg font-semibold inline-flex items-center gap-1"><ChevronLeft className="w-6 h-6 text-[#e3b54a]" />Flota</button>
             <OfflineBadge online={online} />
@@ -1039,7 +1039,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 mt-4 space-y-5">
+      <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5">
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <ActionBtn icon={CalendarCheck} title="Revisión / KM" sub={revTxt(a)} onClick={() => setModal('lectura')} hot={a.revEstado !== 'verde'} />
           <ActionBtn icon={Wrench} title="Mantenimiento" sub="Taller y repuestos" onClick={() => setModal('mant')} />
@@ -1060,12 +1060,30 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
           </div>
         </div>
 
-        {vtab === 'resumen' && <>
+        {vtab === 'resumen' && <div className="grid lg:grid-cols-2 gap-5 items-start">
+        <div className="space-y-5">
         <ControlKm v={v} a={a} />
 
+
+        <section>
+          <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Documentos del vehículo</h3>
+          <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y divide-slate-200">
+            {a.docs.map(d => (
+              <div key={d.key} className="flex items-center gap-3 p-3">
+                {(() => { const I = DOC_ICON[d.key] || FileText; return <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border`}><I className="w-5 h-5" /></span>; })()}
+                <div className="flex-1"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.na ? 'No aplica a esta unidad (GLP)' : d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada · use Editar vehículo'}</p></div>
+                <Pill estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {a.alertaRend && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900"><p className="font-bold flex items-center gap-2"><TrendingDown className="w-5 h-5" />Rendimiento bajó {Math.round(a.alertaRend.caida * 100)}%</p><p className="text-sm">Última carga: {a.alertaRend.ultimo.toFixed(1)} km/gal vs promedio {a.alertaRend.promedio.toFixed(1)} km/gal. Revise presión de llantas, filtros o fugas.</p></div>}
+        </div>
+        <div className="space-y-5">
         <section>
           <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><Wrench className="w-5 h-5 text-[#a87a1c]" />Semáforo mecánico</h3>
-          <div className="grid sm:grid-cols-2 gap-2">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
             {a.componentes.slice().sort((x, y) => x.restante - y.restante).map(c => {
               const col = COLORS[c.estado]; const I = c.icon;
               return (
@@ -1084,28 +1102,14 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
             })}
           </div>
         </section>
-
-        <section>
-          <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Documentos del vehículo</h3>
-          <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y divide-slate-200">
-            {a.docs.map(d => (
-              <div key={d.key} className="flex items-center gap-3 p-3">
-                {(() => { const I = DOC_ICON[d.key] || FileText; return <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border`}><I className="w-5 h-5" /></span>; })()}
-                <div className="flex-1"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.na ? 'No aplica a esta unidad (GLP)' : d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada · use Editar vehículo'}</p></div>
-                <Pill estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {a.alertaRend && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900"><p className="font-bold flex items-center gap-2"><TrendingDown className="w-5 h-5" />Rendimiento bajó {Math.round(a.alertaRend.caida * 100)}%</p><p className="text-sm">Última carga: {a.alertaRend.ultimo.toFixed(1)} km/gal vs promedio {a.alertaRend.promedio.toFixed(1)} km/gal. Revise presión de llantas, filtros o fugas.</p></div>}
-        </>}
+        </div>
+        </div>}
         {vtab === 'historial' && <Historial a={a} />}
-        {vtab === 'graficos' && <>
+        {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
 
         <div ref={gastosRef}><GastoMensual meses={a.meses} /></div>
-        </>}
+        </div>}
       </main>
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
