@@ -1097,8 +1097,18 @@
                                     React.createElement(LogOut, { className: "w-4 h-4" }),
                                     "Cerrar sesi\u00F3n"))))),
                 React.createElement("div", { className: "sm:hidden max-w-3xl mx-auto mt-1" },
-                    React.createElement(OfflineBadge, { online: online }))),
-            React.createElement("main", { className: "max-w-3xl mx-auto px-4 mt-4 space-y-6 pb-28" },
+                    React.createElement(OfflineBadge, { online: online })),
+                React.createElement("nav", { className: "max-w-3xl mx-auto mt-2 -mb-3 grid grid-cols-5", "aria-label": "Secciones" }, TABS_PANEL.map(([k, l, I]) => {
+                    const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0;
+                    const on = tab === k;
+                    return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "aria-current": on ? 'page' : undefined, className: `relative min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}` },
+                        React.createElement("span", { className: "relative" },
+                            React.createElement(I, { className: "w-5 h-5 sm:w-5 sm:h-5" }),
+                            badge > 0 && React.createElement("span", { className: "absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center" }, badge)),
+                        l,
+                        on && React.createElement("span", { className: "absolute bottom-0 left-2 right-2 h-[3px] rounded-t bg-[#e3b54a]" })));
+                }))),
+            React.createElement("main", { className: "max-w-3xl mx-auto px-4 mt-4 space-y-6 pb-12" },
                 tab === 'inicio' && React.createElement(React.Fragment, null,
                     React.createElement("section", { className: "grid grid-cols-2 gap-2" },
                         React.createElement("button", { onClick: () => setModal('masiva'), className: "min-h-[88px] rounded-2xl bg-black text-white p-3 text-left ring-1 ring-[#c9962b] flex flex-col justify-between" },
@@ -1269,17 +1279,6 @@
                             React.createElement(Btn, { variant: "ghost", className: "text-red-700", onClick: onExit },
                                 React.createElement(LogOut, { className: "w-5 h-5" }),
                                 "Cerrar sesi\u00F3n"))))),
-            React.createElement("nav", { className: "fixed bottom-0 inset-x-0 z-30 bg-black border-t-2 border-[#c9962b]", style: { paddingBottom: 'env(safe-area-inset-bottom)' }, "aria-label": "Secciones" },
-                React.createElement("div", { className: "max-w-3xl mx-auto grid grid-cols-5" }, TABS_PANEL.map(([k, l, I]) => {
-                    const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0;
-                    const on = tab === k;
-                    return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "aria-current": on ? 'page' : undefined, className: `relative min-h-[60px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400'}` },
-                        on && React.createElement("span", { className: "absolute top-0 left-3 right-3 h-[3px] rounded-b bg-[#e3b54a]" }),
-                        React.createElement("span", { className: "relative" },
-                            React.createElement(I, { className: "w-6 h-6" }),
-                            badge > 0 && React.createElement("span", { className: "absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center" }, badge)),
-                        l));
-                }))),
             modal === 'masiva' && React.createElement(LecturaMasiva, { db: db, data: data, onClose: () => setModal(null), onSave: recs => { api.addLecturas(recs); setModal(null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); } }),
             modal === 'alta' && React.createElement(AltaForm, { db: db, onClose: () => setModal(null), onSave: v => { api.addVehicle(v); setModal(null); toast('Vehículo agregado: ' + v.placa); } }),
             modal && modal.csv && (React.createElement(Sheet, { title: "Historial en texto (CSV)", onClose: () => setModal(null), icon: FileText },
