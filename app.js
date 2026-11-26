@@ -471,7 +471,7 @@
         hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', [
             { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
         ], db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
-                r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? r.descripcion || '' : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), r.registradoPor || ''],
+                r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? r.descripcion || '' : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')],
             p: r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} })), [9]);
         return await wb.xlsx.writeBuffer();
     }
@@ -479,6 +479,10 @@
     const SB_URL = 'https://hnzckyglkkgiogrucsgs.supabase.co';
     const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhuemNreWdsa2tnaW9ncnVjc2dzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MDU2ODgsImV4cCI6MjExMTI4MTY4OH0.AhkqBVcjjyjI6wYhDKpqO_9i3xw63bSrt-n4y94RAX4';
     const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pajor-auth' } }) : null;
+    const DOMINIO_USR = '@usuarios.pajorsac.invalid';
+    const aEmailUsr = v => { const t = String(v || '').trim().toLowerCase(); return t.includes('@') ? t : t + DOMINIO_USR; };
+    const aUsuario = e => { const t = String(e || ''); return t.endsWith(DOMINIO_USR) ? t.slice(0, -DOMINIO_USR.length) : t; };
+    const USR_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
     const CACHE_KEY = 'pajor_cache_v1', OUTBOX_KEY = 'pajor_outbox_v1', ACCESO_KEY = 'pajor_acceso_v1';
     const cacheGet = k => { try {
         const r = localStorage.getItem(k);
@@ -777,39 +781,27 @@
     }
     /* ---------- acceso ---------- */
     function Login({ online }) {
-        const [modo, setModo] = useState('entrar');
-        const [email, setEmail] = useState('');
+        const [usr, setUsr] = useState('');
         const [pass, setPass] = useState('');
-        const [pass2, setPass2] = useState('');
         const [busy, setBusy] = useState(false);
         const [msg, setMsg] = useState(null);
-        const traducir = m => /invalid login/i.test(m) ? 'Correo o contraseña incorrectos.' : /database error saving new user/i.test(m) ? 'Este correo no está autorizado. Pida a Gerencia que lo agregue.' : /already registered|already been registered/i.test(m) ? 'Este correo ya tiene contraseña. Use "Ingresar".' : /email not confirmed/i.test(m) ? 'Debe confirmar su correo antes de ingresar.' : /password/i.test(m) && /least|short|weak/i.test(m) ? 'La contraseña debe tener al menos 8 caracteres.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
+        const [ver, setVer] = useState(false);
+        const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a Gerencia.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
         const submit = async (e) => {
             e.preventDefault();
             setMsg(null);
             if (!sb)
                 return setMsg({ t: 'err', m: 'No se pudo cargar el sistema. Revise su conexión y recargue.' });
-            const em = email.trim().toLowerCase();
-            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))
-                return setMsg({ t: 'err', m: 'Ingrese un correo válido.' });
-            if (pass.length < 8)
-                return setMsg({ t: 'err', m: 'La contraseña debe tener al menos 8 caracteres.' });
-            if (modo === 'crear' && pass !== pass2)
-                return setMsg({ t: 'err', m: 'Las contraseñas no coinciden.' });
+            const u = usr.trim().toLowerCase();
+            if (!u.includes('@') && !USR_RE.test(u))
+                return setMsg({ t: 'err', m: 'Escriba su usuario (sin espacios ni tildes).' });
+            if (!pass)
+                return setMsg({ t: 'err', m: 'Escriba su contraseña.' });
             setBusy(true);
             try {
-                if (modo === 'entrar') {
-                    const { error } = await sb.auth.signInWithPassword({ email: em, password: pass });
-                    if (error)
-                        throw error;
-                }
-                else {
-                    const { data, error } = await sb.auth.signUp({ email: em, password: pass });
-                    if (error)
-                        throw error;
-                    if (!data.session)
-                        setMsg({ t: 'ok', m: 'Cuenta creada. Revise su correo para confirmarla y luego ingrese.' });
-                }
+                const { error } = await sb.auth.signInWithPassword({ email: aEmailUsr(u), password: pass });
+                if (error)
+                    throw error;
             }
             catch (err) {
                 setMsg({ t: 'err', m: traducir(String(err.message || err)) });
@@ -824,30 +816,27 @@
                 React.createElement("img", { src: LOGO, alt: "Pajor \u2013 Dios gu\u00EDa el camino, nosotros el volante", className: "w-64 mx-auto mt-4 drop-shadow-[0_8px_30px_rgba(212,166,74,.28)]" }),
                 React.createElement("h1", { className: "font-display font-extrabold text-[28px] leading-[1.05] mt-3 text-center chrome" }, "Control de flota"),
                 React.createElement("p", { className: "text-zinc-400 mt-1 text-center text-sm" }, "Uso interno \u00B7 Pajor SAC"),
-                React.createElement("div", { className: "grid grid-cols-2 gap-1 bg-white/5 p-1 rounded-xl mt-6" }, [['entrar', 'Ingresar'], ['crear', 'Primera vez']].map(([k, l]) => React.createElement("button", { key: k, onClick: () => { setModo(k); setMsg(null); }, className: `min-h-[44px] rounded-lg font-semibold text-sm ${modo === k ? 'bg-[#c9962b] text-black' : 'text-zinc-300'}` }, l))),
-                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-4" },
-                    modo === 'crear' && React.createElement("p", { className: "text-sm text-zinc-300" }, "Si Gerencia ya registr\u00F3 su correo, cree aqu\u00ED su contrase\u00F1a."),
+                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-6" },
                     React.createElement("label", { className: "block" },
-                        React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Correo"),
-                        React.createElement("input", { type: "email", autoComplete: "email", value: email, onChange: e => setEmail(e.target.value), className: inp, placeholder: "nombre@correo.com" })),
+                        React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Usuario"),
+                        React.createElement("input", { autoComplete: "username", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, value: usr, onChange: e => setUsr(e.target.value), className: inp, placeholder: "ej. oscar" })),
                     React.createElement("label", { className: "block" },
                         React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Contrase\u00F1a"),
-                        React.createElement("input", { type: "password", autoComplete: modo === 'entrar' ? 'current-password' : 'new-password', value: pass, onChange: e => setPass(e.target.value), className: inp, placeholder: "M\u00EDnimo 8 caracteres" })),
-                    modo === 'crear' && React.createElement("label", { className: "block" },
-                        React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Repita la contrase\u00F1a"),
-                        React.createElement("input", { type: "password", autoComplete: "new-password", value: pass2, onChange: e => setPass2(e.target.value), className: inp })),
+                        React.createElement("div", { className: "relative" },
+                            React.createElement("input", { type: ver ? 'text' : 'password', autoComplete: "current-password", value: pass, onChange: e => setPass(e.target.value), className: inp + ' pr-20' }),
+                            React.createElement("button", { type: "button", onClick: () => setVer(!ver), className: "absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] px-3 text-sm text-[#e3b54a] font-semibold" }, ver ? 'Ocultar' : 'Ver'))),
                     msg && React.createElement("p", { className: `text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}` }, msg.m),
-                    React.createElement("button", { type: "submit", disabled: busy, className: "w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60" }, busy ? 'Un momento…' : modo === 'entrar' ? 'Ingresar' : 'Crear mi contraseña')),
-                React.createElement("p", { className: "text-xs text-zinc-500 text-center mt-4" }, "\u00BFOlvid\u00F3 su contrase\u00F1a? Pida a Gerencia que le asigne una nueva."))));
+                    React.createElement("button", { type: "submit", disabled: busy, className: "w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60" }, busy ? 'Un momento…' : 'Ingresar')),
+                React.createElement("p", { className: "text-xs text-zinc-500 text-center mt-4" }, "\u00BFNo tiene usuario u olvid\u00F3 su contrase\u00F1a? Pida a Gerencia que se lo asigne."))));
     }
     function NoAutorizado({ email }) {
         return (React.createElement("div", { className: "hero min-h-[100dvh] text-white px-5 pt-16 text-center" },
             React.createElement("img", { src: LOGO, alt: "Pajor", className: "w-48 mx-auto" }),
             React.createElement("h1", { className: "font-display font-extrabold text-2xl mt-6" }, "Acceso no autorizado"),
             React.createElement("p", { className: "text-zinc-300 mt-2 max-w-sm mx-auto" },
-                "El correo ",
-                React.createElement("b", null, email),
-                " no est\u00E1 en la lista de usuarios de Pajor SAC. Pida a Gerencia que lo agregue."),
+                "El usuario ",
+                React.createElement("b", null, aUsuario(email)),
+                " no est\u00E1 habilitado en Pajor SAC. Pida a Gerencia que lo revise."),
             React.createElement("button", { onClick: () => sb.auth.signOut(), className: "mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold" }, "Salir")));
     }
     function CambiarClave({ onClose, toast }) {
@@ -887,18 +876,30 @@
         const cargar = async () => { const { data, error } = await sb.from('usuarios_autorizados').select('*').order('rol').order('email'); if (!error)
             setLista(data); };
         useEffect(() => { cargar(); }, []);
+        const genClave = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = new Uint32Array(10); crypto.getRandomValues(r); r.forEach(x => s += c[x % c.length]); return s; };
+        const sugerir = nombre => norm(nombre).trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.').replace(/[^a-z0-9._-]/g, '').slice(0, 30);
         const enviar = async () => {
             setErr('');
-            const email = (form.email || '').trim().toLowerCase();
-            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
-                return setErr('Correo inválido.');
-            if (form.accion !== 'rol' && (form.password || '').length < 8)
+            const usuario = (form.usuario || '').trim().toLowerCase();
+            if (!usuario.includes('@') && !USR_RE.test(usuario))
+                return setErr('Usuario inválido: de 3 a 30 letras minúsculas, números, punto, guion o guion bajo. Sin espacios ni tildes.');
+            if (form.accion === 'renombrar' && !USR_RE.test((form.nuevo || '').trim().toLowerCase()))
+                return setErr('Nuevo usuario inválido: de 3 a 30 letras minúsculas, números, punto, guion o guion bajo.');
+            if ((form.accion === 'crear' || form.accion === 'clave') && (form.password || '').length < 8)
                 return setErr('La contraseña debe tener al menos 8 caracteres.');
             setBusy(true);
             try {
-                await invocarUsuarios({ ...form, email });
-                toast(form.accion === 'crear' ? 'Usuario listo: ' + email : 'Contraseña actualizada');
-                setForm(null);
+                const r = await invocarUsuarios({ ...form, usuario, nuevo: (form.nuevo || '').trim().toLowerCase() });
+                if (form.accion === 'renombrar' && r && r.propio) {
+                    toast('Usuario cambiado. Ingrese de nuevo con: ' + form.nuevo.trim().toLowerCase());
+                    setTimeout(() => sb.auth.signOut(), 1500);
+                }
+                else
+                    toast(form.accion === 'crear' ? 'Usuario listo: ' + usuario : form.accion === 'renombrar' ? 'Usuario cambiado' : 'Contraseña actualizada');
+                if (form.accion === 'renombrar')
+                    setForm(null);
+                else
+                    setForm({ ...form, hecho: true });
                 cargar();
             }
             catch (e) {
@@ -906,46 +907,66 @@
             }
             setBusy(false);
         };
-        const genClave = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = new Uint32Array(10); crypto.getRandomValues(r); r.forEach(x => s += c[x % c.length]); return s; };
+        const textoAcceso = f => `Acceso Pajor SAC · Control de flota\n${location.origin}\nUsuario: ${(f.usuario || '').trim().toLowerCase()}\nContraseña temporal: ${f.password}\nPuede cambiarla en el menú, opción "Cambiar mi contraseña".`;
         return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
             React.createElement("div", { className: "flex items-center justify-between gap-2" },
                 React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
                     React.createElement(Users, { className: "w-5 h-5 text-[#a87a1c]" }),
                     "Usuarios con acceso"),
-                React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'crear', email: '', nombre: '', rol: 'personal', password: genClave() }); }, className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'personal', password: genClave() }); }, className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                     React.createElement(Plus, { className: "w-4 h-4" }),
                     "Agregar")),
-            !lista ? React.createElement("p", { className: "text-sm text-slate-500" }, "Cargando\u2026") : (React.createElement("div", { className: "divide-y" }, lista.map(u => (React.createElement("div", { key: u.email, className: "py-2 flex flex-wrap items-center gap-2" },
-                React.createElement("div", { className: "flex-1 min-w-[180px]" },
-                    React.createElement("p", { className: "font-semibold break-all" }, u.nombre || u.email),
-                    React.createElement("p", { className: "text-xs text-slate-500 break-all" }, u.email)),
-                React.createElement("span", { className: `text-xs font-bold rounded-full px-2 py-1 ${u.rol === 'gerencia' ? 'bg-black text-[#ecc35e]' : 'bg-slate-100 text-slate-700'}` }, u.rol === 'gerencia' ? 'Gerencia' : 'Personal'),
-                React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'clave', email: u.email, password: genClave() }); }, className: "min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold" }, "Nueva contrase\u00F1a"),
-                u.email !== acceso.email && React.createElement("button", { onClick: () => setQuitar(u.email), className: "min-h-[40px] px-2 rounded-lg text-red-700 text-xs font-semibold" }, "Quitar")))))),
-            React.createElement("p", { className: "text-xs text-slate-500" }, "Gerencia: aprueba presupuestos, edita o retira veh\u00EDculos y administra usuarios. Personal: registra revisiones, mantenimientos, combustible e incidencias."),
-            form && (React.createElement(Sheet, { title: form.accion === 'crear' ? 'Agregar usuario' : 'Nueva contraseña', onClose: () => setForm(null), icon: Users },
-                form.accion === 'crear' ? React.createElement(React.Fragment, null,
-                    React.createElement(Field, { label: "Correo" },
-                        React.createElement("input", { type: "email", value: form.email, onChange: e => setForm({ ...form, email: e.target.value }), className: inputCls })),
-                    React.createElement(Field, { label: "Nombre" },
-                        React.createElement("input", { value: form.nombre, onChange: e => setForm({ ...form, nombre: e.target.value }), className: inputCls, placeholder: "Ej. Oscar \u2026" })),
+            !lista ? React.createElement("p", { className: "text-sm text-slate-500" }, "Cargando\u2026") : (React.createElement("div", { className: "divide-y" }, lista.map(u => {
+                const usr = aUsuario(u.email);
+                const esCorreo = usr.includes('@');
+                return (React.createElement("div", { key: u.email, className: "py-2 flex flex-wrap items-center gap-2" },
+                    React.createElement("div", { className: "flex-1 min-w-[170px]" },
+                        React.createElement("p", { className: "font-semibold" }, u.nombre || usr),
+                        React.createElement("p", { className: "text-xs text-slate-500 break-all" },
+                            "Usuario: ",
+                            React.createElement("b", null, usr),
+                            u.email === acceso.email ? ' (usted)' : ''),
+                        esCorreo && React.createElement("p", { className: "text-xs text-amber-700" }, "Entra con correo. Puede cambiarlo a un usuario simple.")),
+                    React.createElement("span", { className: `text-xs font-bold rounded-full px-2 py-1 ${u.rol === 'gerencia' ? 'bg-black text-[#ecc35e]' : 'bg-slate-100 text-slate-700'}` }, u.rol === 'gerencia' ? 'Gerencia' : 'Personal'),
+                    React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'clave', usuario: u.email, nombre: u.nombre, password: genClave() }); }, className: "min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold" }, "Nueva contrase\u00F1a"),
+                    React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'renombrar', usuario: u.email, nombre: u.nombre, nuevo: esCorreo ? sugerir(u.nombre || usr.split('@')[0]) : usr }); }, className: "min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold" }, "Cambiar usuario"),
+                    u.email !== acceso.email && React.createElement("button", { onClick: () => setQuitar(u.email), className: "min-h-[40px] px-2 rounded-lg text-red-700 text-xs font-semibold" }, "Quitar")));
+            }))),
+            React.createElement("p", { className: "text-xs text-slate-500" }, "Cada persona entra con un usuario y contrase\u00F1a; no se necesita correo. Gerencia aprueba presupuestos, edita o retira veh\u00EDculos y administra usuarios. Personal registra revisiones, mantenimientos, combustible e incidencias."),
+            form && (React.createElement(Sheet, { title: form.accion === 'crear' ? 'Agregar usuario' : form.accion === 'renombrar' ? 'Cambiar nombre de usuario' : 'Nueva contraseña', onClose: () => setForm(null), icon: Users }, form.hecho ? React.createElement(React.Fragment, null,
+                React.createElement("p", { className: "text-emerald-800 font-semibold bg-emerald-50 rounded-lg p-3" }, "Listo. Env\u00EDe estos datos a la persona por WhatsApp u otro medio privado:"),
+                React.createElement("pre", { className: "bg-slate-100 rounded-lg p-3 text-sm whitespace-pre-wrap" }, textoAcceso({ ...form, usuario: aUsuario(form.usuario.includes('@') ? form.usuario : aEmailUsr(form.usuario)) })),
+                React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                    React.createElement(Btn, { variant: "ghost", onClick: async () => toast((await copiar(textoAcceso({ ...form, usuario: aUsuario(aEmailUsr(form.usuario)) }))) ? 'Datos copiados' : 'No se pudo copiar') },
+                        React.createElement(Copy, { className: "w-5 h-5" }),
+                        "Copiar"),
+                    React.createElement("a", { href: waLink('', textoAcceso({ ...form, usuario: aUsuario(aEmailUsr(form.usuario)) })), target: "_blank", rel: "noopener", className: "min-h-[52px] rounded-xl bg-[#1fa855] text-white font-semibold inline-flex items-center justify-center gap-2" },
+                        React.createElement(MessageCircle, { className: "w-5 h-5" }),
+                        "WhatsApp")),
+                React.createElement(Btn, { className: "w-full", onClick: () => setForm(null) }, "Cerrar")) : React.createElement(React.Fragment, null,
+                form.accion === 'crear' && React.createElement(React.Fragment, null,
+                    React.createElement(Field, { label: "Nombre completo" },
+                        React.createElement("input", { value: form.nombre, onChange: e => { const n = e.target.value; setForm(f => ({ ...f, nombre: n, usuario: f.tocado ? f.usuario : sugerir(n) })); }, className: inputCls, placeholder: "Ej. Oscar Pajuelo" })),
+                    React.createElement(Field, { label: "Usuario", hint: "Con este nombre ingresar\u00E1. Solo min\u00FAsculas, n\u00FAmeros, punto o guion, sin espacios ni tildes." },
+                        React.createElement("input", { value: form.usuario, autoCapitalize: "none", onChange: e => setForm({ ...form, usuario: e.target.value.toLowerCase().replace(/\s/g, ''), tocado: true }), className: inputCls + ' font-mono', placeholder: "oscar" })),
                     React.createElement(Field, { label: "Rol" },
                         React.createElement("select", { value: form.rol, onChange: e => setForm({ ...form, rol: e.target.value }), className: inputCls },
                             React.createElement("option", { value: "personal" }, "Personal"),
-                            React.createElement("option", { value: "gerencia" }, "Gerencia")))) : React.createElement("p", { className: "text-sm text-slate-700" },
-                    "Usuario: ",
-                    React.createElement("b", { className: "break-all" }, form.email)),
-                React.createElement(Field, { label: "Contrase\u00F1a temporal", hint: "Comp\u00E1rtala con la persona por un medio privado. Puede cambiarla luego desde su men\u00FA." },
+                            React.createElement("option", { value: "gerencia" }, "Gerencia")))),
+                form.accion !== 'crear' && React.createElement("p", { className: "text-sm text-slate-700" },
+                    "Usuario actual: ",
+                    React.createElement("b", { className: "break-all" }, aUsuario(form.usuario)),
+                    form.nombre ? ' · ' + form.nombre : ''),
+                form.accion === 'renombrar' && React.createElement(Field, { label: "Nuevo usuario", hint: form.usuario === acceso.email ? 'Es su propia cuenta: al guardar se cerrará la sesión y deberá ingresar con el nuevo usuario y su misma contraseña.' : 'La contraseña no cambia.' },
+                    React.createElement("input", { value: form.nuevo, autoCapitalize: "none", onChange: e => setForm({ ...form, nuevo: e.target.value.toLowerCase().replace(/\s/g, '') }), className: inputCls + ' font-mono' })),
+                (form.accion === 'crear' || form.accion === 'clave') && React.createElement(Field, { label: "Contrase\u00F1a temporal", hint: "La persona podr\u00E1 cambiarla luego desde su men\u00FA." },
                     React.createElement("input", { value: form.password, onChange: e => setForm({ ...form, password: e.target.value }), className: inputCls + ' font-mono' })),
                 err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
                 React.createElement(Btn, { className: "w-full", onClick: enviar, disabled: busy },
                     React.createElement(Check, { className: "w-5 h-5" }),
-                    busy ? 'Guardando…' : 'Guardar'),
-                React.createElement("button", { onClick: async () => toast((await copiar(`Acceso Pajor Flota\n${location.origin}\nCorreo: ${form.email}\nContraseña temporal: ${form.password}`)) ? 'Datos copiados' : 'No se pudo copiar'), className: "w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] inline-flex items-center justify-center gap-1" },
-                    React.createElement(Copy, { className: "w-4 h-4" }),
-                    "Copiar datos de acceso"))),
-            quitar && React.createElement(ConfirmBox, { title: "Quitar acceso", text: `${quitar} ya no podrá ingresar al sistema. Sus registros se conservan.`, yes: "Quitar", onNo: () => setQuitar(null), onYes: async () => { const e = quitar; setQuitar(null); try {
-                    await invocarUsuarios({ accion: 'quitar', email: e });
+                    busy ? 'Guardando…' : 'Guardar')))),
+            quitar && React.createElement(ConfirmBox, { title: "Quitar acceso", text: `${aUsuario(quitar)} ya no podrá ingresar al sistema. Sus registros se conservan.`, yes: "Quitar", onNo: () => setQuitar(null), onYes: async () => { const e = quitar; setQuitar(null); try {
+                    await invocarUsuarios({ accion: 'quitar', usuario: e });
                     toast('Acceso quitado');
                     cargar();
                 }
@@ -1056,7 +1077,8 @@
                             menu && React.createElement("div", { className: "absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden" },
                                 React.createElement("p", { className: "px-3 py-2 text-xs text-slate-500 border-b break-all" },
                                     acceso.nombre ? acceso.nombre + ' · ' : '',
-                                    acceso.email),
+                                    "usuario: ",
+                                    aUsuario(acceso.email)),
                                 React.createElement("button", { onClick: () => { setMenu(false); api.clave(); }, className: "w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2" },
                                     React.createElement(Lock, { className: "w-4 h-4" }),
                                     "Cambiar mi contrase\u00F1a"),
@@ -1151,7 +1173,7 @@
                                 "Aprobar")) : React.createElement("p", { className: "text-sm font-semibold text-amber-800 bg-amber-50 rounded-lg px-3 py-2" }, "Pendiente de aprobaci\u00F3n de Gerencia"),
                         p.registradoPor && React.createElement("p", { className: "text-xs text-slate-500" },
                             "Registrado por ",
-                            p.registradoPor))))))),
+                            aUsuario(p.registradoPor)))))))),
                 React.createElement("section", null,
                     React.createElement("div", { className: "flex items-baseline justify-between gap-2 mb-2 flex-wrap" },
                         React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
@@ -1672,7 +1694,7 @@
                     React.createElement("p", { className: "text-xs text-slate-500" },
                         fLarga(r.fecha),
                         r.conductor ? ' · ' + r.conductor : '',
-                        r.registradoPor ? ' · registró ' + r.registradoPor.split('@')[0] : ''))),
+                        r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''))),
             open && (React.createElement("div", { className: "px-3 pb-3 space-y-2 text-sm" },
                 r.tipo === 'mantenimiento' && r.descripcion && React.createElement("p", { className: "text-slate-700" }, r.descripcion),
                 React.createElement("div", { className: "flex gap-2" },
