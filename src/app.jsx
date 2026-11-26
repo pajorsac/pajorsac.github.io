@@ -778,6 +778,7 @@ function Buscador({ data, onOpen, q, setQ }) {
   );
 }
 
+const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
 function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   const esGer = acceso && acceso.rol === 'gerencia'; const [menu, setMenu] = useState(false);
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
@@ -791,6 +792,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   const lista = data.filter(({ v, a }) => (fil === 'todos' || a.estadoGeneral === fil) && (!nq || [v.placa, v.conductor, `${v.marca} ${v.modelo} ${v.anio}`].some(t => norm(t).replace(/-/g, '').includes(nq))))
     .sort((x, y) => RANK[y.a.estadoGeneral] - RANK[x.a.estadoGeneral] || x.v.placa.localeCompare(y.v.placa));
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
+  const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
+  const cambiarTab = k => { setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); };
 
   const excel = async () => {
     if (busy) return; setBusy(true);
@@ -806,7 +809,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   };
 
   return (
-    <div className="min-h-[100dvh] pb-12">
+    <div className="min-h-[100dvh]">
       <header className="bg-black text-white px-4 py-3 sticky top-0 z-20 border-b-2 border-[#c9962b]">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2"><img src={LOGO} alt="Pajor" className="w-16 h-12 object-contain" /><div><p className="text-xs text-[#e3b54a] font-semibold">Pajor SAC</p><h1 className="font-display font-extrabold text-xl chrome">Control de flota</h1></div></div>
@@ -819,14 +822,16 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
         </div>
         <div className="sm:hidden max-w-3xl mx-auto mt-1"><OfflineBadge online={online} /></div>
       </header>
-      <main className="max-w-3xl mx-auto px-4 mt-4 space-y-6">
+      <main className="max-w-3xl mx-auto px-4 mt-4 space-y-6 pb-28">
+        {tab === 'inicio' && <>
         <section className="grid grid-cols-2 gap-2">
           <button onClick={() => setModal('masiva')} className="min-h-[88px] rounded-2xl bg-black text-white p-3 text-left ring-1 ring-[#c9962b] flex flex-col justify-between"><ListChecks className="w-7 h-7 text-[#e3b54a]" /><span className="font-display font-extrabold leading-tight">Registrar revisiones / KM de la flota</span></button>
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
         <EstadoFlota data={data} onOpen={onOpen} toast={toast} />
-
+        </>}
+        {tab === 'vehiculos' && <>
         <section>
           <div className="flex items-center justify-between gap-2 mb-2"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Car className="w-6 h-6 text-[#a87a1c]" />Vehículos <span className="text-slate-500 text-base font-sans font-semibold">({lista.length} de {data.length})</span></h2><button onClick={() => setModal('alta')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
           <Buscador data={data} onOpen={onOpen} q={q} setQ={setQ} />
@@ -850,7 +855,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
             ))}
           </div>
         </section>
-
+        </>}
+        {tab === 'presupuestos' && <>
         <section>
           <h2 className="font-display font-extrabold text-xl mb-2 flex items-center gap-2"><Receipt className="w-6 h-6 text-[#a87a1c]" />Presupuestos de taller por aprobar</h2>
           {pendientes.length === 0 ? <p className="text-slate-500 bg-white rounded-xl p-3 border">No hay presupuestos pendientes.</p> : (
@@ -864,7 +870,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
               </div>))}</div>
           )}
         </section>
-
+        </>}
+        {tab === 'gastos' && <>
         <section>
           <div className="flex items-baseline justify-between gap-2 mb-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto acumulado por placa</h2><p className="text-sm text-slate-600">Este mes: <b className="nowrap">{soles(totalMes)}</b> · Total: <b className="nowrap">{soles(totalFlota)}</b></p></div>
           <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
@@ -881,7 +888,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
             <div className="flex flex-wrap gap-3 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-[#c9962b] inline-block" />Mantenimiento</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-zinc-400 inline-block" />Combustible</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-red-500 inline-block" />Papeletas</span><span>Toque una placa para ver el gasto por mes.</span></div>
           </div>
         </section>
-
+        </>}
+        {tab === 'mas' && <>
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Download className="w-5 h-5 text-[#a87a1c]" />Exportar y respaldo</h2>
           <Btn variant="dark" className="w-full" onClick={excel} disabled={busy}><FileSpreadsheet className="w-5 h-5" />{busy ? 'Generando…' : 'Reporte Excel completo (.xlsx)'}</Btn>
@@ -891,7 +899,24 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
         </section>
 
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
+
+          <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2">
+            <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Lock className="w-5 h-5 text-[#a87a1c]" />Mi cuenta</h2>
+            <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b> · {esGer ? 'Gerencia' : 'Personal'}</p>
+            <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={api.clave}><Lock className="w-5 h-5" />Cambiar contraseña</Btn><Btn variant="ghost" className="text-red-700" onClick={onExit}><LogOut className="w-5 h-5" />Cerrar sesión</Btn></div>
+          </section>
+        </>}
       </main>
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-black border-t-2 border-[#c9962b]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} aria-label="Secciones">
+        <div className="max-w-3xl mx-auto grid grid-cols-5">
+          {TABS_PANEL.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k; return (
+            <button key={k} onClick={() => cambiarTab(k)} aria-current={on ? 'page' : undefined} className={`relative min-h-[60px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400'}`}>
+              {on && <span className="absolute top-0 left-3 right-3 h-[3px] rounded-b bg-[#e3b54a]" />}
+              <span className="relative"><I className="w-6 h-6" />{badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}</span>
+              {l}
+            </button>); })}
+        </div>
+      </nav>
 
       {modal === 'masiva' && <LecturaMasiva db={db} data={data} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); setModal(null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
       {modal === 'alta' && <AltaForm db={db} onClose={() => setModal(null)} onSave={v => { api.addVehicle(v); setModal(null); toast('Vehículo agregado: ' + v.placa); }} />}
@@ -995,7 +1020,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
   const [modal, setModal] = useState(null);
   const gastosRef = useRef(null);
-  useEffect(() => { if (foco === 'gastos' && gastosRef.current) setTimeout(() => gastosRef.current.scrollIntoView({ behavior: 'smooth' }), 50); }, []);
+  const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
+  const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
   if (!v) return null;
   const close = () => setModal(null);
 
@@ -1029,9 +1055,14 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
           {v.telefono && <a href={waLink(v.telefono, `Hola ${v.conductor.split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center gap-1"><MessageCircle className="w-4 h-4" />Conductor</a>}
         </div>
 
-        <ControlKm v={v} a={a} />
+        <div className="pt-1">
+          <div className="grid grid-cols-3 gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl" role="tablist">
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['graficos', 'Gráficos y gastos', BarChart3]].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="truncate">{l}</span></button>)}
+          </div>
+        </div>
 
-        <PeriodosChart periodos={a.periodos} />
+        {vtab === 'resumen' && <>
+        <ControlKm v={v} a={a} />
 
         <section>
           <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><Wrench className="w-5 h-5 text-[#a87a1c]" />Semáforo mecánico</h3>
@@ -1069,10 +1100,13 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
         </section>
 
         {a.alertaRend && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900"><p className="font-bold flex items-center gap-2"><TrendingDown className="w-5 h-5" />Rendimiento bajó {Math.round(a.alertaRend.caida * 100)}%</p><p className="text-sm">Última carga: {a.alertaRend.ultimo.toFixed(1)} km/gal vs promedio {a.alertaRend.promedio.toFixed(1)} km/gal. Revise presión de llantas, filtros o fugas.</p></div>}
+        </>}
+        {vtab === 'historial' && <Historial a={a} />}
+        {vtab === 'graficos' && <>
+        <PeriodosChart periodos={a.periodos} />
 
         <div ref={gastosRef}><GastoMensual meses={a.meses} /></div>
-
-        <Historial a={a} />
+        </>}
       </main>
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
