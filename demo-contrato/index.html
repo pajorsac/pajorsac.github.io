@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototipo · Contratos digitales Pajor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@700;800&family=Inter:wght@400;500;600;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta interna seria; el contrato es un documento legal sobrio
+   IDEA: el flujo real de la app, paso a paso, con el contrato de Pajor como objeto central
+   PICTURE: el contrato armado y la pantalla de firma del celular
+   COLOUR and TYPE: negro, dorado y plata de Pajor; Exo 2 + Inter; el contrato en serif
+   LAYOUT: barra de pasos arriba, formulario a la izquierda y vista previa a la derecha */
+:root{color-scheme:light;--ink:#111;--gold:#c9962b;--gold2:#ecc35e;--goldd:#a87a1c;--bg:#f2f2f0;--line:#d8d8d4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.disp{font-family:'Exo 2',Inter,sans-serif;font-weight:800;margin:0}
+header{background:#000;color:#fff;border-bottom:2px solid var(--gold);padding:12px max(4vw,16px) 0;position:sticky;top:0;z-index:10}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1440px;margin:auto}
+.top h1{font-size:20px;background:linear-gradient(180deg,#fff,#d8d6d0 50%,#a8a59d 60%,#f4f2ec);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{font-size:12px;color:#000;background:var(--gold2);border-radius:99px;padding:3px 10px;font-weight:700;white-space:nowrap}
+nav{display:flex;gap:4px;max-width:1440px;margin:10px auto 0;overflow-x:auto}
+nav button{flex:none;background:none;border:0;color:#a1a1aa;font:600 14px Inter;padding:10px 14px 12px;border-bottom:3px solid transparent;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px}
+nav button .n{width:22px;height:22px;border-radius:50%;border:1.5px solid currentColor;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+nav button[aria-current=page]{color:var(--gold2);border-color:var(--gold2)}
+main{max-width:1440px;margin:auto;padding:20px max(4vw,16px) 60px}
+.intro{max-width:880px;margin-bottom:18px}
+.intro h2{font-size:28px;line-height:1.1}
+.intro p{margin:6px 0 0;color:#3f3f46}
+.grid{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:#fff;border:2px solid var(--line);border-radius:16px;padding:16px}
+.card h3{font-size:17px;display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.note{font-size:13px;color:#52525b}
+.pill{display:inline-block;font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;background:#fbf3df;color:#5c4410;border:1px solid #e8d29a}
+.pill.fijo{background:#f4f4f5;color:#3f3f46;border-color:#d4d4d8}
+label.f{display:block;margin-top:10px}
+label.f span{display:block;font-size:13px;font-weight:600;color:#3f3f46;margin-bottom:4px}
+input,select{width:100%;min-height:46px;border:2px solid #d4d4d8;border-radius:12px;padding:0 12px;font:16px Inter;background:#fff;color:#111}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.btn{min-height:50px;border:0;border-radius:12px;font:700 15px Inter;padding:0 18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.gold{background:linear-gradient(180deg,var(--gold2),#b8862a);color:#000}
+.btn.dark{background:#000;color:var(--gold2)}
+.btn.ghost{background:#fff;border:2px solid #d4d4d8;color:#111}
+.btn.wa{background:#1fa855;color:#fff}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.w100{width:100%}
+.locked{background:#fafaf9;border:1px dashed #c8c8c2;border-radius:12px;padding:10px 12px;font-size:14px}
+.locked dt{font-size:12px;color:#71717a}
+.locked dd{margin:0 0 6px;font-weight:600}
+/* contrato */
+.doc{background:#fff;border:1px solid #d4d4d8;border-radius:4px;box-shadow:0 6px 24px rgba(0,0,0,.08);padding:clamp(20px,5vw,56px);font:15px/1.6 Tinos,'Times New Roman',serif;color:#111;max-height:78vh;overflow:auto}
+.doc h4{text-align:center;font:700 17px Tinos,serif;margin:0 0 16px;text-decoration:underline}
+.doc .cl{font-weight:700;margin:14px 0 4px}
+.doc p{margin:0 0 8px;text-align:justify}
+.doc mark{background:#fdf1c9;padding:0 2px;border-radius:2px;color:inherit}
+.doc mark.u{background:#e6efe1}
+.doc .nuevo{border-left:4px solid var(--gold);padding-left:10px;background:#fffaf0}
+.firmas{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px;text-align:center}
+.firmas img{height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto}
+.firmas .ln{border-top:1px solid #111;margin-top:4px;padding-top:4px;font-size:13px}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:8px 0}
+.leg span{display:inline-flex;align-items:center;gap:4px}.leg i{width:12px;height:12px;border-radius:2px;display:inline-block}
+/* celular */
+.phone{width:min(380px,100%);margin:auto;border:10px solid #111;border-radius:36px;background:#fff;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.phone .bar{background:#000;color:#fff;padding:14px 14px 10px;text-align:center}
+.phone .bar img{height:40px}
+.phone .body{padding:14px;max-height:640px;overflow:auto}
+.mini{font:13px/1.5 Tinos,serif;max-height:220px;overflow:auto;border:1px solid #e4e4e7;border-radius:10px;padding:10px;background:#fafafa}
+.check{display:flex;gap:10px;align-items:flex-start;padding:12px;border:2px solid #d4d4d8;border-radius:12px;margin-top:10px;cursor:pointer}
+.check input{width:24px;height:24px;min-height:0;flex:none;margin-top:2px;accent-color:var(--gold)}
+.pad{position:relative;border:2px solid #a1a1aa;border-radius:12px;background:#fff;margin-top:6px}
+.pad canvas{width:100%;height:150px;display:block;touch-action:none;border-radius:12px}
+.pad .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a1a1aa;pointer-events:none}
+.ok{background:#ecfdf5;border:2px solid #34d399;color:#065f46;border-radius:12px;padding:12px;font-weight:600}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{position:relative;padding:0 0 12px 34px}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#000;color:var(--gold2);font:700 12px Inter;display:flex;align-items:center;justify-content:center}
+.tree{font:13px/1.7 ui-monospace,Menlo,monospace;background:#0b0b0b;color:#e4e4e7;border-radius:12px;padding:14px;overflow-x:auto;white-space:pre}
+.tree b{color:var(--gold2);font-weight:700}
+table.audit{width:100%;border-collapse:collapse;font:13px Inter}
+table.audit td{border-bottom:1px solid #e4e4e7;padding:6px 4px;vertical-align:top}
+table.audit td:first-child{color:#71717a;width:42%}
+code{overflow-wrap:anywhere;font-size:12px}
+.hide{display:none!important}
+.phone.tab{width:min(620px,100%);border-radius:28px;border-width:14px}
+.huella{display:flex;gap:12px;align-items:center;margin-top:6px}
+.huella .box{width:96px;height:120px;flex:none;border:2px dashed #a1a1aa;border-radius:48px/60px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fafafa;color:#a1a1aa;font-size:12px;text-align:center}
+.huella .box img{width:100%;height:100%;object-fit:cover}
+.seg{display:flex;border:2px solid #d4d4d8;border-radius:12px;overflow:hidden;margin-top:6px}
+.seg button{flex:1;min-height:44px;border:0;background:#fff;font:600 13px Inter;cursor:pointer}
+.seg button[aria-pressed=true]{background:#000;color:var(--gold2)}
+.hojas{display:flex;flex-direction:column;gap:18px;max-height:82vh;overflow:auto;padding:4px}
+.hoja{position:relative;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.12);aspect-ratio:210/297;width:100%;max-width:640px;margin:auto;padding:6% 6% 5% 17%;font:9.6px/1.45 Tinos,serif;container-type:inline-size}
+@container (min-width:560px){.hoja .txt{font-size:10.6px}}
+.hoja .txt p{margin:0 0 4px;text-align:justify}.hoja .txt .cl{font-weight:700;margin:6px 0 2px}
+.hoja h4{text-align:center;font:700 11px Tinos,serif;text-decoration:underline;margin:0 0 8px}
+.hoja .nro{position:absolute;bottom:2%;right:6%;font:9px Inter;color:#71717a}
+.margen{position:absolute;left:1.5%;top:6%;bottom:5%;width:13%;display:flex;flex-direction:column;justify-content:space-between;align-items:center}
+.margen .blk{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;gap:4px;font:7.5px/1.2 Inter;text-align:center}
+.margen img.f{height:56px;width:auto;max-width:none}
+.margen img.h{width:30px;height:38px;object-fit:cover;border-radius:15px/19px;transform:rotate(180deg)}
+.fin{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;text-align:center;font:8.5px Inter}
+.fin .sg{display:flex;align-items:flex-end;justify-content:center;gap:6px;height:58px}
+.fin .sg img{max-height:56px;max-width:70%}.fin .sg img.h{width:38px;height:48px;object-fit:cover;border-radius:19px/24px}
+.fin .ln{border-top:1px solid #111;padding-top:2px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.firmas{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.fade{animation:f .25s ease-out}@keyframes f{from{opacity:0;transform:translateY(6px)}to{opacity:1}}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Contratos digitales · Pajor SAC</h1><span class="tag">Demostración · no guarda nada</span></div>
+  <nav id="nav" aria-label="Pasos"></nav>
+</header>
+<main id="main"></main>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const UN = ['','UNO','DOS','TRES','CUATRO','CINCO','SEIS','SIETE','OCHO','NUEVE','DIEZ','ONCE','DOCE','TRECE','CATORCE','QUINCE','DIECISÉIS','DIECISIETE','DIECIOCHO','DIECINUEVE','VEINTE','VEINTIUNO','VEINTIDÓS','VEINTITRÉS','VEINTICUATRO','VEINTICINCO','VEINTISÉIS','VEINTISIETE','VEINTIOCHO','VEINTINUEVE'];
+const DEC = ['','','','TREINTA','CUARENTA','CINCUENTA','SESENTA','SETENTA','OCHENTA','NOVENTA'];
+const CEN = ['','CIENTO','DOSCIENTOS','TRESCIENTOS','CUATROCIENTOS','QUINIENTOS','SEISCIENTOS','SETECIENTOS','OCHOCIENTOS','NOVECIENTOS'];
+const menor1000 = n => { if (n === 100) return 'CIEN'; const c = Math.floor(n / 100), r = n % 100; let t = CEN[c]; if (r) { const s = r < 30 ? UN[r] : DEC[Math.floor(r / 10)] + (r % 10 ? ' Y ' + UN[r % 10] : ''); t = (t ? t + ' ' : '') + s; } return t; };
+const letras = n => { n = Math.round(Number(n) || 0); if (n === 0) return 'CERO'; const m = Math.floor(n / 1000), r = n % 1000; let t = ''; if (m) t = m === 1 ? 'MIL' : menor1000(m) + ' MIL'; if (r) t = (t ? t + ' ' : '') + menor1000(r); return t.replace(/UNO MIL/, 'UN MIL'); };
+const fLarga = d => `${d.getDate()} DE ${MESES[d.getMonth()].toUpperCase()} DEL ${d.getFullYear()}`;
+const sumarMeses = (iso, m) => { const [y, mo, d] = iso.split('-').map(Number); const f = new Date(y, mo - 1 + Number(m), d); return f; };
+const fmtKm = n => Number(n || 0).toLocaleString('es-PE');
+const DIAS = ['DOMINGO','LUNES','MARTES','MIÉRCOLES','JUEVES','VIERNES','SÁBADO'];
+
+/* Datos que se cargan UNA VEZ por unidad, tomados de su contrato (ejemplo: ASL-510) */
+const UNIDAD = {
+  placa: 'ASL-510', marca: 'KIA', modelo: 'CERATO', anio: '2017', color: 'ROJO FRAMBUESA', motor: 'G4FG-DEMO-0001', serie: 'KNA-DEMO-000000001',
+  kmActual: 142930, diaInspeccion: 4, horario: '8 am a 12 pm',
+  arrendador: { tipo: 'empresa', nombre: 'PAJOR SAC', doc: '20609690934', domicilio: 'Urb Previ, Mz. 49 LT.7, Callao' }
+};
+const st = {
+  step: 0,
+  c: { nombre: 'JUAN CARLOS PÉREZ RAMOS', dni: '12345678', civil: 'soltero', domicilio: 'AV. EJEMPLO 123, SAN JUAN DE LURIGANCHO', cel: '999 111 222', ref: '999 333 444', refRel: 'hermano Luis', renta: 80, garantia: 720, plazo: 6, inicio: '2026-11-26' },
+  firmaArr: null, firmaCond: null, huella: null, huellaModo: 'lector', acepto: false, dniConf: '', firmadoEn: null, hash: '', enviadoEn: null, abiertoEn: null
+};
+const PASOS = ['Ficha de la unidad', 'Nuevo contrato', 'Firma de Pajor', 'Firma del conductor', 'Contrato final y Drive'];
+
+function datos() {
+  const c = st.c; const u = UNIDAD; const fin = sumarMeses(c.inicio, c.plazo); const ini = new Date(c.inicio + 'T12:00:00');
+  const a = u.arrendador;
+  return {
+    arrendador: a.tipo === 'empresa' ? `${a.nombre}, identificado con RUC N° ${a.doc}, con domicilio fiscal en ${a.domicilio}` : `don(ña) ${a.nombre}, identificado con D.N.I. N.º ${a.doc}, con domicilio en ${a.domicilio}`,
+    arrNombre: a.nombre, nombre: c.nombre.toUpperCase(), dni: c.dni, civil: c.civil, domicilio: c.domicilio.toUpperCase(), cel: c.cel, ref: c.ref, refRel: c.refRel,
+    renta: c.renta, rentaL: letras(c.renta), garantia: c.garantia, garantiaL: letras(c.garantia), plazo: c.plazo, plazoL: letras(c.plazo), fin: fLarga(fin),
+    pen3: c.renta * 3, pen3L: letras(c.renta * 3), pen2: c.renta * 2, pen2L: letras(c.renta * 2), km: fmtKm(u.kmActual), dia: DIAS[u.diaInspeccion], horario: u.horario,
+    firma: `${ini.getDate()} días del mes de ${MESES[ini.getMonth()].charAt(0).toUpperCase() + MESES[ini.getMonth()].slice(1)} de ${ini.getFullYear()}`
+  };
+}
+/* Plantilla: texto de su contrato; [x] = dato del conductor/contrato (amarillo), {x} = dato fijo de la unidad (verde) */
+function clausulas(d) {
+  const V = k => `<mark>${esc(d[k])}</mark>`; const U = t => `<mark class="u">${esc(t)}</mark>`; const u = UNIDAD;
+  return [
+    ['', `Consté por el presente documento el contrato de arrendamiento que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR; y de otra parte don ${V('nombre')}, identificado con D.N.I N.º ${V('dni')} de estado civil ${V('civil')} y con domicilio en ${V('domicilio')} con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO, en los términos siguientes:`],
+    ['PRIMERO', `EL ARRENDADOR es propietario del vehículo usado, marca ${U(u.marca)}, modelo ${U(u.modelo)}, año de fabricación ${U(u.anio)}, de color ${U(u.color)}, N.º de motor ${U(u.motor)}, N.º de serie ${U(u.serie)} y con placa de rodaje N.º ${U(u.placa)}.`],
+    ['SEGUNDO', 'EL ARRENDADOR deja constancia que el vehículo a que se refiere la cláusula anterior se encuentra en buen estado de funcionamiento mecánico y conservación de carrocería, pintura y accesorios, sin mayor desgaste que el producido por el uso normal y ordinario.'],
+    ['TERCERO', 'Por el presente contrato, EL ARRENDADOR se obliga a ceder el uso del bien descrito en la cláusula primera en favor de EL ARRENDATARIO, a título de arrendamiento. Por su parte, EL ARRENDATARIO se obliga a pagar al ARRENDADOR el monto de la renta pactada en la cláusula siguiente, en la forma y oportunidad convenidas.'],
+    ['CUARTO', `Las partes acuerdan que el monto de la renta que pagará EL ARRENDATARIO en calidad de contraprestación por el uso del bien, asciende a la suma de S/. ${V('renta')} (${V('rentaL')} NUEVOS SOLES) DIARIOS, cantidad que será cancelada en dinero, en la forma y oportunidad a que se refiere la cláusula siguiente.`],
+    ['QUINTO', `La forma de pago de la renta será DIARIO que EL ARRENDATARIO pagará, en calidad de transferencia o depósito bancario a la cuenta de EL ARRENDADOR; así mismo todos los días ${U(d.dia)} de cada semana, en el horario de ${U(d.horario)} pasará una inspección de manera presencial en el punto establecido por EL ARRENDADOR, para verificar el mantenimiento y el buen uso del vehículo en mención, en caso de inconcurrencia injustificada será causal anulación del contrato.`],
+    ['SEXTO', `Las partes convienen fijar un plazo de duración determinada para el presente contrato, el cual será de ${V('plazo')} MESES que se computarán a partir de la fecha de suscripción de este documento hasta el día ${V('fin')}; fecha en la que EL ARRENDATARIO está obligado a devolver el bien arrendado.`],
+    ['SÉTIMO', 'EL ARRENDADOR se obliga a entregar el bien objeto de la prestación a su cargo en la fecha de suscripción de este documento, sin más constancia que las firmas de las partes puestas en él. Esta obligación se verificará con la entrega física del vehículo, las llaves y la tarjeta de propiedad del mismo.'],
+    ['OCTAVO', 'EL ARRENDATARIO se obliga a pagar puntualmente el monto de la renta, en la forma ya pactado, así mismo la asistencia a su inspección de forma puntual, con sujeción a lo convenido en las cláusulas cuarta y quinta. Por tal motivo en caso de incumplir cualquiera de estas dos cláusulas, EL ARRENDADOR tiene la potestad de disolver este contrato de forma definitiva, inmediata e irrevocable.'],
+    ['NOVENO', 'EL ARRENDATARIO se obliga destinar el bien arrendado única y exclusivamente para uso o transporte particular y/o taxi aplicativo(ejecutivo). En consecuencia, queda establecido que EL ARRENDATARIO es la única persona autorizada para conducir el vehículo, sin poder emplearlo para transporte de carga, servicio de taxi (prohibido uso de letreros, pegatinas o casquetes de taxi), colectivo o análogo, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva, inmediata e irrevocable y la garantía tendrá una retención de 6 MESES.'],
+    ['DÉCIMO', `Las partes acuerdan que EL ARRENDATARIO no podrá exceder el recorrido de 1400 kilómetros semanales. En caso se exceda el recorrido establecido, se le cobrará un adicional a la cuenta de 0.50 soles por kilómetro. Durante todo el plazo del contrato, dejando constancia que a la fecha el kilometraje del vehículo es de ${V('km')} km. Asimismo, queda convenido que EL ARRENDATARIO no podrá conducir ni trasladar el vehículo fuera de los límites geográficos de la provincia de Lima.</p><p>Ahora bien, si constatamos que el bien arrendado, está fuera de los límites establecidos dentro de Lima Metropolitana y Callao, que comprende desde ANCÓN hasta LURÍN, será una causal de disolución de este contrato de forma definitiva, inmediata e irrevocable.`],
+    ['DÉCIMO PRIMERO', 'De otro lado, EL ARRENDADOR está obligado a efectuar por cuenta y costo propio las reparaciones y mantenimientos que sean necesarios para conservar el vehículo en el mismo estado en que fue entregado, en cuyo caso deberá optar por repuestos de calidad y servicio de primera categoría, considerando que si el vehículo tiene algún daño o perjuicio (incluye soportes de motor, transmisión o algún desperfecto de la suspensión), ocasionado por EL ARRENDATARIO, este será quien deberá asumir los costos propios de dicha reparación.'],
+    ['DÉCIMO SEGUNDO', 'Así también, EL ARRENDATARIO queda prohibido de introducir mejoras, cambios o alteraciones internas y/o externas en el bien arrendado y sus accesorios, sin el consentimiento expreso y por escrito de EL ARRENDADOR.'],
+    ['DÉCIMO TERCERO', 'Queda entendido que mientras el vehículo se encuentre en posesión de EL ARRENDATARIO, éste responderá en forma exclusiva y excluyente por los daños causados a terceras personas que viajen o no en el interior del vehículo; por los daños causados a la propiedad privada o pública; así como por las trasgresiones al reglamento de tránsito vigente en el país.'],
+    ['DÉCIMO CUARTO', 'EL ARRENDATARIO no podrá ceder a terceros el bien materia del presente contrato bajo ningún título, ni subarrendarlo, ni ceder su posición contractual, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva e irrevocable y la garantía tendrá una retención de 6 MESES, salvo que cuente con el consentimiento expreso y por escrito de EL ARRENDADOR, en cuyo caso se suscribirán los documentos que fueren necesarios.'],
+    ['DÉCIMO QUINTO', 'EL ARRENDATARIO se obliga a devolver el bien arrendado en la fecha de vencimiento del plazo estipulado en la cláusula sexta de este contrato. Una vez efectuada la devolución EL ARRENDADOR no responderá por el deterioro, destrucción, pérdida o sustracción de los bienes y valores de cualquier especie, de propiedad de EL ARRENDATARIO o de terceros, dejados al interior del vehículo.'],
+    ['DÉCIMO SEXTO', 'En caso de evidenciar el consumo de bebidas alcohólicas y/o drogas en el interior o exterior del vehículo por parte de EL ARRENDATARIO, se considera una falta muy grave y prejuiciosa hacia EL ARRENDADOR y el bien arrendado, por tal motivo, será una causal de disolución de este contrato de manera definitiva, inmediata e irrevocable.'],
+    ['DÉCIMO SÉTIMO', `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR la suma de S/. ${V('garantia')} (${V('garantiaL')} SOLES), En calidad de depósito, en garantía del absoluto cumplimiento de todas las obligaciones asumidas en virtud de este contrato.</p><p>El mencionado depósito en garantía le será devuelto a EL ARRENDATARIO, sin intereses o rentas, cuarenta y cinco hábiles después de haber verificado si no cuenta con papeletas, el estado de conservación y funcionamiento del bien arrendado.`],
+    ['DÉCIMO OCTAVO', 'En caso de recibir alguna papeleta de cualquier índole, EL ARRENDATARIO asumirá dicha responsabilidad de pago, por tal motivo, en caso de no pagar la infracción o papeleta en un plazo de diez días o lo pactado de forma expresa y por escrito con EL ARRENDADOR, así mismo EL ARRENDADOR tendrá la potestad de pagar dicha infracción o papeleta de la garantía de EL ARRENDATARIO, y por consecuencia se disolverá el contrato de forma definitiva, inmediata e irrevocable.'],
+    ['DÉCIMO NOVENO', 'Los únicos días que se reconocerá como día libre de pago hacia EL ARRENDATARIO, será el día 25 de diciembre (navidad) y su cumpleaños (contar con doce meses mínimos arrendando la unidad, para acceder a este beneficio).'],
+    ['VIGÉSIMO', `En caso EL ARRENDATARIO, devolviera el bien arrendado (vehículo en mención), notificar a EL ARRENDADOR, con cinco días de anticipación, de lo contrario se le cobrará una penalidad de S/. ${V('pen3')} (${V('pen3L')} NUEVOS SOLES), equivalente a tres días de alquiler. En caso de que el conductor decida dejar una deuda pendiente y solicite que esta sea descontada de su garantía, se aplicará una penalidad adicional s/${V('pen2')} (${V('pen2L')} NUEVOS SOLES) equivalente a dos días de alquiler. la cual será descontada también de la garantía correspondiente.`],
+    ['VIGÉSIMO PRIMERO', 'Las partes dejan establecido que el depósito en garantía a que se refiere la cláusula décimo sétimo, no podrá ser destinado a cubrir el pago de la renta de ningún periodo, y sólo se emplea para cubrir los eventuales daños ocasionados al bien arrendado. Asimismo, conforme al inciso 1ro. Del artículo 1883º del Código Civil, se deja constancia que el fiador hace expresa renuncia al derecho de excusión, por lo que, para la ejecución de la garantía, no será necesario el requerimiento previo de los bienes de EL ARRENDATARIO.'],
+    ['VIGÉSIMO SEGUNDO', 'Las partes acuerdan que todos los gastos y tributos que origine la celebración y ejecución de este contrato, serán asumidos por ambas en forma equivalente.'],
+    ['VIGÉSIMO TERCERO', 'Todo litigio o controversia, derivados o relacionados con este acto jurídico, será resuelto mediante arbitraje, de conformidad con los Reglamentos Arbitrales del Centro de Arbitraje de la Cámara de Comercio de Lima, a cuyas normas, administración y decisión se someten las partes en forma incondicional, declarando conocerlas y aceptarlas en su integridad.'],
+    ['VIGÉSIMO CUARTO', 'Para la validez de todas las comunicaciones y notificaciones a las partes, con motivo de la ejecución de este contrato, ambas señalan como sus respectivos domicilios los indicados en la introducción de este documento. El cambio de domicilio de cualquiera de las partes surtirá efecto desde la fecha de comunicación de dicho cambio a la otra parte, por cualquier medio escrito.'],
+    ['VIGÉSIMO QUINTO', 'En lo previsto por las partes en el presente contrato, ambas se someten a lo establecido por las normas del Código Civil y demás del sistema jurídico que resulten aplicables.'],
+    ['VIGÉSIMO SEXTO', `Las partes declaran que celebran el presente contrato por medios electrónicos y lo suscriben mediante firma electrónica, conforme al artículo 141 y 141-A del Código Civil y a la Ley N.º 27269, Ley de Firmas y Certificados Digitales, otorgándole la misma validez y eficacia que a su firma manuscrita. EL ARRENDATARIO declara haber leído íntegramente el contrato antes de aceptarlo y reconoce como propios los datos y la firma registrados en la constancia electrónica que forma parte integrante de este documento.`, true]
+  ];
+}
+function contratoHTML(d, conFirmas) {
+  const cs = clausulas(d).map(([t, txt, nuevo]) => `<div class="${nuevo ? 'nuevo' : ''}">${t ? `<p class="cl">${esc(t)}${nuevo ? ' <span class="pill">Cláusula nueva sugerida · revisar con abogado</span>' : ''}</p>` : ''}<p>${txt}</p></div>`).join('');
+  return `<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>${cs}<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <mark>${esc(d.firma)}</mark>.</p>
+  <div class="firmas"><div>${conFirmas && st.firmaArr ? `<img src="${st.firmaArr}" alt="Firma del arrendador">` : '<div style="height:70px"></div>'}<div class="ln">EL ARRENDADOR<br>${esc(d.arrNombre)}</div></div>
+  <div>${conFirmas && st.firmaCond ? `<img src="${st.firmaCond}" alt="Firma del arrendatario">` : '<div style="height:70px"></div>'}<div class="ln">EL ARRENDATARIO<br>${esc(d.nombre)} · DNI ${esc(d.dni)}</div></div></div>`;
+}
+const leyenda = `<div class="leg"><span><i style="background:#e6efe1;border:1px solid #9bb98f"></i>Dato fijo de la unidad (se carga una vez)</span><span><i style="background:#fdf1c9;border:1px solid #e0c15c"></i>Dato de este contrato (se llena cada vez)</span></div>`;
+
+function nav() {
+  $('#nav').innerHTML = PASOS.map((p, i) => `<button data-s="${i}" ${st.step === i ? 'aria-current="page"' : ''}><span class="n">${i + 1}</span>${esc(p)}</button>`).join('');
+}
+function ir(i) { st.step = i; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+function render() {
+  nav(); const d = datos(); const m = $('#main'); const u = UNIDAD;
+  if (st.step === 0) {
+    m.innerHTML = `<div class="intro fade"><h2>1. Ficha contractual de la unidad</h2><p>Estos datos salen del contrato que ya tiene cada placa. Se cargan <b>una sola vez</b> por vehículo y no se vuelven a escribir. Así sería la ficha de ASL-510, armada con el modelo que enviaste.</p></div>
+    <div class="grid fade"><div class="card"><h3>Vehículo ${esc(u.placa)} <span class="pill fijo">Se carga una vez</span></h3>
+      <dl class="locked"><dt>Marca / modelo / año</dt><dd>${esc(u.marca)} ${esc(u.modelo)} · ${esc(u.anio)}</dd><dt>Color</dt><dd>${esc(u.color)}</dd><dt>N.º de motor</dt><dd>${esc(u.motor)}</dd><dt>N.º de serie</dt><dd>${esc(u.serie)}</dd><dt>Día y horario de inspección</dt><dd>${DIAS[u.diaInspeccion]} · ${esc(u.horario)}</dd></dl>
+      <h3 style="margin-top:14px">Arrendador (propietario) <span class="pill fijo">Por unidad</span></h3>
+      <dl class="locked"><dt>Tipo</dt><dd>Empresa (RUC). También puede ser persona natural (DNI), por ejemplo Jorge Alexander Minaya u Oscar Minaya.</dd><dt>Nombre</dt><dd>${esc(u.arrendador.nombre)}</dd><dt>RUC</dt><dd>${esc(u.arrendador.doc)}</dd><dt>Domicilio</dt><dd>${esc(u.arrendador.domicilio)}</dd></dl>
+      <p class="note" style="margin-top:10px">Para cargar las 40 unidades, me envías el contrato de cada placa (como el de ASL-510) y yo extraigo estos datos automáticamente. No hay que digitarlos.</p>
+      <button class="btn gold w100" style="margin-top:6px" data-go="1">Siguiente: crear un contrato →</button></div>
+      <div><div class="card"><h3>Qué pasa con el resto del contrato</h3><ol class="steps"><li>Las 25 cláusulas de su modelo quedan <b>iguales</b>, como plantilla.</li><li>En cada contrato nuevo solo se llena lo que cambia: datos del arrendatario, renta, garantía, plazo y fecha de inicio.</li><li>Lo demás se completa solo: montos en letras, fecha de fin, penalidades (3 y 2 días de renta), KM actual del vehículo y fecha de firma.</li><li>Agrego una cláusula 26 (sugerida) para que ambas partes acepten firmar electrónicamente.</li></ol></div></div></div>`;
+  }
+  if (st.step === 1) {
+    const c = st.c; const fin = sumarMeses(c.inicio, c.plazo);
+    m.innerHTML = `<div class="intro fade"><h2>2. Nuevo contrato (lo llena Gerencia)</h2><p>Solo los datos que cambian en cada contrato. A la derecha ves el contrato armándose en vivo: <b>amarillo</b> es lo que escribes aquí y <b>verde</b> lo que ya viene de la ficha de la unidad.</p></div>
+    <div class="grid fade"><div class="card"><h3>Arrendatario <span class="pill">Cada contrato</span></h3>
+      <label class="f"><span>Nombre completo</span><input data-k="nombre" value="${esc(c.nombre)}"></label>
+      <div class="row"><label class="f"><span>DNI</span><input data-k="dni" inputmode="numeric" maxlength="8" value="${esc(c.dni)}"></label><label class="f"><span>Estado civil</span><select data-k="civil">${['soltero','casado','conviviente','divorciado','viudo'].map(x => `<option ${x === c.civil ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+      <label class="f"><span>Domicilio</span><input data-k="domicilio" value="${esc(c.domicilio)}"></label>
+      <div class="row"><label class="f"><span>Celular</span><input data-k="cel" inputmode="tel" value="${esc(c.cel)}"></label><label class="f"><span>Celular de referencia</span><input data-k="ref" inputmode="tel" value="${esc(c.ref)}"></label></div>
+      <label class="f"><span>Referencia (parentesco y nombre)</span><input data-k="refRel" value="${esc(c.refRel)}"></label>
+      <h3 style="margin-top:16px">Condiciones <span class="pill">Cada contrato</span></h3>
+      <div class="row"><label class="f"><span>Renta diaria (S/)</span><input data-k="renta" type="number" min="1" value="${esc(c.renta)}"></label><label class="f"><span>Garantía (S/)</span><input data-k="garantia" type="number" min="0" value="${esc(c.garantia)}"></label></div>
+      <div class="row"><label class="f"><span>Plazo (meses)</span><input data-k="plazo" type="number" min="1" max="36" value="${esc(c.plazo)}"></label><label class="f"><span>Fecha de inicio</span><input data-k="inicio" type="date" value="${esc(c.inicio)}"></label></div>
+      <p class="note" style="margin-top:8px">Fin calculado: <b>${esc(fLarga(fin))}</b> · Penalidades: S/ ${c.renta * 3} y S/ ${c.renta * 2} · KM al entregar: ${fmtKm(u.kmActual)} (de la app)</p>
+      <button class="btn gold w100" style="margin-top:10px" data-go="2">Siguiente: firma de Pajor →</button></div>
+      <div>${leyenda}<div class="doc" id="doc">${contratoHTML(d, false)}</div></div></div>`;
+  }
+  if (st.step === 2) {
+    m.innerHTML = `<div class="intro fade"><h2>3. Firma del arrendador</h2><p>Firma quien figura como propietario en la ficha de la unidad (en este ejemplo, ${esc(u.arrendador.nombre)} por medio de su representante). Si el propietario no usa la app, también puede recibir su propio enlace de firma por WhatsApp.</p></div>
+    <div class="grid fade"><div class="card"><h3>Firma de ${esc(u.arrendador.nombre)}</h3>
+      <label class="f"><span>Nombre de quien firma</span><input id="repr" value="OSCAR MINAYA (representante)"></label>
+      <div class="pad"><canvas id="padA"></canvas><div class="ph" id="phA">Firme aquí con el dedo o el mouse</div></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" id="clrA">Borrar</button><button class="btn gold" style="flex:1" id="okA" ${st.firmaArr ? '' : 'disabled'}>Firmar y generar enlace</button></div>
+      <div id="envio" class="${st.enviadoEn ? '' : 'hide'}" style="margin-top:14px">
+        <div class="ok">Enlace de firma generado para ${esc(d.nombre)}. Vence en 48 horas y solo sirve para este contrato.</div>
+        <a class="btn wa w100" style="margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Hola ${st.c.nombre.split(' ')[0]}, te enviamos tu contrato de arrendamiento de la unidad ${u.placa} para que lo leas y lo firmes desde tu celular: https://pajorsac.github.io/#firmar-ejemplo (enlace de ejemplo)`)}">Enviar por WhatsApp</a>
+        <button class="btn dark w100" style="margin-top:8px" data-go="3">Ver lo que recibe el conductor →</button></div>
+      <p class="note" style="margin-top:12px">Si el conductor está presente, firma en el mismo equipo sin enlace.</p><button class="btn ghost w100" data-tab="1">Firmar ahora en la oficina →</button>
+      </div>
+      <div>${leyenda}<div class="doc">${contratoHTML(d, true)}</div></div></div>`;
+    pad('#padA', '#phA', v => { st.firmaArr = v; $('#okA').disabled = !v; });
+    $('#clrA').onclick = () => { st.firmaArr = null; st.enviadoEn = null; render(); };
+    $('#okA').onclick = () => { st.enviadoEn = new Date(); $('#envio').classList.remove('hide'); };
+  }
+  if (st.step === 3) {
+    m.innerHTML = `<div class="intro fade"><h2>4. El conductor firma en la oficina</h2><p>Lee el contrato completo, confirma su DNI, marca la casilla, firma con el dedo y registra su huella. Es lo mismo que en el celular si se usa el enlace, pero la huella con lector solo se puede tomar en la oficina. El botón Firmar se activa solo cuando todo está completo.</p></div>
+    <div class="grid fade"><div class="phone tab"><div class="bar"><img src="" id="lg" alt="Pajor"><div style="font:600 13px Inter;color:#e3b54a">Contrato de arrendamiento · ${esc(u.placa)}</div></div><div class="body" id="cel"></div></div>
+      <div class="card"><h3>Pruebas que se guardan en este paso</h3><ol class="steps"><li>Fecha y hora en que se <b>abrió</b> el enlace y en que se <b>firmó</b>.</li><li>DNI escrito por el conductor (debe coincidir con el del contrato).</li><li>La casilla marcada, con el texto exacto que aceptó.</li><li>Su firma dibujada y su <b>huella dactilar</b> (con lector de huella o foto).</li><li>Celular y navegador desde donde firmó, y la dirección de internet (IP) que registra el servidor.</li><li>Una huella digital del documento (SHA-256) del texto completo del contrato: si alguien cambiara una sola letra después, la huella ya no coincidiría.</li></ol></div></div>`;
+    $('#lg').src = '../logo.webp';
+    if (!st.abiertoEn) st.abiertoEn = new Date();
+    celular();
+  }
+  if (st.step === 4) {
+    m.innerHTML = `<div class="intro fade"><h2>5. Contrato firmado y archivado en Google Drive</h2><p>Con las dos firmas, la app arma el PDF final: el contrato completo, las firmas y una hoja de constancia electrónica. Lo guarda en la ficha del vehículo y en la cuenta <b>limataxiexpress@gmail.com</b>.</p></div>
+    <div class="grid fade"><div>
+      <div class="card"><h3>Dónde queda en Google Drive</h3><div class="tree">Contratos Pajor/
+└── <b>${esc(u.placa)}</b>/
+    └── <b>${esc(u.placa)} - ${esc(d.nombre)}</b>/
+        └── Contrato ${esc(u.placa)} ${esc(st.c.inicio)}.pdf   <i>(contrato + anexos + constancia)</i></div><p class="note" style="margin-top:8px">Si la carpeta de la placa no existe, se crea. Si el mismo conductor renueva, el nuevo contrato entra en su misma carpeta. Un contrato firmado ya no se puede editar.</p></div>
+      <div class="card" style="margin-top:16px"><h3>Hoja de constancia electrónica (última página del PDF)</h3>
+      ${st.firmadoEn ? '' : '<p class="note">Completa la firma del conductor en el paso 4 para ver la constancia con datos reales.</p>'}
+      <table class="audit"><tr><td>Código del contrato</td><td><b>CTR-${esc(u.placa)}-${esc(st.c.inicio.replace(/-/g, ''))}-01</b></td></tr>
+      <tr><td>Generado por</td><td>Gerencia · usuario oscar</td></tr>
+      <tr><td>Firma del arrendador</td><td>${st.firmaArr ? 'OSCAR MINAYA (representante) · ' + esc((st.enviadoEn || new Date()).toLocaleString('es-PE')) : '—'}</td></tr>
+      <tr><td>Enlace enviado al arrendatario</td><td>${st.enviadoEn ? esc(st.enviadoEn.toLocaleString('es-PE')) + ' · WhatsApp ' + esc(st.c.cel) : '—'}</td></tr>
+      <tr><td>Enlace abierto</td><td>${st.abiertoEn ? esc(st.abiertoEn.toLocaleString('es-PE')) : '—'}</td></tr>
+      <tr><td>Firma del arrendatario</td><td>${st.firmadoEn ? esc(st.firmadoEn.toLocaleString('es-PE')) + ' · DNI confirmado ' + esc(st.dniConf) : '—'}</td></tr>
+      <tr><td>Aceptación</td><td>${st.acepto ? 'Marcó: "He leído íntegramente el contrato y acepto sus términos y condiciones."' : '—'}</td></tr>
+      <tr><td>Dispositivo</td><td>${esc(navigator.userAgent.slice(0, 90))}…</td></tr>
+      <tr><td>IP</td><td>(la registra el servidor al firmar)</td></tr>
+      <tr><td>Huella dactilar</td><td>${st.huella ? (st.huellaModo === 'lector' ? 'Capturada con lector USB (imagen 500 dpi)' : 'Foto de la tarjeta de huella') : '—'}</td></tr>
+      <tr><td>Huella SHA-256 del texto</td><td><code>${esc(st.hash || '—')}</code></td></tr></table></div></div>
+      <div><p class="note" style="margin:0 0 8px">Así sale el PDF: en el margen de cada hoja va la firma del arrendador y la huella, firma, nombre y DNI del conductor, igual que en su contrato en papel. Después van los anexos.</p><div class="hojas">${hojas(d)}</div></div></div>`;
+  }
+  m.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.enviadoEn = st.enviadoEn || new Date(); ir(3); });
+  m.querySelectorAll('[data-go]').forEach(b => b.onclick = () => ir(Number(b.dataset.go)));
+  m.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => { const k = inp.dataset.k; st.c[k] = inp.type === 'number' ? Number(inp.value) : inp.value; const doc = $('#doc'); if (doc) doc.innerHTML = contratoHTML(datos(), false); const n = m.querySelector('.note'); if (n && st.step === 1 && (k === 'renta' || k === 'plazo' || k === 'inicio')) render(); });
+}
+function celular() {
+  const d = datos(); const el = $('#cel');
+  if (st.firmadoEn) { el.innerHTML = `<div class="ok">¡Listo! Tu contrato quedó firmado el ${esc(st.firmadoEn.toLocaleString('es-PE'))}. Te enviamos una copia en PDF.</div><button class="btn dark w100" style="margin-top:12px" id="toFin">Ver contrato final →</button>`; $('#toFin').onclick = () => ir(4); return; }
+  el.innerHTML = `<p style="margin:0 0 6px;font-weight:700">Hola ${esc(st.c.nombre.split(' ')[0])}, lee tu contrato completo:</p><div class="mini">${contratoHTML(d, true)}</div>
+  <label class="f"><span>Escribe tu DNI para confirmar</span><input id="dniC" inputmode="numeric" maxlength="8" value="${esc(st.dniConf)}" placeholder="8 dígitos"></label><p id="dniMsg" class="note"></p>
+  <label class="check"><input type="checkbox" id="acep" ${st.acepto ? 'checked' : ''}><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
+  <p style="margin:12px 0 0;font-weight:600;font-size:14px">Huella dactilar (índice derecho)</p>
+  <div class="seg" role="group"><button data-hm="lector" aria-pressed="${st.huellaModo === 'lector'}">Lector de huella USB</button><button data-hm="foto" aria-pressed="${st.huellaModo === 'foto'}">Foto con la cámara</button></div>
+  <div class="huella"><div class="box" id="hBox">${st.huella ? `<img src="${st.huella}" alt="Huella">` : 'Sin huella'}</div><div style="flex:1">${st.huellaModo === 'lector'
+    ? `<p class="note" style="margin:0 0 6px">Coloca el dedo índice sobre el lector.</p><button class="btn dark w100" id="hLeer">Capturar huella</button>`
+    : `<p class="note" style="margin:0 0 6px">Entinta el dedo, márcalo en la tarjeta de huella y tómale una foto de cerca.</p><label class="btn dark w100">Tomar foto<input type="file" accept="image/*" capture="environment" id="hFoto" hidden></label>`}</div></div>
+  <p style="margin:12px 0 0;font-weight:600;font-size:14px">Tu firma</p><div class="pad"><canvas id="padC"></canvas><div class="ph" id="phC">Firma aquí con el dedo</div></div>
+  <button class="btn ghost w100" style="margin-top:8px" id="clrC">Borrar firma</button>
+  <button class="btn gold w100" style="margin-top:8px" id="firmar" disabled>Firmar contrato</button>`;
+  const upd = () => { const okDni = st.dniConf === st.c.dni; $('#dniMsg').textContent = st.dniConf.length === 8 && !okDni ? 'El DNI no coincide con el del contrato.' : ''; $('#firmar').disabled = !(okDni && st.acepto && st.firmaCond && st.huella); };
+  $('#dniC').oninput = e => { st.dniConf = e.target.value.replace(/\D/g, ''); e.target.value = st.dniConf; upd(); };
+  $('#acep').onchange = e => { st.acepto = e.target.checked; upd(); };
+  pad('#padC', '#phC', v => { st.firmaCond = v; upd(); });
+  if (st.firmaCond) { const cv = $('#padC'), im = new Image(); im.onload = () => { const b = cv.getBoundingClientRect(); cv.getContext('2d').drawImage(im, 0, 0, b.width, b.height); }; im.src = st.firmaCond; $('#phC').style.display = 'none'; }
+  el.querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { st.huellaModo = b.dataset.hm; st.huella = null; celular(); });
+  const hl = $('#hLeer'); if (hl) hl.onclick = () => { hl.textContent = 'Leyendo…'; setTimeout(() => { st.huella = huellaSimulada(); celular(); }, 900); };
+  const hf = $('#hFoto'); if (hf) hf.onchange = () => { const f = hf.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { st.huella = r.result; celular(); }; r.readAsDataURL(f); };
+  $('#clrC').onclick = () => { st.firmaCond = null; celular(); };
+  $('#firmar').onclick = async () => {
+    st.firmadoEn = new Date();
+    try { const txt = clausulas(datos()).map(x => x[0] + ' ' + x[1]).join('\n').replace(/<[^>]+>/g, ''); const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); st.hash = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { st.hash = '(se calcula en el servidor)'; }
+    celular();
+  };
+  upd();
+}
+function huellaSimulada() {
+  const c = document.createElement('canvas'); c.width = 160; c.height = 200; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 160, 200); x.strokeStyle = '#2a2a2a'; x.lineWidth = 2.2;
+  const cx = 80 + (Math.random() * 10 - 5), cy = 92; const ph = Math.random() * 6;
+  for (let r = 6; r < 120; r += 5.2) { x.beginPath(); let started = false;
+    for (let t = 0; t <= Math.PI * 2.02; t += 0.04) {
+      const rr = r * (1 + 0.07 * Math.sin(3 * t + ph + r / 20)); const px = cx + rr * 0.78 * Math.cos(t), py = cy + rr * Math.sin(t) * (t > Math.PI ? 1.15 : 0.95);
+      const gap = Math.sin(t * 7 + r) > 0.93; if (gap) { started = false; continue; }
+      if (!started) { x.moveTo(px, py); started = true; } else x.lineTo(px, py); }
+    x.stroke(); }
+  const g = x.createRadialGradient(80, 100, 50, 80, 100, 100); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,1)'); x.fillStyle = g; x.fillRect(0, 0, 160, 200);
+  return c.toDataURL('image/png');
+}
+function hojas(d) {
+  const cs = clausulas(d); const grupos = [[0, 7], [7, 13], [13, 20], [20, cs.length]];
+  const arrName = UNIDAD.arrendador.nombre;
+  const margen = () => `<div class="margen"><div class="blk">${st.firmaArr ? `<img class="f" src="${st.firmaArr}" alt="">` : ''}<span>OSCAR MINAYA<br>${esc(arrName)}</span></div>
+    <div class="blk">${st.huella ? `<img class="h" src="${st.huella}" alt="">` : '<span style="width:30px;height:38px;border:1px dashed #aaa;border-radius:15px/19px;display:inline-block"></span>'}${st.firmaCond ? `<img class="f" src="${st.firmaCond}" alt="">` : ''}<span><b>${esc(d.nombre)}</b><br>DNI ${esc(d.dni)}</span></div></div>`;
+  return grupos.map(([a, b], i) => {
+    const txt = cs.slice(a, b).map(([t, x]) => `${t ? `<p class="cl">${esc(t)}</p>` : ''}<p>${x}</p>`).join('').replace(/<mark[^>]*>/g, '<b>').replace(/<\/mark>/g, '</b>');
+    const ult = i === grupos.length - 1;
+    return `<div class="hoja">${ult ? '' : margen()}<div class="txt">${i === 0 ? '<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>' : ''}${txt}${ult ? `<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <b>${esc(d.firma)}</b>.</p>
+      <div class="fin"><div><div class="sg">${st.firmaArr ? `<img src="${st.firmaArr}" alt="">` : ''}</div><div class="ln">OSCAR MINAYA<br>EL ARRENDADOR · ${esc(arrName)}</div></div>
+      <div><div class="sg">${st.firmaCond ? `<img src="${st.firmaCond}" alt="">` : ''}${st.huella ? `<img class="h" src="${st.huella}" alt="">` : ''}</div><div class="ln">EL ARRENDATARIO<br>${esc(d.nombre)} · DNI ${esc(d.dni)}</div></div></div>` : ''}</div><span class="nro">Hoja ${i + 1} de 4 · CTR-${esc(UNIDAD.placa)}</span></div>`;
+  }).join('') + `<div class="hoja" style="aspect-ratio:auto;padding:6%"><div class="txt"><h4>ANEXOS</h4><p>1. Foto del DNI (ambos lados) · 2. Foto de la licencia de conducir · 3. Check list de entrega de la unidad (documentos, accesorios, KM, combustible y observaciones), firmado por el conductor y el responsable · 4. Constancia electrónica de firma.</p></div></div>`;
+}
+function pad(sel, phSel, onChange) {
+  const c = $(sel); const ph = $(phSel); const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineWidth = 2.6; x.lineCap = 'round'; x.strokeStyle = '#111';
+  let dib = false, mov = 0; const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} dib = true; const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); };
+  c.onpointermove = e => { if (!dib) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); mov++; ph.style.display = 'none'; };
+  c.onpointerup = c.onpointerleave = () => { if (!dib) return; dib = false; if (mov > 4) onChange(c.toDataURL('image/png')); };
+}
+$('#nav').onclick = e => { const b = e.target.closest('button[data-s]'); if (b) ir(Number(b.dataset.s)); };
+render();
+}
+</script>
+</body>
+</html>
