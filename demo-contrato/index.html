@@ -141,19 +141,24 @@ const UNIDAD = {
 };
 const st = {
   step: 0,
-  c: { nombre: 'JUAN CARLOS PÉREZ RAMOS', dni: '12345678', civil: 'soltero', domicilio: 'AV. EJEMPLO 123, SAN JUAN DE LURIGANCHO', cel: '999 111 222', ref: '999 333 444', refRel: 'hermano Luis', renta: 80, garantia: 720, plazo: 6, inicio: '2026-11-26' },
+  c: { nombre: 'JUAN CARLOS PÉREZ RAMOS', dni: '12345678', civil: 'soltero', domicilio: 'AV. EJEMPLO 123, SAN JUAN DE LURIGANCHO', cel: '999 111 222', ref: '999 333 444', refRel: 'hermano Luis', renta: 80, garantia: 720, plazo: 6, unidad: 'meses', inicio: '2026-11-26', dia: 4, horario: '8 am a 12 pm' },
+  renov: false,
   firmaArr: null, firmaCond: null, huella: null, huellaModo: 'lector', acepto: false, dniConf: '', firmadoEn: null, hash: '', enviadoEn: null, abiertoEn: null
 };
+const finFecha = c => { if (c.unidad === 'dias') { const [y, mo, dd] = c.inicio.split('-').map(Number); return new Date(y, mo - 1, dd + Number(c.plazo)); } return sumarMeses(c.inicio, c.plazo); };
+const plazoU = c => c.unidad === 'dias' ? (Number(c.plazo) === 1 ? 'DÍA' : 'DÍAS') : (Number(c.plazo) === 1 ? 'MES' : 'MESES');
+const ANTERIOR = { inicio: '2026-06-01', fin: '2026-12-01', codigo: 'CTR-ASL-510-20260601-01' };
+const diasPara = iso => Math.round((new Date(iso + 'T12:00:00') - new Date(new Date().toDateString() + ' 12:00')) / 864e5);
 const PASOS = ['Ficha de la unidad', 'Nuevo contrato', 'Firma de Pajor', 'Firma del conductor', 'Contrato final y Drive'];
 
 function datos() {
-  const c = st.c; const u = UNIDAD; const fin = sumarMeses(c.inicio, c.plazo); const ini = new Date(c.inicio + 'T12:00:00');
+  const c = st.c; const u = UNIDAD; const fin = finFecha(c); const ini = new Date(c.inicio + 'T12:00:00');
   const a = u.arrendador;
   return {
     arrendador: a.tipo === 'empresa' ? `${a.nombre}, identificado con RUC N° ${a.doc}, con domicilio fiscal en ${a.domicilio}` : `don(ña) ${a.nombre}, identificado con D.N.I. N.º ${a.doc}, con domicilio en ${a.domicilio}`,
     arrNombre: a.nombre, nombre: c.nombre.toUpperCase(), dni: c.dni, civil: c.civil, domicilio: c.domicilio.toUpperCase(), cel: c.cel, ref: c.ref, refRel: c.refRel,
-    renta: c.renta, rentaL: letras(c.renta), garantia: c.garantia, garantiaL: letras(c.garantia), plazo: c.plazo, plazoL: letras(c.plazo), fin: fLarga(fin),
-    pen3: c.renta * 3, pen3L: letras(c.renta * 3), pen2: c.renta * 2, pen2L: letras(c.renta * 2), km: fmtKm(u.kmActual), dia: DIAS[u.diaInspeccion], horario: u.horario,
+    renta: c.renta, rentaL: letras(c.renta), garantia: c.garantia, garantiaL: letras(c.garantia), plazo: c.plazo, plazoL: letras(c.plazo), plazoU: plazoU(c), fin: fLarga(fin),
+    pen3: c.renta * 3, pen3L: letras(c.renta * 3), pen2: c.renta * 2, pen2L: letras(c.renta * 2), km: fmtKm(u.kmActual), dia: DIAS[c.dia], horario: c.horario,
     firma: `${ini.getDate()} días del mes de ${MESES[ini.getMonth()].charAt(0).toUpperCase() + MESES[ini.getMonth()].slice(1)} de ${ini.getFullYear()}`
   };
 }
@@ -166,8 +171,8 @@ function clausulas(d) {
     ['SEGUNDO', 'EL ARRENDADOR deja constancia que el vehículo a que se refiere la cláusula anterior se encuentra en buen estado de funcionamiento mecánico y conservación de carrocería, pintura y accesorios, sin mayor desgaste que el producido por el uso normal y ordinario.'],
     ['TERCERO', 'Por el presente contrato, EL ARRENDADOR se obliga a ceder el uso del bien descrito en la cláusula primera en favor de EL ARRENDATARIO, a título de arrendamiento. Por su parte, EL ARRENDATARIO se obliga a pagar al ARRENDADOR el monto de la renta pactada en la cláusula siguiente, en la forma y oportunidad convenidas.'],
     ['CUARTO', `Las partes acuerdan que el monto de la renta que pagará EL ARRENDATARIO en calidad de contraprestación por el uso del bien, asciende a la suma de S/. ${V('renta')} (${V('rentaL')} NUEVOS SOLES) DIARIOS, cantidad que será cancelada en dinero, en la forma y oportunidad a que se refiere la cláusula siguiente.`],
-    ['QUINTO', `La forma de pago de la renta será DIARIO que EL ARRENDATARIO pagará, en calidad de transferencia o depósito bancario a la cuenta de EL ARRENDADOR; así mismo todos los días ${U(d.dia)} de cada semana, en el horario de ${U(d.horario)} pasará una inspección de manera presencial en el punto establecido por EL ARRENDADOR, para verificar el mantenimiento y el buen uso del vehículo en mención, en caso de inconcurrencia injustificada será causal anulación del contrato.`],
-    ['SEXTO', `Las partes convienen fijar un plazo de duración determinada para el presente contrato, el cual será de ${V('plazo')} MESES que se computarán a partir de la fecha de suscripción de este documento hasta el día ${V('fin')}; fecha en la que EL ARRENDATARIO está obligado a devolver el bien arrendado.`],
+    ['QUINTO', `La forma de pago de la renta será DIARIO que EL ARRENDATARIO pagará, en calidad de transferencia o depósito bancario a la cuenta de EL ARRENDADOR; así mismo todos los días ${V('dia')} de cada semana, en el horario de ${V('horario')} pasará una inspección de manera presencial en el punto establecido por EL ARRENDADOR, para verificar el mantenimiento y el buen uso del vehículo en mención, en caso de inconcurrencia injustificada será causal anulación del contrato.`],
+    ['SEXTO', `Las partes convienen fijar un plazo de duración determinada para el presente contrato, el cual será de ${V('plazo')} ${V('plazoU')} que se computarán a partir de la fecha de suscripción de este documento hasta el día ${V('fin')}; fecha en la que EL ARRENDATARIO está obligado a devolver el bien arrendado.`],
     ['SÉTIMO', 'EL ARRENDADOR se obliga a entregar el bien objeto de la prestación a su cargo en la fecha de suscripción de este documento, sin más constancia que las firmas de las partes puestas en él. Esta obligación se verificará con la entrega física del vehículo, las llaves y la tarjeta de propiedad del mismo.'],
     ['OCTAVO', 'EL ARRENDATARIO se obliga a pagar puntualmente el monto de la renta, en la forma ya pactado, así mismo la asistencia a su inspección de forma puntual, con sujeción a lo convenido en las cláusulas cuarta y quinta. Por tal motivo en caso de incumplir cualquiera de estas dos cláusulas, EL ARRENDADOR tiene la potestad de disolver este contrato de forma definitiva, inmediata e irrevocable.'],
     ['NOVENO', 'EL ARRENDATARIO se obliga destinar el bien arrendado única y exclusivamente para uso o transporte particular y/o taxi aplicativo(ejecutivo). En consecuencia, queda establecido que EL ARRENDATARIO es la única persona autorizada para conducir el vehículo, sin poder emplearlo para transporte de carga, servicio de taxi (prohibido uso de letreros, pegatinas o casquetes de taxi), colectivo o análogo, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva, inmediata e irrevocable y la garantía tendrá una retención de 6 MESES.'],
@@ -208,16 +213,20 @@ function render() {
   if (st.step === 0) {
     m.innerHTML = `<div class="intro fade"><h2>1. Ficha contractual de la unidad</h2><p>Estos datos salen del contrato que ya tiene cada placa. Se cargan <b>una sola vez</b> por vehículo y no se vuelven a escribir. Así sería la ficha de ASL-510, armada con el modelo que enviaste.</p></div>
     <div class="grid fade"><div class="card"><h3>Vehículo ${esc(u.placa)} <span class="pill fijo">Se carga una vez</span></h3>
-      <dl class="locked"><dt>Marca / modelo / año</dt><dd>${esc(u.marca)} ${esc(u.modelo)} · ${esc(u.anio)}</dd><dt>Color</dt><dd>${esc(u.color)}</dd><dt>N.º de motor</dt><dd>${esc(u.motor)}</dd><dt>N.º de serie</dt><dd>${esc(u.serie)}</dd><dt>Día y horario de inspección</dt><dd>${DIAS[u.diaInspeccion]} · ${esc(u.horario)}</dd></dl>
+      <dl class="locked"><dt>Marca / modelo / año</dt><dd>${esc(u.marca)} ${esc(u.modelo)} · ${esc(u.anio)}</dd><dt>Color</dt><dd>${esc(u.color)}</dd><dt>N.º de motor</dt><dd>${esc(u.motor)}</dd><dt>N.º de serie</dt><dd>${esc(u.serie)}</dd><dt>Día y horario de inspección (por defecto)</dt><dd>${DIAS[u.diaInspeccion]} · ${esc(u.horario)} <span class="note">· se puede cambiar en cada contrato</span></dd></dl>
       <h3 style="margin-top:14px">Arrendador (propietario) <span class="pill fijo">Por unidad</span></h3>
       <dl class="locked"><dt>Tipo</dt><dd>Empresa (RUC). También puede ser persona natural (DNI), por ejemplo Jorge Alexander Minaya u Oscar Minaya.</dd><dt>Nombre</dt><dd>${esc(u.arrendador.nombre)}</dd><dt>RUC</dt><dd>${esc(u.arrendador.doc)}</dd><dt>Domicilio</dt><dd>${esc(u.arrendador.domicilio)}</dd></dl>
       <p class="note" style="margin-top:10px">Para cargar las 40 unidades, me envías el contrato de cada placa (como el de ASL-510) y yo extraigo estos datos automáticamente. No hay que digitarlos.</p>
       <button class="btn gold w100" style="margin-top:6px" data-go="1">Siguiente: crear un contrato →</button></div>
-      <div><div class="card"><h3>Qué pasa con el resto del contrato</h3><ol class="steps"><li>Las 25 cláusulas de su modelo quedan <b>iguales</b>, como plantilla.</li><li>En cada contrato nuevo solo se llena lo que cambia: datos del arrendatario, renta, garantía, plazo y fecha de inicio.</li><li>Lo demás se completa solo: montos en letras, fecha de fin, penalidades (3 y 2 días de renta), KM actual del vehículo y fecha de firma.</li><li>Agrego una cláusula 26 (sugerida) para que ambas partes acepten firmar electrónicamente.</li></ol></div></div></div>`;
+      <div><div class="card" style="border-color:#e0b04a;background:#fffaf0;margin-bottom:16px"><h3>Contrato vigente <span class="pill" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">${(() => { const n = diasPara(ANTERIOR.fin); return n < 0 ? 'Vencido' : n === 0 ? 'Vence hoy' : 'Vence en ' + n + (n === 1 ? ' día' : ' días'); })()}</span></h3>
+      <dl class="locked" style="background:#fff"><dt>Conductor</dt><dd>${esc(st.c.nombre)} · DNI ${esc(st.c.dni)}</dd><dt>Periodo</dt><dd>${esc(ANTERIOR.inicio)} → ${esc(ANTERIOR.fin)} · ${esc(ANTERIOR.codigo)}</dd></dl>
+      <p class="note" style="margin:8px 0">La app avisa en Inicio cuando a un contrato le quedan 15 días o menos. Si el conductor sigue, se renueva con un clic: se copian sus datos y el nuevo contrato empieza el día en que vence el anterior.</p>
+      <button class="btn dark w100" id="renovar">Renovar contrato →</button><button class="btn ghost w100" style="margin-top:8px" id="nuevoC">Nuevo conductor →</button></div>
+      <div class="card"><h3>Qué pasa con el resto del contrato</h3><ol class="steps"><li>Las 25 cláusulas de su modelo quedan <b>iguales</b>, como plantilla.</li><li>En cada contrato nuevo solo se llena lo que cambia: datos del arrendatario, renta, garantía, plazo (en meses o días), fecha de inicio y día de inspección.</li><li>Lo demás se completa solo: montos en letras, fecha de fin, penalidades (3 y 2 días de renta), KM actual del vehículo y fecha de firma.</li><li>Agrego una cláusula 26 (sugerida) para que ambas partes acepten firmar electrónicamente.</li></ol></div></div></div>`;
   }
   if (st.step === 1) {
-    const c = st.c; const fin = sumarMeses(c.inicio, c.plazo);
-    m.innerHTML = `<div class="intro fade"><h2>2. Nuevo contrato (lo llena Gerencia)</h2><p>Solo los datos que cambian en cada contrato. A la derecha ves el contrato armándose en vivo: <b>amarillo</b> es lo que escribes aquí y <b>verde</b> lo que ya viene de la ficha de la unidad.</p></div>
+    const c = st.c; const fin = finFecha(c);
+    m.innerHTML = `<div class="intro fade"><h2>2. ${st.renov ? 'Renovación de contrato' : 'Nuevo contrato'} (lo llena Gerencia)</h2>${st.renov ? `<div class="ok" style="margin:8px 0">Renovación de ${esc(ANTERIOR.codigo)}: se copiaron los datos del conductor y el nuevo plazo empieza el ${esc(ANTERIOR.fin)}, cuando vence el anterior. Revisa renta, garantía y plazo.</div>` : ''}<p>Solo los datos que cambian en cada contrato. A la derecha ves el contrato armándose en vivo: <b>amarillo</b> es lo que escribes aquí y <b>verde</b> lo que ya viene de la ficha de la unidad.</p></div>
     <div class="grid fade"><div class="card"><h3>Arrendatario <span class="pill">Cada contrato</span></h3>
       <label class="f"><span>Nombre completo</span><input data-k="nombre" value="${esc(c.nombre)}"></label>
       <div class="row"><label class="f"><span>DNI</span><input data-k="dni" inputmode="numeric" maxlength="8" value="${esc(c.dni)}"></label><label class="f"><span>Estado civil</span><select data-k="civil">${['soltero','casado','conviviente','divorciado','viudo'].map(x => `<option ${x === c.civil ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
@@ -226,8 +235,10 @@ function render() {
       <label class="f"><span>Referencia (parentesco y nombre)</span><input data-k="refRel" value="${esc(c.refRel)}"></label>
       <h3 style="margin-top:16px">Condiciones <span class="pill">Cada contrato</span></h3>
       <div class="row"><label class="f"><span>Renta diaria (S/)</span><input data-k="renta" type="number" min="1" value="${esc(c.renta)}"></label><label class="f"><span>Garantía (S/)</span><input data-k="garantia" type="number" min="0" value="${esc(c.garantia)}"></label></div>
-      <div class="row"><label class="f"><span>Plazo (meses)</span><input data-k="plazo" type="number" min="1" max="36" value="${esc(c.plazo)}"></label><label class="f"><span>Fecha de inicio</span><input data-k="inicio" type="date" value="${esc(c.inicio)}"></label></div>
-      <p class="note" style="margin-top:8px">Fin calculado: <b>${esc(fLarga(fin))}</b> · Penalidades: S/ ${c.renta * 3} y S/ ${c.renta * 2} · KM al entregar: ${fmtKm(u.kmActual)} (de la app)</p>
+      <div class="row"><label class="f"><span>Plazo</span><input data-k="plazo" type="number" min="1" max="1000" value="${esc(c.plazo)}"></label><label class="f"><span>En</span><select data-k="unidad"><option value="meses" ${c.unidad === 'meses' ? 'selected' : ''}>Meses</option><option value="dias" ${c.unidad === 'dias' ? 'selected' : ''}>Días</option></select></label></div>
+      <label class="f"><span>Fecha de inicio</span><input data-k="inicio" type="date" value="${esc(c.inicio)}"></label>
+      <div class="row"><label class="f"><span>Día de inspección</span><select data-k="dia">${DIAS.map((x, i) => `<option value="${i}" ${i === Number(c.dia) ? 'selected' : ''}>${x.charAt(0) + x.slice(1).toLowerCase()}</option>`).join('')}</select></label><label class="f"><span>Horario</span><input data-k="horario" value="${esc(c.horario)}"></label></div>
+      <p class="note" style="margin-top:8px" id="calc">${calcTxt()}</p>
       <button class="btn gold w100" style="margin-top:10px" data-go="2">Siguiente: firma de Pajor →</button></div>
       <div>${leyenda}<div class="doc" id="doc">${contratoHTML(d, false)}</div></div></div>`;
   }
@@ -265,7 +276,7 @@ function render() {
         └── Contrato ${esc(u.placa)} ${esc(st.c.inicio)}.pdf   <i>(contrato + anexos + constancia)</i></div><p class="note" style="margin-top:8px">Si la carpeta de la placa no existe, se crea. Si el mismo conductor renueva, el nuevo contrato entra en su misma carpeta. Un contrato firmado ya no se puede editar.</p></div>
       <div class="card" style="margin-top:16px"><h3>Hoja de constancia electrónica (última página del PDF)</h3>
       ${st.firmadoEn ? '' : '<p class="note">Completa la firma del conductor en el paso 4 para ver la constancia con datos reales.</p>'}
-      <table class="audit"><tr><td>Código del contrato</td><td><b>CTR-${esc(u.placa)}-${esc(st.c.inicio.replace(/-/g, ''))}-01</b></td></tr>
+      <table class="audit"><tr><td>Código del contrato</td><td><b>CTR-${esc(u.placa)}-${esc(st.c.inicio.replace(/-/g, ''))}-01</b>${st.renov ? ' · renueva ' + esc(ANTERIOR.codigo) : ''}</td></tr>
       <tr><td>Generado por</td><td>Gerencia · usuario oscar</td></tr>
       <tr><td>Firma del arrendador</td><td>${st.firmaArr ? 'OSCAR MINAYA (representante) · ' + esc((st.enviadoEn || new Date()).toLocaleString('es-PE')) : '—'}</td></tr>
       <tr><td>Enlace enviado al arrendatario</td><td>${st.enviadoEn ? esc(st.enviadoEn.toLocaleString('es-PE')) + ' · WhatsApp ' + esc(st.c.cel) : '—'}</td></tr>
@@ -276,11 +287,13 @@ function render() {
       <tr><td>IP</td><td>(la registra el servidor al firmar)</td></tr>
       <tr><td>Huella dactilar</td><td>${st.huella ? (st.huellaModo === 'lector' ? 'Capturada con lector USB (imagen 500 dpi)' : 'Foto de la tarjeta de huella') : '—'}</td></tr>
       <tr><td>Huella SHA-256 del texto</td><td><code>${esc(st.hash || '—')}</code></td></tr></table></div></div>
-      <div><p class="note" style="margin:0 0 8px">Así sale el PDF: en el margen de cada hoja va la firma del arrendador y la huella, firma, nombre y DNI del conductor, igual que en su contrato en papel. Después van los anexos.</p><div class="hojas">${hojas(d)}</div></div></div>`;
+      <div><p class="note" style="margin:0 0 8px">Así sale el PDF: las firmas, la huella, el nombre y el DNI van solo en la última hoja, en el espacio de firmas. Después van los anexos.</p><div class="hojas">${hojas(d)}</div></div></div>`;
   }
   m.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.enviadoEn = st.enviadoEn || new Date(); ir(3); });
   m.querySelectorAll('[data-go]').forEach(b => b.onclick = () => ir(Number(b.dataset.go)));
-  m.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => { const k = inp.dataset.k; st.c[k] = inp.type === 'number' ? Number(inp.value) : inp.value; const doc = $('#doc'); if (doc) doc.innerHTML = contratoHTML(datos(), false); const n = m.querySelector('.note'); if (n && st.step === 1 && (k === 'renta' || k === 'plazo' || k === 'inicio')) render(); });
+  m.querySelectorAll('[data-k]').forEach(inp => inp.oninput = inp.onchange = () => { const k = inp.dataset.k; st.c[k] = (inp.type === 'number' || k === 'dia') ? Number(inp.value) : inp.value; if (k === 'plazo' && !(st.c.plazo > 0)) return; const doc = $('#doc'); if (doc) { const y = doc.scrollTop; doc.innerHTML = contratoHTML(datos(), false); doc.scrollTop = y; } const cl = $('#calc'); if (cl) cl.innerHTML = calcTxt(); });
+  const rv = $('#renovar'); if (rv) rv.onclick = () => { st.renov = true; st.c.inicio = ANTERIOR.fin; ir(1); };
+  const nc = $('#nuevoC'); if (nc) nc.onclick = () => { st.renov = false; st.c.inicio = new Date().toISOString().slice(0, 10); ir(1); };
 }
 function celular() {
   const d = datos(); const el = $('#cel');
@@ -312,6 +325,7 @@ function celular() {
   };
   upd();
 }
+function calcTxt() { const c = st.c; return `Fin calculado: <b>${esc(fLarga(finFecha(c)))}</b> · Penalidades: S/ ${c.renta * 3} y S/ ${c.renta * 2} · KM al entregar: ${fmtKm(UNIDAD.kmActual)} (de la app)${Number(c.dia) !== UNIDAD.diaInspeccion ? ' · Al firmar, el día de revisión de la unidad pasa a ' + DIAS[c.dia].toLowerCase() : ''}`; }
 function huellaSimulada() {
   const c = document.createElement('canvas'); c.width = 160; c.height = 200; const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, 160, 200); x.strokeStyle = '#2a2a2a'; x.lineWidth = 2.2;
@@ -333,7 +347,7 @@ function hojas(d) {
   return grupos.map(([a, b], i) => {
     const txt = cs.slice(a, b).map(([t, x]) => `${t ? `<p class="cl">${esc(t)}</p>` : ''}<p>${x}</p>`).join('').replace(/<mark[^>]*>/g, '<b>').replace(/<\/mark>/g, '</b>');
     const ult = i === grupos.length - 1;
-    return `<div class="hoja">${ult ? '' : margen()}<div class="txt">${i === 0 ? '<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>' : ''}${txt}${ult ? `<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <b>${esc(d.firma)}</b>.</p>
+    return `<div class="hoja" style="padding-left:8%"><div class="txt">${i === 0 ? '<h4>ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)</h4>' : ''}${txt}${ult ? `<p>En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO a los <b>${esc(d.firma)}</b>.</p>
       <div class="fin"><div><div class="sg">${st.firmaArr ? `<img src="${st.firmaArr}" alt="">` : ''}</div><div class="ln">OSCAR MINAYA<br>EL ARRENDADOR · ${esc(arrName)}</div></div>
       <div><div class="sg">${st.firmaCond ? `<img src="${st.firmaCond}" alt="">` : ''}${st.huella ? `<img class="h" src="${st.huella}" alt="">` : ''}</div><div class="ln">EL ARRENDATARIO<br>${esc(d.nombre)} · DNI ${esc(d.dni)}</div></div></div>` : ''}</div><span class="nro">Hoja ${i + 1} de 4 · CTR-${esc(UNIDAD.placa)}</span></div>`;
   }).join('') + `<div class="hoja" style="aspect-ratio:auto;padding:6%"><div class="txt"><h4>ANEXOS</h4><p>1. Foto del DNI (ambos lados) · 2. Foto de la licencia de conducir · 3. Check list de entrega de la unidad (documentos, accesorios, KM, combustible y observaciones), firmado por el conductor y el responsable · 4. Constancia electrónica de firma.</p></div></div>`;
