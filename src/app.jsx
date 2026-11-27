@@ -1017,6 +1017,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
 
 function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
   const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
+  const [ordT, setOrdT] = useState('gravedad'); const [soloAl, setSoloAl] = useState(true);
   const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
   const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; }, s: a => Math.max(...a.docs.filter(cond).map(d => d.dias == null ? 1e6 : -d.dias)) });
   const GRUPOS = [
@@ -1077,27 +1078,60 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
             </div>
           </div>); })}
       </div>
-      <div className="bg-white rounded-2xl border-2 border-slate-200 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className="text-left text-xs text-slate-600 border-b">
-            <th className="px-2 py-2 sticky left-0 bg-white">Placa</th><th className="px-2 py-2">Revisión</th><th className="px-2 py-2">KM / límite</th><th className="px-2 py-2">Mecánico (más urgente)</th>{DOCS.map(d => { const I = DOC_ICON[d[0]]; return <th key={d[0]} className="px-2 py-2 nowrap"><span className="inline-flex items-center gap-1"><I className="w-3.5 h-3.5" />{d[2]}</span></th>; })}
-          </tr></thead>
-          <tbody>
-            {data.map(({ v, a }) => { const p = a.enCurso || a.ultimoPeriodo; return (
-              <tr key={v.placa} className="border-b last:border-0">
-                <td className="px-2 py-2 sticky left-0 bg-white"><button onClick={() => onOpen(v.placa)} className="text-left min-h-[44px]"><span className="block font-display font-extrabold tracking-wider nowrap underline decoration-[#c9962b] underline-offset-4">{v.placa}</span><span className="block text-xs text-slate-500 nowrap">{v.conductor}</span></button></td>
-                <Cell estado={a.revEstado}>{a.diasDesdeRev == null ? 'Sin dato' : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev)}</Cell>
-                <Cell estado={a.kmEstado}>{p ? `${fmt(p.km)}/${fmt(p.limite)} (${p.dias} d)` : '—'}</Cell>
-                {a.peor ? <Cell estado={a.peor.estado}>{a.peor.nombre}: {compTxt(a.peor)}</Cell> : <td className="px-2 py-2">—</td>}
-                {a.docs.map(d => <Cell key={d.key} estado={d.estado}>{d.pendienteRT ? '1.ª RT' : d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'}</Cell>)}
-              </tr>); })}
-          </tbody>
-        </table>
-      </div>
+      {(() => {
+        const mesAnio = f => new Date(f).toLocaleDateString('es-PE', { month: 'short', year: 'numeric' }).replace('.', '');
+        const docTxt = d => d.pendienteRT ? `1.ª RT ${d.primeraRT}` : d.na ? '' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? `Vencido ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : d.dias <= 60 ? `${d.dias} días` : mesAnio(d.fecha);
+        const COLS = [['rev', 'Revisión'], ['km', 'KM / límite'], ['mec', 'Mecánico (más urgente)'], ...DOCS.map(d => [d[0], d[2]])];
+        const filas = data.map(({ v, a }) => {
+          const p = a.enCurso || a.ultimoPeriodo;
+          const cols = {
+            rev: { est: a.revEstado, txt: a.diasDesdeRev == null ? 'Sin revisiones' : a.diasDesdeRev > 7 ? haceTxt(a.diasDesdeRev) : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev), val: a.diasDesdeRev == null ? -1e6 : -a.diasDesdeRev },
+            km: { est: p ? a.kmEstado : 'na', txt: p ? `${fmt(p.km)} / ${fmt(p.limite)}` : '', sub: p ? `en ${p.dias} d` : '', val: p ? p.limite - p.km : 1e9 },
+            mec: { est: a.peor ? a.peor.estado : 'na', txt: a.peor ? `${a.peor.nombre}: ${compTxt(a.peor)}` : '', val: a.peor ? a.peor.urg : 1e9 },
+          };
+          a.docs.forEach(d => { cols[d.key] = { est: d.na ? 'na' : d.estado, txt: docTxt(d), val: d.na ? 1e9 : d.pendienteRT ? -1e5 : d.dias == null ? -1e6 : d.dias }; });
+          const vals = Object.values(cols);
+          return { v, a, cols, rojos: vals.filter(c => c.est === 'rojo').length, ambar: vals.filter(c => c.est === 'ambar').length };
+        });
+        const conAl = filas.filter(f => f.rojos + f.ambar > 0).length;
+        const vis = filas.filter(f => !soloAl || f.rojos + f.ambar > 0).sort((x, y) => ordT === 'placa' ? x.v.placa.localeCompare(y.v.placa) : ordT === 'gravedad' ? y.rojos - x.rojos || y.ambar - x.ambar || x.v.placa.localeCompare(y.v.placa) : x.cols[ordT].val - y.cols[ordT].val || x.v.placa.localeCompare(y.v.placa));
+        const chip = (on, txt, fn) => <button onClick={fn} aria-pressed={on} className={`shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 ${on ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{txt}</button>;
+        const celda = c => c.est === 'na' ? <td className="px-2 py-1.5 text-slate-300">—</td>
+          : c.est === 'verde' ? <td className="px-2 py-1.5 nowrap text-slate-700">{c.txt}{c.sub ? <span className="text-slate-400"> {c.sub}</span> : null}</td>
+          : <Cell estado={c.est}>{c.txt}{c.sub ? ' ' + c.sub : ''}</Cell>;
+        return (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display font-extrabold mr-auto">Detalle por unidad</h3>
+              {chip(soloAl, `Solo con alertas (${conAl})`, () => setSoloAl(true))}
+              {chip(!soloAl, `Todas (${filas.length})`, () => setSoloAl(false))}
+              <span className="w-px h-6 bg-slate-300 mx-1 hidden sm:block" />
+              {chip(ordT === 'gravedad', 'Más graves primero', () => setOrdT('gravedad'))}
+              {chip(ordT === 'placa', 'Por placa', () => setOrdT('placa'))}
+            </div>
+            <p className="text-xs text-slate-500">Solo se colorea lo que necesita atención. Toque el título de una columna para ver primero lo más urgente de esa columna.</p>
+            <div className="bg-white rounded-2xl border-2 border-slate-200 overflow-auto max-h-[75vh]">
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-xs text-slate-600">
+                  <th className="px-2 py-2 sticky left-0 top-0 z-20 bg-white border-b"><button onClick={() => setOrdT('placa')} className={`min-h-[36px] font-semibold ${ordT === 'placa' ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}`}>Placa</button></th>
+                  {COLS.map(([k, l]) => { const I = DOC_ICON[k]; return <th key={k} aria-sort={ordT === k ? 'ascending' : 'none'} className="px-2 py-2 sticky top-0 z-10 bg-white border-b nowrap"><button onClick={() => setOrdT(k)} className={`min-h-[36px] font-semibold inline-flex items-center gap-1 ${ordT === k ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}`}>{I && <I className="w-3.5 h-3.5" />}{l}</button></th>; })}
+                </tr></thead>
+                <tbody>
+                  {vis.length === 0 && <tr><td colSpan={COLS.length + 1} className="px-3 py-6 text-center text-slate-500">Ninguna unidad tiene alertas. Todo en orden.</td></tr>}
+                  {vis.map(({ v, cols }) => (
+                    <tr key={v.placa} className="border-b last:border-0 hover:bg-amber-50/40">
+                      <td className="px-2 py-1.5 sticky left-0 bg-white"><button onClick={() => onOpen(v.placa)} className="text-left min-h-[44px] max-w-[190px]"><span className="block font-display font-extrabold tracking-wider nowrap underline decoration-[#c9962b] underline-offset-4">{v.placa}</span><span className="block text-xs text-slate-500 truncate">{v.conductor}</span></button></td>
+                      {COLS.map(([k]) => <React.Fragment key={k}>{celda(cols[k])}</React.Fragment>)}
+                    </tr>))}
+                </tbody>
+              </table>
+            </div>
+          </div>);
+      })()}
     </section>
   );
 }
-const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <td className="px-2 py-2"><span className={`nowrap inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${COLORS[estado].chip}`}><I className="w-3.5 h-3.5" />{children}</span></td>; };
+const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <td className="px-2 py-1.5"><span className={`nowrap inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${COLORS[estado].chip}`}><I className="w-3.5 h-3.5" />{children}</span></td>; };
 
 /* ---------- ficha del vehículo ---------- */
 function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {

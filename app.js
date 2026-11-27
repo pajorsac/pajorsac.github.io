@@ -1418,6 +1418,8 @@
     function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
         const [abiertos, setAbiertos] = useState({});
         const MAXV = 6;
+        const [ordT, setOrdT] = useState('gravedad');
+        const [soloAl, setSoloAl] = useState(true);
         const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
         const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; }, s: a => Math.max(...a.docs.filter(cond).map(d => d.dias == null ? 1e6 : -d.dias)) });
         const GRUPOS = [
@@ -1496,35 +1498,64 @@
                             React.createElement(Check, { className: "w-4 h-4 text-emerald-600 shrink-0" }),
                             React.createElement("span", null, g.items.every(it => !it.hits.length) ? 'Todo en orden.' : 'Sin casos: ' + g.items.filter(it => !it.hits.length).map(it => it.titulo.replace(/ \(.*\)$/, '').toLowerCase()).join(' · '))))));
             })),
-            React.createElement("div", { className: "bg-white rounded-2xl border-2 border-slate-200 overflow-x-auto" },
-                React.createElement("table", { className: "w-full text-sm" },
-                    React.createElement("thead", null,
-                        React.createElement("tr", { className: "text-left text-xs text-slate-600 border-b" },
-                            React.createElement("th", { className: "px-2 py-2 sticky left-0 bg-white" }, "Placa"),
-                            React.createElement("th", { className: "px-2 py-2" }, "Revisi\u00F3n"),
-                            React.createElement("th", { className: "px-2 py-2" }, "KM / l\u00EDmite"),
-                            React.createElement("th", { className: "px-2 py-2" }, "Mec\u00E1nico (m\u00E1s urgente)"),
-                            DOCS.map(d => { const I = DOC_ICON[d[0]]; return React.createElement("th", { key: d[0], className: "px-2 py-2 nowrap" },
-                                React.createElement("span", { className: "inline-flex items-center gap-1" },
-                                    React.createElement(I, { className: "w-3.5 h-3.5" }),
-                                    d[2])); }))),
-                    React.createElement("tbody", null, data.map(({ v, a }) => {
-                        const p = a.enCurso || a.ultimoPeriodo;
-                        return (React.createElement("tr", { key: v.placa, className: "border-b last:border-0" },
-                            React.createElement("td", { className: "px-2 py-2 sticky left-0 bg-white" },
-                                React.createElement("button", { onClick: () => onOpen(v.placa), className: "text-left min-h-[44px]" },
-                                    React.createElement("span", { className: "block font-display font-extrabold tracking-wider nowrap underline decoration-[#c9962b] underline-offset-4" }, v.placa),
-                                    React.createElement("span", { className: "block text-xs text-slate-500 nowrap" }, v.conductor))),
-                            React.createElement(Cell, { estado: a.revEstado }, a.diasDesdeRev == null ? 'Sin dato' : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev)),
-                            React.createElement(Cell, { estado: a.kmEstado }, p ? `${fmt(p.km)}/${fmt(p.limite)} (${p.dias} d)` : '—'),
-                            a.peor ? React.createElement(Cell, { estado: a.peor.estado },
-                                a.peor.nombre,
-                                ": ",
-                                compTxt(a.peor)) : React.createElement("td", { className: "px-2 py-2" }, "\u2014"),
-                            a.docs.map(d => React.createElement(Cell, { key: d.key, estado: d.estado }, d.pendienteRT ? '1.ª RT' : d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'))));
-                    }))))));
+            (() => {
+                const mesAnio = f => new Date(f).toLocaleDateString('es-PE', { month: 'short', year: 'numeric' }).replace('.', '');
+                const docTxt = d => d.pendienteRT ? `1.ª RT ${d.primeraRT}` : d.na ? '' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? `Vencido ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : d.dias <= 60 ? `${d.dias} días` : mesAnio(d.fecha);
+                const COLS = [['rev', 'Revisión'], ['km', 'KM / límite'], ['mec', 'Mecánico (más urgente)'], ...DOCS.map(d => [d[0], d[2]])];
+                const filas = data.map(({ v, a }) => {
+                    const p = a.enCurso || a.ultimoPeriodo;
+                    const cols = {
+                        rev: { est: a.revEstado, txt: a.diasDesdeRev == null ? 'Sin revisiones' : a.diasDesdeRev > 7 ? haceTxt(a.diasDesdeRev) : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev), val: a.diasDesdeRev == null ? -1e6 : -a.diasDesdeRev },
+                        km: { est: p ? a.kmEstado : 'na', txt: p ? `${fmt(p.km)} / ${fmt(p.limite)}` : '', sub: p ? `en ${p.dias} d` : '', val: p ? p.limite - p.km : 1e9 },
+                        mec: { est: a.peor ? a.peor.estado : 'na', txt: a.peor ? `${a.peor.nombre}: ${compTxt(a.peor)}` : '', val: a.peor ? a.peor.urg : 1e9 },
+                    };
+                    a.docs.forEach(d => { cols[d.key] = { est: d.na ? 'na' : d.estado, txt: docTxt(d), val: d.na ? 1e9 : d.pendienteRT ? -1e5 : d.dias == null ? -1e6 : d.dias }; });
+                    const vals = Object.values(cols);
+                    return { v, a, cols, rojos: vals.filter(c => c.est === 'rojo').length, ambar: vals.filter(c => c.est === 'ambar').length };
+                });
+                const conAl = filas.filter(f => f.rojos + f.ambar > 0).length;
+                const vis = filas.filter(f => !soloAl || f.rojos + f.ambar > 0).sort((x, y) => ordT === 'placa' ? x.v.placa.localeCompare(y.v.placa) : ordT === 'gravedad' ? y.rojos - x.rojos || y.ambar - x.ambar || x.v.placa.localeCompare(y.v.placa) : x.cols[ordT].val - y.cols[ordT].val || x.v.placa.localeCompare(y.v.placa));
+                const chip = (on, txt, fn) => React.createElement("button", { onClick: fn, "aria-pressed": on, className: `shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 ${on ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, txt);
+                const celda = c => c.est === 'na' ? React.createElement("td", { className: "px-2 py-1.5 text-slate-300" }, "\u2014")
+                    : c.est === 'verde' ? React.createElement("td", { className: "px-2 py-1.5 nowrap text-slate-700" },
+                        c.txt,
+                        c.sub ? React.createElement("span", { className: "text-slate-400" },
+                            " ",
+                            c.sub) : null)
+                        : React.createElement(Cell, { estado: c.est },
+                            c.txt,
+                            c.sub ? ' ' + c.sub : '');
+                return (React.createElement("div", { className: "space-y-2" },
+                    React.createElement("div", { className: "flex flex-wrap items-center gap-2" },
+                        React.createElement("h3", { className: "font-display font-extrabold mr-auto" }, "Detalle por unidad"),
+                        chip(soloAl, `Solo con alertas (${conAl})`, () => setSoloAl(true)),
+                        chip(!soloAl, `Todas (${filas.length})`, () => setSoloAl(false)),
+                        React.createElement("span", { className: "w-px h-6 bg-slate-300 mx-1 hidden sm:block" }),
+                        chip(ordT === 'gravedad', 'Más graves primero', () => setOrdT('gravedad')),
+                        chip(ordT === 'placa', 'Por placa', () => setOrdT('placa'))),
+                    React.createElement("p", { className: "text-xs text-slate-500" }, "Solo se colorea lo que necesita atenci\u00F3n. Toque el t\u00EDtulo de una columna para ver primero lo m\u00E1s urgente de esa columna."),
+                    React.createElement("div", { className: "bg-white rounded-2xl border-2 border-slate-200 overflow-auto max-h-[75vh]" },
+                        React.createElement("table", { className: "w-full text-sm" },
+                            React.createElement("thead", null,
+                                React.createElement("tr", { className: "text-left text-xs text-slate-600" },
+                                    React.createElement("th", { className: "px-2 py-2 sticky left-0 top-0 z-20 bg-white border-b" },
+                                        React.createElement("button", { onClick: () => setOrdT('placa'), className: `min-h-[36px] font-semibold ${ordT === 'placa' ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}` }, "Placa")),
+                                    COLS.map(([k, l]) => { const I = DOC_ICON[k]; return React.createElement("th", { key: k, "aria-sort": ordT === k ? 'ascending' : 'none', className: "px-2 py-2 sticky top-0 z-10 bg-white border-b nowrap" },
+                                        React.createElement("button", { onClick: () => setOrdT(k), className: `min-h-[36px] font-semibold inline-flex items-center gap-1 ${ordT === k ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}` },
+                                            I && React.createElement(I, { className: "w-3.5 h-3.5" }),
+                                            l)); }))),
+                            React.createElement("tbody", null,
+                                vis.length === 0 && React.createElement("tr", null,
+                                    React.createElement("td", { colSpan: COLS.length + 1, className: "px-3 py-6 text-center text-slate-500" }, "Ninguna unidad tiene alertas. Todo en orden.")),
+                                vis.map(({ v, cols }) => (React.createElement("tr", { key: v.placa, className: "border-b last:border-0 hover:bg-amber-50/40" },
+                                    React.createElement("td", { className: "px-2 py-1.5 sticky left-0 bg-white" },
+                                        React.createElement("button", { onClick: () => onOpen(v.placa), className: "text-left min-h-[44px] max-w-[190px]" },
+                                            React.createElement("span", { className: "block font-display font-extrabold tracking-wider nowrap underline decoration-[#c9962b] underline-offset-4" }, v.placa),
+                                            React.createElement("span", { className: "block text-xs text-slate-500 truncate" }, v.conductor))),
+                                    COLS.map(([k]) => React.createElement(React.Fragment, { key: k }, celda(cols[k])))))))))));
+            })()));
     }
-    const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return React.createElement("td", { className: "px-2 py-2" },
+    const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return React.createElement("td", { className: "px-2 py-1.5" },
         React.createElement("span", { className: `nowrap inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${COLORS[estado].chip}` },
             React.createElement(I, { className: "w-3.5 h-3.5" }),
             children)); };
