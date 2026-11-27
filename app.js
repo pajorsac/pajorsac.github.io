@@ -114,6 +114,7 @@
         return `Un celular de ${p.nombre} debe tener ${p.len[0] === p.len[1] ? p.len[0] : p.len[0] + ' a ' + p.len[1]} dígitos.`; if (!p && (num.length < 6 || num.length > 13))
         return 'Revise el número de celular.'; return ''; };
     const RT_ANIOS = 4; /* primera revisión técnica: 4 años después del año de fabricación, luego anual */
+    const rtNoAplica = anio => { const pr = primeraRT({ anio }); return pr && new Date().getFullYear() < pr ? pr : null; };
     const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + RT_ANIOS : null; };
     const normPlaca = s => { let p = (s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (p.length === 6)
         p = p.slice(0, 3) + '-' + p.slice(3); return p; };
@@ -293,10 +294,10 @@
         const docs = DOCS.map(([key, nombre, corto]) => {
             const f = v.docs && v.docs[key];
             const pr = key === 'citv' ? primeraRT(v) : null;
+            if (pr && new Date(now).getFullYear() < pr)
+                return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
             if (pr && (!f || f === 'NA')) {
                 const anioHoy = new Date(now).getFullYear();
-                if (anioHoy < pr)
-                    return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
                 return { key, nombre, corto, fecha: null, dias: null, primeraRT: pr, pendienteRT: true, estado: anioHoy === pr ? 'ambar' : 'rojo' };
             }
             if (f === 'NA')
@@ -2331,7 +2332,7 @@
             if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === ''))
                 return setErr('Revise frecuencias y último KM de cada componente.');
             const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
-            const docs = Object.fromEntries(DOC_KEYS.map(k => [k, f[k]]));
+            const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]]));
             const patch = { marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
             const cambios = [];
             if (patch.conductor !== v.conductor)
@@ -2384,11 +2385,11 @@
                     [1, 2, 3, 4, 5, 6, 0].map(d => React.createElement("option", { key: d, value: d }, DIAS_SEM[d])))),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Vencimiento de documentos"),
-                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = pr && new Date().getFullYear() < pr && (!f[k] || f[k] === 'NA'); return React.createElement(Field, { key: k, label: n, hint: k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined },
+                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio); const na = auto || f[k] === 'NA'; return React.createElement(Field, { key: k, label: n, hint: k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined },
                     React.createElement("div", { className: "flex items-center gap-2" },
-                        React.createElement("input", { type: "date", value: f[k] === 'NA' ? '' : f[k], disabled: f[k] === 'NA', onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' }),
+                        React.createElement("input", { type: "date", value: na ? '' : f[k], disabled: na, onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' }),
                         React.createElement("label", { className: "shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]" },
-                            React.createElement("input", { type: "checkbox", className: "w-5 h-5", checked: f[k] === 'NA', onChange: e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' }) }),
+                            React.createElement("input", { type: "checkbox", className: "w-5 h-5", checked: na, disabled: auto, onChange: e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' }) }),
                             "No aplica"))); }))),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Componentes de esta unidad"),
@@ -2432,7 +2433,7 @@
                 return setErr(telError(f.telefono));
             const km = Number(f.km);
             const hoy = new Date().toISOString();
-            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, f[k]])),
+            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]])),
                 componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
         };
         return (React.createElement(Sheet, { title: "Agregar veh\u00EDculo", onClose: onClose, icon: Car },
@@ -2462,8 +2463,8 @@
                 React.createElement("select", { value: f.diaRevision, onChange: set('diaRevision'), className: inputCls },
                     React.createElement("option", { value: "" }, "Sin definir"),
                     [1, 2, 3, 4, 5, 6, 0].map(d => React.createElement("option", { key: d, value: d }, DIAS_SEM[d])))),
-            React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; return React.createElement(Field, { key: k, label: n + ' vence', hint: pr && new Date().getFullYear() < pr ? `Puede dejarla vacía: no aplica hasta ${pr}.` : undefined },
-                React.createElement("input", { type: "date", value: f[k], onChange: set(k), className: inputCls })); })),
+            React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio) : null; return React.createElement(Field, { key: k, label: n + ' vence', hint: pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined },
+                React.createElement("input", { type: "date", value: pr ? '' : f[k], disabled: !!pr, onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' })); })),
             React.createElement("p", { className: "text-xs text-slate-500" }, "El alta cuenta como primera revisi\u00F3n. Los 5 componentes se crean con sus frecuencias est\u00E1ndar desde el KM actual; aj\u00FAstelos con Editar veh\u00EDculo."),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },

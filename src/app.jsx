@@ -101,6 +101,7 @@ const agrupar = d => { const g = d.match(/\d{1,3}/g) || []; if (g.length > 1 && 
 const unirTel = (code, num) => num ? `${code} ${agrupar(num)}` : '';
 const telError = tel => { if (!tel) return ''; const { code, num } = partirTel(tel); const p = PAISES.find(x => x.code === code); if (code === '+51' && !/^9\d{8}$/.test(num)) return 'El celular peruano debe tener 9 dígitos y empezar con 9.'; if (p && (num.length < p.len[0] || num.length > p.len[1])) return `Un celular de ${p.nombre} debe tener ${p.len[0] === p.len[1] ? p.len[0] : p.len[0] + ' a ' + p.len[1]} dígitos.`; if (!p && (num.length < 6 || num.length > 13)) return 'Revise el número de celular.'; return ''; };
 const RT_ANIOS = 4; /* primera revisión técnica: 4 años después del año de fabricación, luego anual */
+const rtNoAplica = anio => { const pr = primeraRT({ anio }); return pr && new Date().getFullYear() < pr ? pr : null; };
 const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + RT_ANIOS : null; };
 const normPlaca = s => { let p = (s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (p.length === 6) p = p.slice(0, 3) + '-' + p.slice(3); return p; };
 const diasDesde = t => Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
@@ -255,9 +256,9 @@ function analizar(v, records) {
   const docs = DOCS.map(([key, nombre, corto]) => {
     const f = v.docs && v.docs[key];
     const pr = key === 'citv' ? primeraRT(v) : null;
+    if (pr && new Date(now).getFullYear() < pr) return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
     if (pr && (!f || f === 'NA')) {
       const anioHoy = new Date(now).getFullYear();
-      if (anioHoy < pr) return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
       return { key, nombre, corto, fecha: null, dias: null, primeraRT: pr, pendienteRT: true, estado: anioHoy === pr ? 'ambar' : 'rojo' };
     }
     if (f === 'NA') return { key, nombre, corto, fecha: null, dias: null, na: true, estado: 'verde' };
@@ -1671,7 +1672,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (telError(f.telefono)) return setErr(telError(f.telefono));
     if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === '')) return setErr('Revise frecuencias y último KM de cada componente.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
-    const docs = Object.fromEntries(DOC_KEYS.map(k => [k, f[k]]));
+    const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]]));
     const patch = { marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
     const cambios = [];
     if (patch.conductor !== v.conductor) cambios.push(`Conductor: ${v.conductor} → ${patch.conductor}`);
@@ -1705,7 +1706,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-2">Vencimiento de documentos</span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = pr && new Date().getFullYear() < pr && (!f[k] || f[k] === 'NA'); return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={f[k] === 'NA' ? '' : f[k]} disabled={f[k] === 'NA'} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f[k] === 'NA'} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
+          {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio); const na = auto || f[k] === 'NA'; return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={na ? '' : f[k]} disabled={na} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={na} disabled={auto} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
         </div>
       </div>
       <div>
@@ -1743,7 +1744,7 @@ function AltaForm({ db, onClose, onSave }) {
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
     if (telError(f.telefono)) return setErr(telError(f.telefono));
     const km = Number(f.km); const hoy = new Date().toISOString();
-    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, f[k]])),
+    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]])),
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
   };
   return (
@@ -1764,7 +1765,7 @@ function AltaForm({ db, onClose, onSave }) {
       <Field label="Celular del conductor (opcional)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; return <Field key={k} label={n + ' vence'} hint={pr && new Date().getFullYear() < pr ? `Puede dejarla vacía: no aplica hasta ${pr}.` : undefined}><input type="date" value={f[k]} onChange={set(k)} className={inputCls} /></Field>; })}
+        {DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio) : null; return <Field key={k} label={n + ' vence'} hint={pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined}><input type="date" value={pr ? '' : f[k]} disabled={!!pr} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /></Field>; })}
       </div>
       <p className="text-xs text-slate-500">El alta cuenta como primera revisión. Los 5 componentes se crean con sus frecuencias estándar desde el KM actual; ajústelos con Editar vehículo.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
