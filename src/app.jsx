@@ -2002,7 +2002,7 @@ async function pdfContrato(ct) {
         salto(lh);
         const words = ln.trim().split(/\s+/);
         if (i === lines.length - 1 || words.length < 2) doc.text(ln.trim(), M, y);
-        else { const ww = words.map(w => doc.getTextWidth(w)); const gap = (AN - ww.reduce((a, b) => a + b, 0)) / (words.length - 1); let x = M; words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; }); }
+        else { const ww = words.map(w => doc.getTextWidth(w)); const esp = doc.getTextWidth(' '); const gap = (AN - ww.reduce((a, b) => a + b, 0)) / (words.length - 1); if (gap < esp * 0.9 || gap > esp * 4) doc.text(ln.trim(), M, y); else { let x = M; words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; }); } }
         y += lh;
       });
       y += 1.6;

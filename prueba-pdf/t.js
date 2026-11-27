@@ -2756,9 +2756,14 @@
                         doc.text(ln.trim(), M, y);
                     else {
                         const ww = words.map(w => doc.getTextWidth(w));
+                        const esp = doc.getTextWidth(' ');
                         const gap = (AN - ww.reduce((a, b) => a + b, 0)) / (words.length - 1);
-                        let x = M;
-                        words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; });
+                        if (gap < esp * 0.9 || gap > esp * 4)
+                            doc.text(ln.trim(), M, y);
+                        else {
+                            let x = M;
+                            words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; });
+                        }
                     }
                     y += lh;
                 });
