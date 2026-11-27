@@ -478,8 +478,8 @@ const cacheGet = k => { try { const r = localStorage.getItem(k); return r ? JSON
 const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 const cacheDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
 
-const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', fotos: v.fotos || {}, uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
-const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', fotos: r.fotos || {}, uso: r.uso || 'particular' });
+const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', fotos: v.fotos || {}, ficha: v.ficha || {}, uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
+const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', fotos: r.fotos || {}, ficha: r.ficha || {}, uso: r.uso || 'particular' });
 const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
 const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
 
@@ -842,7 +842,7 @@ function Buscador({ data, onOpen, q, setQ }) {
 }
 
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
-function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
+function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
   const esGer = acceso && acceso.rol === 'gerencia'; const [menu, setMenu] = useState(false);
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
   const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
@@ -913,7 +913,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
-        <EstadoFlota data={data} onOpen={onOpen} toast={toast} onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }} />
+        <EstadoFlota data={data} contratos={contratos} onOpen={onOpen} toast={toast} onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }} />
         </>}
         {tab === 'vehiculos' && <>
         <section>
@@ -1015,7 +1015,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   );
 }
 
-function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
+function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos }) {
   const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
   const [ordT, setOrdT] = useState('gravedad'); const [soloAl, setSoloAl] = useState(true);
   const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
@@ -1041,9 +1041,17 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
     { t: 'Otros', icon: ShieldAlert, items: [
       { k: 'pap', titulo: 'Papeletas pendientes de pago', nivel: 'rojo', f: a => { const p = a.recs.filter(x => x.tipo === 'papeleta' && x.estadoPapeleta === 'Pendiente de pago'); return p.length ? soles(p.reduce((s, x) => s + x.monto, 0)) : null; } },
       { k: 'rend', titulo: 'Caída de rendimiento de combustible', nivel: 'ambar', f: a => a.alertaRend ? `−${Math.round(a.alertaRend.caida * 100)}%` : null },
+      ...(Array.isArray(contratos) ? (() => {
+        const hoyC = fechaISO(new Date()); const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
+        const ult = v => contratos.filter(c => c.placa === v.placa && c.estado === 'firmado').sort((x, y) => String(y.fin).localeCompare(String(x.fin)))[0];
+        return [
+          { k: 'ctrv', titulo: 'Contratos vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+          { k: 'ctrp', titulo: 'Contratos por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+        ];
+      })() : []),
     ] },
   ];
-  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a); return r ? { v: d.v, det: r, s: it.s ? it.s(d.a) : 0 } : null; }).filter(Boolean).sort((x, y) => y.s - x.s || x.v.placa.localeCompare(y.v.placa)) })) }));
+  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a, d.v); return r ? { v: d.v, det: r, s: it.s ? it.s(d.a, d.v) : 0 } : null; }).filter(Boolean).sort((x, y) => y.s - x.s || x.v.placa.localeCompare(y.v.placa)) })) }));
   const total = data.length || 1;
   const c = e => data.filter(d => d.a.estadoGeneral === e).length;
   const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n');
@@ -1134,7 +1142,7 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
 const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <td className="px-2 py-1.5"><span className={`nowrap inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${COLORS[estado].chip}`}><I className="w-3.5 h-3.5" />{children}</span></td>; };
 
 /* ---------- ficha del vehículo ---------- */
-function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
+function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contratos, recargarContratos }) {
   const esGer = acceso && acceso.rol === 'gerencia';
   const v = db.vehicles.find(x => x.placa === placa);
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
@@ -1176,8 +1184,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
         </div>
 
         <div className="pt-1">
-          <div className="grid grid-cols-3 gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl" role="tablist">
-            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['graficos', 'Gráficos y gastos', BarChart3]].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="truncate">{l}</span></button>)}
+          <div className={`grid ${esGer ? 'grid-cols-4' : 'grid-cols-3'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="truncate">{l}</span></button>)}
           </div>
         </div>
 
@@ -1232,6 +1240,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
         </div>
         </div>}
         {vtab === 'historial' && <Historial a={a} />}
+        {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
 
@@ -1837,6 +1846,467 @@ function VisorFotos({ v, vista, esGer, online, onClose, onCambio }) {
   );
 }
 
+/* ====================== CONTRATOS DIGITALES (módulo en prueba) ====================== */
+const MESES_C = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS_MAY = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
+const UN_L = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDÓS', 'VEINTITRÉS', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISÉIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE'];
+const DEC_L = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+const CEN_L = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+const menor1000L = n => { if (n === 100) return 'CIEN'; const c = Math.floor(n / 100), r = n % 100; let t = CEN_L[c]; if (r) { const s = r < 30 ? UN_L[r] : DEC_L[Math.floor(r / 10)] + (r % 10 ? ' Y ' + UN_L[r % 10] : ''); t = (t ? t + ' ' : '') + s; } return t; };
+const enLetras = n => { n = Math.round(Number(n) || 0); if (n === 0) return 'CERO'; const m = Math.floor(n / 1000), r = n % 1000; let t = ''; if (m) t = m === 1 ? 'MIL' : menor1000L(m) + ' MIL'; if (r) t = (t ? t + ' ' : '') + menor1000L(r); return t.replace(/VEINTIUNO MIL/, 'VEINTIÚN MIL').replace(/UNO MIL/, 'UN MIL'); };
+const fechaISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const finDeContrato = c => { const [y, mo, dd] = String(c.inicio).split('-').map(Number); return c.unidad === 'dias' ? new Date(y, mo - 1, dd + Number(c.plazo)) : new Date(y, mo - 1 + Number(c.plazo), dd); };
+const plazoUnidad = c => c.unidad === 'dias' ? (Number(c.plazo) === 1 ? 'DÍA' : 'DÍAS') : (Number(c.plazo) === 1 ? 'MES' : 'MESES');
+const fLargaMay = d => `${d.getDate()} DE ${MESES_C[d.getMonth()].toUpperCase()} DEL ${d.getFullYear()}`;
+const arrendadorTxt = a => a.tipo === 'persona' ? `don(ña) ${a.nombre}, identificado con D.N.I. N.º ${a.doc}, con domicilio en ${a.domicilio}` : `${a.nombre}, identificado con RUC N° ${a.doc}, con domicilio fiscal en ${a.domicilio}`;
+const firmanteArr = a => a.tipo === 'persona' ? a.nombre : [a.rep, a.cargo].filter(Boolean).join(' · ') || a.nombre;
+/* Datos que van al texto, a partir de la foto del contrato (snap) */
+function datosTexto(s) {
+  const c = s.c, ini = new Date(c.inicio + 'T12:00:00'), renta = Number(c.renta) || 0;
+  const mes = MESES_C[ini.getMonth()];
+  return {
+    u: s.u, arrendador: arrendadorTxt(s.arr),
+    nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
+    renta, rentaL: enLetras(renta), garantia: Number(c.garantia) || 0, garantiaL: enLetras(c.garantia), plazo: c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
+    pen3: renta * 3, pen3L: enLetras(renta * 3), pen2: renta * 2, pen2L: enLetras(renta * 2), km: fmt(s.km), dia: DIAS_MAY[Number(c.dia)], horario: c.horario,
+    lugarFecha: `En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO ${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${ini.getFullYear()}.`,
+  };
+}
+function clausulasContrato(d) {
+  const V = k => String(d[k] == null ? '' : d[k]); const U = t => String(t == null ? '' : t); const u = d.u;
+  return [
+    ['', `Consté por el presente documento el contrato de arrendamiento que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR; y de otra parte don ${V('nombre')}, identificado con D.N.I N.º ${V('dni')} de estado civil ${V('civil')} y con domicilio en ${V('domicilio')} con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO, en los términos siguientes:`],
+    ['PRIMERO', `EL ARRENDADOR es propietario del vehículo usado, marca ${U(u.marca)}, modelo ${U(u.modelo)}, año de fabricación ${U(u.anio)}, de color ${U(u.color)}, N.º de motor ${U(u.motor)}, N.º de serie ${U(u.serie)} y con placa de rodaje N.º ${U(u.placa)}.`],
+    ['SEGUNDO', 'EL ARRENDADOR deja constancia que el vehículo a que se refiere la cláusula anterior se encuentra en buen estado de funcionamiento mecánico y conservación de carrocería, pintura y accesorios, sin mayor desgaste que el producido por el uso normal y ordinario.'],
+    ['TERCERO', 'Por el presente contrato, EL ARRENDADOR se obliga a ceder el uso del bien descrito en la cláusula primera en favor de EL ARRENDATARIO, a título de arrendamiento. Por su parte, EL ARRENDATARIO se obliga a pagar al ARRENDADOR el monto de la renta pactada en la cláusula siguiente, en la forma y oportunidad convenidas.'],
+    ['CUARTO', `Las partes acuerdan que el monto de la renta que pagará EL ARRENDATARIO en calidad de contraprestación por el uso del bien, asciende a la suma de S/. ${V('renta')} (${V('rentaL')} SOLES) DIARIOS, cantidad que será cancelada en dinero, en la forma y oportunidad a que se refiere la cláusula siguiente.`],
+    ['QUINTO', `La forma de pago de la renta será DIARIO que EL ARRENDATARIO pagará, en calidad de transferencia o depósito bancario a la cuenta de EL ARRENDADOR; así mismo todos los días ${V('dia')} de cada semana, en el horario de ${V('horario')} pasará una inspección de manera presencial en el punto establecido por EL ARRENDADOR, para verificar el mantenimiento y el buen uso del vehículo en mención, en caso de inconcurrencia injustificada será causal anulación del contrato.`],
+    ['SEXTO', `Las partes convienen fijar un plazo de duración determinada para el presente contrato, el cual será de ${V('plazo')} ${V('plazoU')} que se computarán a partir de la fecha de suscripción de este documento hasta el día ${V('fin')}; fecha en la que EL ARRENDATARIO está obligado a devolver el bien arrendado.`],
+    ['SÉTIMO', 'EL ARRENDADOR se obliga a entregar el bien objeto de la prestación a su cargo en la fecha de suscripción de este documento, sin más constancia que las firmas de las partes puestas en él. Esta obligación se verificará con la entrega física del vehículo, las llaves y la tarjeta de propiedad del mismo.'],
+    ['OCTAVO', 'EL ARRENDATARIO se obliga a pagar puntualmente el monto de la renta, en la forma ya pactado, así mismo la asistencia a su inspección de forma puntual, con sujeción a lo convenido en las cláusulas cuarta y quinta. Por tal motivo en caso de incumplir cualquiera de estas dos cláusulas, EL ARRENDADOR tiene la potestad de disolver este contrato de forma definitiva, inmediata e irrevocable.'],
+    ['NOVENO', 'EL ARRENDATARIO se obliga destinar el bien arrendado única y exclusivamente para uso o transporte particular y/o taxi aplicativo(ejecutivo). En consecuencia, queda establecido que EL ARRENDATARIO es la única persona autorizada para conducir el vehículo, sin poder emplearlo para transporte de carga, servicio de taxi (prohibido uso de letreros, pegatinas o casquetes de taxi), colectivo o análogo, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva, inmediata e irrevocable y la garantía tendrá una retención de 6 MESES.'],
+    ['DÉCIMO', `Las partes acuerdan que EL ARRENDATARIO no podrá exceder el recorrido de 1400 kilómetros semanales. En caso se exceda el recorrido establecido, se le cobrará un adicional a la cuenta de 0.50 soles por kilómetro. Durante todo el plazo del contrato, dejando constancia que a la fecha el kilometraje del vehículo es de ${V('km')} km. Asimismo, queda convenido que EL ARRENDATARIO no podrá conducir ni trasladar el vehículo fuera de los límites geográficos de la provincia de Lima.\nAhora bien, si constatamos que el bien arrendado, está fuera de los límites establecidos dentro de Lima Metropolitana y Callao, que comprende desde ANCÓN hasta LURÍN, será una causal de disolución de este contrato de forma definitiva, inmediata e irrevocable.`],
+    ['DÉCIMO PRIMERO', 'De otro lado, EL ARRENDADOR está obligado a efectuar por cuenta y costo propio las reparaciones y mantenimientos que sean necesarios para conservar el vehículo en el mismo estado en que fue entregado, en cuyo caso deberá optar por repuestos de calidad y servicio de primera categoría, considerando que si el vehículo tiene algún daño o perjuicio (incluye soportes de motor, transmisión o algún desperfecto de la suspensión), ocasionado por EL ARRENDATARIO, este será quien deberá asumir los costos propios de dicha reparación.'],
+    ['DÉCIMO SEGUNDO', 'Así también, EL ARRENDATARIO queda prohibido de introducir mejoras, cambios o alteraciones internas y/o externas en el bien arrendado y sus accesorios, sin el consentimiento expreso y por escrito de EL ARRENDADOR.'],
+    ['DÉCIMO TERCERO', 'Queda entendido que mientras el vehículo se encuentre en posesión de EL ARRENDATARIO, éste responderá en forma exclusiva y excluyente por los daños causados a terceras personas que viajen o no en el interior del vehículo; por los daños causados a la propiedad privada o pública; así como por las trasgresiones al reglamento de tránsito vigente en el país.'],
+    ['DÉCIMO CUARTO', 'EL ARRENDATARIO no podrá ceder a terceros el bien materia del presente contrato bajo ningún título, ni subarrendarlo, ni ceder su posición contractual, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva e irrevocable y la garantía tendrá una retención de 6 MESES, salvo que cuente con el consentimiento expreso y por escrito de EL ARRENDADOR, en cuyo caso se suscribirán los documentos que fueren necesarios.'],
+    ['DÉCIMO QUINTO', 'EL ARRENDATARIO se obliga a devolver el bien arrendado en la fecha de vencimiento del plazo estipulado en la cláusula sexta de este contrato. Una vez efectuada la devolución EL ARRENDADOR no responderá por el deterioro, destrucción, pérdida o sustracción de los bienes y valores de cualquier especie, de propiedad de EL ARRENDATARIO o de terceros, dejados al interior del vehículo.'],
+    ['DÉCIMO SEXTO', 'En caso de evidenciar el consumo de bebidas alcohólicas y/o drogas en el interior o exterior del vehículo por parte de EL ARRENDATARIO, se considera una falta muy grave y perjudicial hacia EL ARRENDADOR y el bien arrendado, por tal motivo, será una causal de disolución de este contrato de manera definitiva, inmediata e irrevocable.'],
+    ['DÉCIMO SÉTIMO', `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR la suma de S/. ${V('garantia')} (${V('garantiaL')} SOLES), En calidad de depósito, en garantía del absoluto cumplimiento de todas las obligaciones asumidas en virtud de este contrato.\nEl mencionado depósito en garantía le será devuelto a EL ARRENDATARIO, sin intereses o rentas, cuarenta y cinco hábiles después de haber verificado si no cuenta con papeletas, el estado de conservación y funcionamiento del bien arrendado.`],
+    ['DÉCIMO OCTAVO', 'En caso de recibir alguna papeleta de cualquier índole, EL ARRENDATARIO asumirá dicha responsabilidad de pago, por tal motivo, en caso de no pagar la infracción o papeleta en un plazo de diez días o lo pactado de forma expresa y por escrito con EL ARRENDADOR, así mismo EL ARRENDADOR tendrá la potestad de pagar dicha infracción o papeleta de la garantía de EL ARRENDATARIO, y por consecuencia se disolverá el contrato de forma definitiva, inmediata e irrevocable.'],
+    ['DÉCIMO NOVENO', 'Los únicos días que se reconocerá como día libre de pago hacia EL ARRENDATARIO, será el día 25 de diciembre (navidad) y su cumpleaños (contar con doce meses mínimos arrendando la unidad, para acceder a este beneficio).'],
+    ['VIGÉSIMO', `En caso EL ARRENDATARIO, devolviera el bien arrendado (vehículo en mención), notificar a EL ARRENDADOR, con cinco días de anticipación, de lo contrario se le cobrará una penalidad de S/. ${V('pen3')} (${V('pen3L')} SOLES), equivalente a tres días de alquiler. En caso de que el conductor decida dejar una deuda pendiente y solicite que esta sea descontada de su garantía, se aplicará una penalidad adicional s/${V('pen2')} (${V('pen2L')} SOLES) equivalente a dos días de alquiler. la cual será descontada también de la garantía correspondiente.`],
+    ['VIGÉSIMO PRIMERO', 'Las partes dejan establecido que el depósito en garantía a que se refiere la cláusula décimo sétimo, no podrá ser destinado a cubrir el pago de la renta de ningún periodo, y sólo se emplea para cubrir los eventuales daños ocasionados al bien arrendado. Asimismo, conforme al inciso 1ro. Del artículo 1883º del Código Civil, se deja constancia que el fiador hace expresa renuncia al derecho de excusión, por lo que, para la ejecución de la garantía, no será necesario el requerimiento previo de los bienes de EL ARRENDATARIO.'],
+    ['VIGÉSIMO SEGUNDO', 'Las partes acuerdan que todos los gastos y tributos que origine la celebración y ejecución de este contrato, serán asumidos por ambas en forma equivalente.'],
+    ['VIGÉSIMO TERCERO', 'Todo litigio o controversia, derivados o relacionados con este acto jurídico, será resuelto mediante arbitraje, de conformidad con los Reglamentos Arbitrales del Centro de Arbitraje de la Cámara de Comercio de Lima, a cuyas normas, administración y decisión se someten las partes en forma incondicional, declarando conocerlas y aceptarlas en su integridad.'],
+    ['VIGÉSIMO CUARTO', 'Para la validez de todas las comunicaciones y notificaciones a las partes, con motivo de la ejecución de este contrato, ambas señalan como sus respectivos domicilios los indicados en la introducción de este documento. El cambio de domicilio de cualquiera de las partes surtirá efecto desde la fecha de comunicación de dicho cambio a la otra parte, por cualquier medio escrito.'],
+    ['VIGÉSIMO QUINTO', 'EL ARRENDATARIO se obliga a estacionar el vehículo exclusivamente en una cochera segura, cerrada o vigilada, que garantice su adecuada custodia cuando el vehículo no se encuentre en uso. El incumplimiento de esta obligación será considerado un incumplimiento grave de las obligaciones contractuales y facultará a EL ARRENDADOR a resolver el presente contrato de pleno derecho, sin perjuicio de las acciones legales que correspondan. Asimismo, en caso de incumplimiento, EL ARRENDADOR quedará facultado para retener el íntegro del depósito en garantía como compensación por los riesgos y perjuicios ocasionados, sin perjuicio de exigir el pago de los daños y perjuicios adicionales que excedan el monto de la garantía, de corresponder.'],
+    ['VIGÉSIMO SEXTO', 'En lo previsto por las partes en el presente contrato, ambas se someten a lo establecido por las normas del Código Civil y demás del sistema jurídico que resulten aplicables.'],
+    ['VIGÉSIMO SÉTIMO', `Las partes declaran que celebran el presente contrato por medios electrónicos y lo suscriben mediante firma electrónica, conforme al artículo 141 y 141-A del Código Civil y a la Ley N.º 27269, Ley de Firmas y Certificados Digitales, otorgándole la misma validez y eficacia que a su firma manuscrita. EL ARRENDATARIO declara haber leído íntegramente el contrato antes de aceptarlo y reconoce como propios los datos y la firma registrados en la constancia electrónica que forma parte integrante de este documento.`, true]
+  ];
+}
+
+const TITULO_CONTRATO = 'ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)';
+const textoContrato = s => { const d = datosTexto(s); return [TITULO_CONTRATO, ...clausulasContrato(d).map(([t, x]) => (t ? t + '\n' : '') + x), d.lugarFecha].join('\n\n'); };
+async function sha256Hex(txt) { try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
+const cargarScriptUna = (() => { const m = {}; return url => m[url] || (m[url] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = url; sc.onload = res; sc.onerror = () => { delete m[url]; rej(new Error('No se pudo cargar ' + url)); }; document.head.appendChild(sc); })); })();
+const fichaVacia = v => ({ motor: '', serie: '', horario: '8 am a 12 pm', arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL' }, archivos: [], ...(v.ficha || {}), arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL', ...((v.ficha || {}).arr || {}) } });
+const fichaFaltan = (v, f) => [!v.marca && 'marca', !v.modelo && 'modelo', !v.anio && 'año', !v.color && 'color', !f.motor && 'N.º de motor', !f.serie && 'N.º de serie', !f.arr.nombre && 'nombre del arrendador', !f.arr.doc && (f.arr.tipo === 'persona' ? 'DNI' : 'RUC') + ' del arrendador', !f.arr.domicilio && 'domicilio del arrendador'].filter(Boolean);
+
+/* Lee un contrato .docx y saca los datos fijos de la unidad */
+async function leerDocxContrato(file) {
+  await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+  const zip = await window.JSZip.loadAsync(file);
+  const xml = await zip.file('word/document.xml').async('string');
+  const txt = xml.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/[  ]+/g, ' ');
+  return extraerFicha(txt);
+}
+function extraerFicha(txt) {
+  const t = txt.replace(/\s+/g, ' ');
+  const m = (re, i = 1) => { const x = t.match(re); return x ? x[i].trim().replace(/[.,;]+$/, '') : ''; };
+  const r = {
+    marca: m(/marca\s+([^,]+?),\s*modelo/i), modelo: m(/modelo\s+([^,]+?),\s*año/i), anio: m(/año de fabricaci[oó]n\s+(\d{4})/i), color: m(/de color\s+([^,]+?),\s*N/i),
+    motor: m(/motor\s+([A-Z0-9\-]{5,})/i), serie: m(/serie\s+([A-Z0-9\-]{5,})/i), placa: m(/placa de rodaje\s*N?\.?\s*[º°o]?\s*([A-Z0-9]{3}-?[A-Z0-9]{3})/i).toUpperCase(),
+    horario: m(/en el horario de\s+(.+?)\s+pasar[áa]/i),
+  };
+  const parte = m(/celebran de una parte\s+(.+?),?\s+a quien en lo sucesivo se denominar[áa] EL ARRENDADOR/i);
+  const arr = { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL' };
+  if (parte) {
+    const ruc = parte.match(/R\.?U\.?C\.?\s*N?\s*[°º.]?\s*(\d{11})/i), dni = parte.match(/D\.?N\.?I\.?\s*N?\s*\.?\s*[°º]?\s*(\d{8})/i);
+    arr.tipo = ruc ? 'empresa' : 'persona'; arr.doc = ruc ? ruc[1] : dni ? dni[1] : '';
+    arr.nombre = parte.replace(/^(don|doña|don\(ña\)|la empresa|el señor|la señora)\s+/i, '').split(/,\s*(identificad|con RUC|con D\.?N\.?I|RUC)/i)[0].trim();
+    const dom = parte.match(/domicilio(?: fiscal)?\s+en\s+(.+?)(?:,\s*(?:debidamente|representad|de estado civil)|$)/i); arr.domicilio = dom ? dom[1].trim().replace(/[.,;]+$/, '') : '';
+    const rep = parte.match(/representad[oa] por(?: su [a-záéíóú ]+?)?\s+(?:don|doña)?\s*([A-ZÁÉÍÓÚÑ. ]{6,})/); if (rep) arr.rep = rep[1].trim();
+  }
+  return { ...r, arr };
+}
+
+/* Firma con el dedo o el mouse */
+function FirmaPad({ onChange, alto = 170 }) {
+  const ref = useRef(null); const [vacio, setVacio] = useState(true);
+  useEffect(() => {
+    const c = ref.current; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111';
+    let dib = false, mov = 0; const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} dib = true; const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); };
+    c.onpointermove = e => { if (!dib) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); mov++; };
+    c.onpointerup = c.onpointercancel = () => { if (!dib) return; dib = false; if (mov > 6) { setVacio(false); onChange(c.toDataURL('image/png')); } };
+  }, []);
+  const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setVacio(true); onChange(null); };
+  return (
+    <div>
+      <div className="relative rounded-xl border-2 border-slate-400 bg-white">
+        <canvas ref={ref} style={{ height: alto, touchAction: 'none' }} className="w-full block rounded-xl" aria-label="Recuadro para firmar" />
+        {vacio && <span className="absolute inset-0 flex items-center justify-center text-slate-400 pointer-events-none">Firme aquí con el dedo o el mouse</span>}
+        <span className="absolute left-4 right-4 bottom-8 border-b border-dashed border-slate-300 pointer-events-none" />
+      </div>
+      <button type="button" onClick={borrar} className="mt-1 min-h-[44px] px-3 text-sm font-semibold text-slate-600 underline">Borrar y firmar de nuevo</button>
+    </div>
+  );
+}
+
+/* Pantalla completa (no se cierra tocando afuera, para no perder firmas) */
+function Pantalla({ titulo, sub, onClose, children, pie }) {
+  useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
+  return (
+    <div className="fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col" role="dialog" aria-modal="true" aria-label={titulo}>
+      <div className="bg-black text-white border-b-2 border-[#c9962b] px-4 py-3 flex items-center gap-3">
+        <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />
+        <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-lg leading-tight truncate">{titulo}</h2>{sub && <p className="text-xs text-zinc-300 truncate">{sub}</p>}</div>
+        <button onClick={onClose} className="min-h-[44px] px-3 rounded-lg bg-zinc-800 font-semibold text-sm">Cerrar</button>
+      </div>
+      <div className="flex-1 overflow-y-auto"><div className="max-w-3xl mx-auto p-4 space-y-4">{children}</div></div>
+      {pie && <div className="bg-white border-t-2 border-slate-200 p-3"><div className="max-w-3xl mx-auto">{pie}</div></div>}
+    </div>
+  );
+}
+const TextoContrato = ({ texto, alto = '55vh' }) => (
+  <div className="bg-white rounded-xl border-2 border-slate-200 p-4 overflow-y-auto" style={{ maxHeight: alto, fontFamily: 'Georgia, "Times New Roman", serif' }}>
+    {texto.split('\n\n').map((p, i) => i === 0 ? <p key={i} className="text-center font-bold underline mb-3">{p}</p> : <p key={i} className="text-[15px] leading-relaxed text-justify mb-2 whitespace-pre-line">{/^[A-ZÉÍÓÚ ]+\n/.test(p) ? <><b>{p.split('\n')[0]}</b>{'\n' + p.split('\n').slice(1).join('\n')}</> : p}</p>)}
+  </div>
+);
+
+/* ---------- PDF del contrato firmado ---------- */
+async function pdfContrato(ct) {
+  await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, H = 297, M = 20, AN = W - 2 * M; let y = M;
+  const s = ct.datos, fa = ct.firma_arrendador, fc = ct.firma_arrendatario;
+  const salto = h => { if (y + h > H - 18) { doc.addPage(); y = M; } };
+  const justificado = (txt, size = 10.5, bold = false) => {
+    doc.setFont('times', bold ? 'bold' : 'normal'); doc.setFontSize(size); const lh = size * 0.42;
+    String(txt).split('\n').forEach(par => {
+      const lines = doc.splitTextToSize(par, AN);
+      lines.forEach((ln, i) => {
+        salto(lh);
+        const words = ln.trim().split(/\s+/);
+        if (i === lines.length - 1 || words.length < 2) doc.text(ln.trim(), M, y);
+        else { const ww = words.map(w => doc.getTextWidth(w)); const gap = (AN - ww.reduce((a, b) => a + b, 0)) / (words.length - 1); let x = M; words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; }); }
+        y += lh;
+      });
+      y += 1.6;
+    });
+  };
+  const partes = ct.texto.split('\n\n');
+  doc.setFont('times', 'bold'); doc.setFontSize(12); doc.text(partes[0], W / 2, y, { align: 'center' }); const tw = doc.getTextWidth(partes[0]); doc.line(W / 2 - tw / 2, y + 1, W / 2 + tw / 2, y + 1); y += 9;
+  partes.slice(1).forEach(p => { const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) { salto(12); justificado(m[1], 10.5, true); y -= 1.2; justificado(m[2]); } else justificado(p); });
+  // Firmas
+  salto(58); y += 8;
+  const col = [M, W / 2 + 5], cw = AN / 2 - 5;
+  const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
+  img(fa && fa.img, col[0] + 8, y, cw - 16, 24);
+  img(fc && fc.img, col[1] + 2, y, cw - 30, 24); img(fc && fc.huella, col[1] + cw - 24, y - 2, 20, 26);
+  y += 27; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4.5;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 4;
+  doc.setFont('helvetica', 'normal');
+  const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa && fa.nombre ? fa.nombre : s.arr.rep, s.arr.cargo, s.arr.nombre].filter(Boolean);
+  const der = [String(s.c.nombre).toUpperCase(), 'DNI ' + s.c.dni, 'Huella: índice derecho'];
+  izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.8, { align: 'center' }));
+  der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.8, { align: 'center' }));
+  // Constancia electrónica
+  doc.addPage(); y = M;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text('CONSTANCIA ELECTRÓNICA DE FIRMA', M, y); y += 6;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(doc.splitTextToSize('Forma parte integrante del contrato. Registra cómo, cuándo y desde dónde firmó cada parte. La huella digital del documento (SHA-256) se calculó sobre el texto completo del contrato al momento de la firma: si se cambiara una sola letra, el valor ya no coincidiría.', AN), M, y); y += 13;
+  const fh = iso => iso ? new Date(iso).toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'medium', timeZone: 'America/Lima' }) : '—';
+  const filas = [
+    ['Código del contrato', ct.codigo + (ct.renueva ? ` (renueva ${ct.renueva})` : '')], ['Vehículo', `${s.u.placa} · ${s.u.marca} ${s.u.modelo} ${s.u.anio}`], ['Vigencia', `${fCorta(ct.inicio + 'T12:00')} al ${fCorta(ct.fin + 'T12:00')}`],
+    ['Arrendador', `${s.arr.nombre} · ${s.arr.tipo === 'persona' ? 'DNI' : 'RUC'} ${s.arr.doc}`], ['Firmó por el arrendador', `${fa.nombre} · ${fh(fa.fecha)}`], ['Dispositivo (arrendador)', fa.ua || '—'],
+    ['Arrendatario', `${String(s.c.nombre).toUpperCase()} · DNI ${s.c.dni}`], ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni} (coincide con el contrato)`],
+    ['Aceptación', `Marcó: "${fc.texto_acepta}"`], ['Huella dactilar', fc.huella ? `${fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada'}` : '—'], ['Firmó el arrendatario', fh(fc.fecha)], ['Dispositivo (arrendatario)', fc.ua || '—'],
+    ['Firma realizada', fc.lugar || 'De forma presencial, en las oficinas del arrendador'], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash],
+  ];
+  doc.setFontSize(9);
+  filas.forEach(([k, val]) => { const lines = doc.splitTextToSize(String(val), AN - 58); salto(lines.length * 4 + 3); doc.setFont('helvetica', 'bold'); doc.text(k, M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + 58, y); y += lines.length * 4 + 2.5; doc.setDrawColor(220); doc.line(M, y - 1.2, W - M, y - 1.2); });
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(`${ct.codigo} · Hoja ${i} de ${n}`, W - M, H - 10, { align: 'right' }); doc.text('PAJOR SAC · Contrato firmado electrónicamente', M, H - 10); doc.setTextColor(0); }
+  return doc.output('blob');
+}
+async function verArchivoContrato(path, toast) {
+  const w = window.open('', '_blank');
+  const { data, error } = await sb.storage.from('contratos').createSignedUrl(path, 600);
+  if (error || !data) { if (w) w.close(); toast('No se pudo abrir el archivo'); return; }
+  if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+}
+
+/* ---------- Ficha contractual (datos fijos de la unidad) ---------- */
+function FichaForm({ v, onClose, onSave, toast, online }) {
+  const ini = fichaVacia(v);
+  const [f, setF] = useState({ marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? String(v.anio) : '', color: v.color || '', motor: ini.motor, serie: ini.serie, horario: ini.horario, arr: ini.arr });
+  const [archivos, setArchivos] = useState(ini.archivos || []); const [busy, setBusy] = useState(''); const [aviso, setAviso] = useState(''); const [err, setErr] = useState('');
+  const set = k => e => setF({ ...f, [k]: e.target.value }); const setA = k => e => setF({ ...f, arr: { ...f.arr, [k]: e.target.value } });
+  const subir = async file => {
+    if (!file) return; if (!online || !sb) return setErr('Necesita conexión a internet para subir el contrato.');
+    const esDocx = /\.docx$/i.test(file.name), esPdf = /\.pdf$/i.test(file.name);
+    if (!esDocx && !esPdf) return setErr('Suba el contrato en Word (.docx) o PDF.');
+    setErr(''); setAviso(''); setBusy('Subiendo…');
+    try {
+      const path = `${v.placa}/original-${Date.now()}.${esDocx ? 'docx' : 'pdf'}`;
+      const { error } = await sb.storage.from('contratos').upload(path, file, { contentType: file.type || (esDocx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf') });
+      if (error) throw error;
+      setArchivos(x => [...x, { p: path, nombre: file.name, f: new Date().toISOString() }]);
+      if (esDocx) {
+        setBusy('Leyendo el contrato…');
+        const r = await leerDocxContrato(file);
+        const llenar = (a, b) => b ? b : a;
+        setF(x => ({ ...x, marca: llenar(x.marca, r.marca), modelo: llenar(x.modelo, r.modelo), anio: llenar(x.anio, r.anio), color: llenar(x.color, r.color), motor: llenar(x.motor, r.motor), serie: llenar(x.serie, r.serie), horario: llenar(x.horario, r.horario), arr: { ...x.arr, tipo: r.arr.nombre ? r.arr.tipo : x.arr.tipo, nombre: llenar(x.arr.nombre, r.arr.nombre), doc: llenar(x.arr.doc, r.arr.doc), domicilio: llenar(x.arr.domicilio, r.arr.domicilio), rep: llenar(x.arr.rep, r.arr.rep) } }));
+        const halló = [r.marca, r.modelo, r.anio, r.color, r.motor, r.serie, r.arr.nombre, r.arr.doc, r.arr.domicilio].filter(Boolean).length;
+        setAviso(`${r.placa && normPlaca(r.placa) !== v.placa ? `Atención: el contrato dice placa ${r.placa}, no ${v.placa}. ` : ''}Se completaron ${halló} de 9 datos desde el contrato. Revíselos antes de guardar.`);
+      } else setAviso('PDF guardado. Los PDF escaneados no se pueden leer automáticamente: complete los datos a mano.');
+    } catch (e) { setErr('No se pudo subir o leer el archivo. Intente de nuevo.'); } finally { setBusy(''); }
+  };
+  const quitar = async a => { setArchivos(x => x.filter(y => y.p !== a.p)); if (sb) sb.storage.from('contratos').remove([a.p]).catch(() => {}); };
+  const guardar = () => {
+    if (f.anio && !/^\d{4}$/.test(f.anio)) return setErr('Año inválido.');
+    if (f.arr.doc && !(f.arr.tipo === 'persona' ? /^\d{8}$/ : /^\d{11}$/).test(f.arr.doc)) return setErr(f.arr.tipo === 'persona' ? 'El DNI del arrendador debe tener 8 dígitos.' : 'El RUC del arrendador debe tener 11 dígitos.');
+    onSave({ marca: f.marca.trim(), modelo: f.modelo.trim(), anio: f.anio ? Number(f.anio) : v.anio, color: f.color.trim(), ficha: { ...(v.ficha || {}), motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase(), horario: f.horario.trim(), arr: { ...f.arr, nombre: f.arr.nombre.trim(), doc: f.arr.doc.trim(), domicilio: f.arr.domicilio.trim(), rep: f.arr.rep.trim(), cargo: f.arr.cargo.trim() }, archivos } });
+  };
+  return (
+    <Sheet title={`Ficha contractual · ${v.placa}`} onClose={onClose} icon={FileText}>
+      <p className="text-sm text-slate-600">Datos que no cambian entre contratos. Suba el contrato de esta unidad en Word (.docx) y la app completa los datos sola; usted solo los revisa.</p>
+      <label className={`min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer ${busy ? 'opacity-60' : ''}`}>
+        <FileText className="w-5 h-5 text-[#a87a1c]" />{busy || 'Subir contrato de la unidad (.docx o .pdf)'}
+        <input type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" disabled={!!busy} onChange={e => { subir(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+      </label>
+      {aviso && <p className="rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-sm text-amber-950">{aviso}</p>}
+      {archivos.length > 0 && <ul className="space-y-1">{archivos.map(a => <li key={a.p} className="flex items-center gap-2 text-sm"><FileText className="w-4 h-4 text-slate-500 shrink-0" /><button type="button" onClick={() => verArchivoContrato(a.p, toast)} className="flex-1 text-left underline truncate min-h-[40px]">{a.nombre}</button><span className="text-xs text-slate-500">{fCorta(a.f)}</span><button type="button" onClick={() => quitar(a)} aria-label={`Quitar ${a.nombre}`} className="w-10 h-10 rounded-lg text-red-700 flex items-center justify-center"><Trash2 className="w-4 h-4" /></button></li>)}</ul>}
+      <h3 className="font-display font-extrabold">Vehículo</h3>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Marca"><input value={f.marca} onChange={set('marca')} className={inputCls} /></Field>
+        <Field label="Modelo"><input value={f.modelo} onChange={set('modelo')} className={inputCls} /></Field>
+        <Field label="Año de fabricación"><input inputMode="numeric" maxLength={4} value={f.anio} onChange={set('anio')} className={inputCls} /></Field>
+        <Field label="Color"><input value={f.color} onChange={set('color')} className={inputCls} /></Field>
+        <Field label="N.º de motor"><input value={f.motor} onChange={set('motor')} className={inputCls + ' uppercase'} /></Field>
+        <Field label="N.º de serie"><input value={f.serie} onChange={set('serie')} className={inputCls + ' uppercase'} /></Field>
+      </div>
+      <Field label="Horario de inspección (por defecto)"><input value={f.horario} onChange={set('horario')} className={inputCls} placeholder="8 am a 12 pm" /></Field>
+      <h3 className="font-display font-extrabold">Arrendador (a nombre de quien está el contrato)</h3>
+      <div className="grid grid-cols-2 gap-2">{[['empresa', 'Empresa (RUC)'], ['persona', 'Persona (DNI)']].map(([k, l]) => <button key={k} type="button" onClick={() => setF({ ...f, arr: { ...f.arr, tipo: k } })} aria-pressed={f.arr.tipo === k} className={`min-h-[48px] rounded-xl border-2 font-semibold ${f.arr.tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>
+      <Field label={f.arr.tipo === 'persona' ? 'Nombre completo' : 'Razón social'}><input value={f.arr.nombre} onChange={setA('nombre')} className={inputCls} placeholder={f.arr.tipo === 'persona' ? 'OSCAR MINAYA …' : 'PAJOR SAC'} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={f.arr.tipo === 'persona' ? 'DNI' : 'RUC'}><input inputMode="numeric" value={f.arr.doc} onChange={e => setF({ ...f, arr: { ...f.arr, doc: e.target.value.replace(/\D/g, '').slice(0, f.arr.tipo === 'persona' ? 8 : 11) } })} className={inputCls} /></Field>
+        <Field label="Domicilio"><input value={f.arr.domicilio} onChange={setA('domicilio')} className={inputCls} /></Field>
+      </div>
+      {f.arr.tipo === 'empresa' && <div className="grid grid-cols-2 gap-3">
+        <Field label="Representante que firma"><input value={f.arr.rep} onChange={setA('rep')} className={inputCls} placeholder="JORGE A. MINAYA GUTIÉRREZ" /></Field>
+        <Field label="Cargo"><input value={f.arr.cargo} onChange={setA('cargo')} className={inputCls} /></Field>
+      </div>}
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={guardar}><Check className="w-5 h-5" />Guardar ficha</Btn>
+    </Sheet>
+  );
+}
+
+/* ---------- Pestaña Contrato del vehículo ---------- */
+function ContratoTab({ v, api, online, toast, contratos, recargar }) {
+  const [ficha, setFicha] = useState(false); const [flujo, setFlujo] = useState(null);
+  const f = fichaVacia(v); const faltan = fichaFaltan(v, f);
+  const hoy = fechaISO(new Date());
+  const mios = (contratos || []).filter(c => c.placa === v.placa).sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')) || String(b.created_at).localeCompare(String(a.created_at)));
+  const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
+  const ultimoFirmado = mios.find(c => c.estado === 'firmado');
+  const borradores = mios.filter(c => c.estado === 'borrador');
+  const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
+  const nuevo = renov => { if (!online) return toast('Necesita conexión a internet para trabajar con contratos.'); if (faltan.length) return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
+  const borrar = async c => { if (!window.confirm(`¿Borrar el borrador ${c.codigo}? Esta acción no se puede deshacer.`)) return; const { error } = await sb.from('contratos').delete().eq('id', c.id); if (error) toast('No se pudo borrar'); else { toast('Borrador borrado'); recargar(); } };
+  const regenerar = async c => { try { toast('Generando PDF…'); const { data } = await sb.from('contratos').select('*').eq('id', c.id).single(); const blob = await pdfContrato(data); const path = `${c.placa}/${c.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error && !/exists/i.test(up.error.message || '')) throw up.error; await sb.from('contratos').update({ pdf_path: path }).eq('id', c.id); recargar(); toast('PDF listo'); } catch (e) { toast('No se pudo generar el PDF'); } };
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 text-sm flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" /><p><b>Módulo en prueba.</b> Ya puede cargar la ficha y el contrato de cada unidad. Antes de firmar contratos reales con conductores, falta la revisión del abogado de la cláusula de firma electrónica y de la autorización para usar la huella.</p></div>
+      <div className="grid lg:grid-cols-2 gap-5 items-start">
+        <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2"><h3 className="font-display font-extrabold text-lg flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Ficha contractual</h3><button onClick={() => setFicha(true)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{faltan.length ? 'Completar' : 'Editar'}</button></div>
+          {faltan.length > 0 && <p className="text-sm rounded-lg bg-red-50 border border-red-200 text-red-800 p-2">Falta: {faltan.join(', ')}.</p>}
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+            {[['Vehículo', `${v.marca} ${v.modelo} ${v.anio || ''}`], ['Color', v.color], ['N.º de motor', f.motor], ['N.º de serie', f.serie], ['Arrendador', f.arr.nombre], [f.arr.tipo === 'persona' ? 'DNI' : 'RUC', f.arr.doc], ['Domicilio', f.arr.domicilio], ['Firma por', f.arr.tipo === 'persona' ? f.arr.nombre : [f.arr.rep, f.arr.cargo].filter(Boolean).join(' · ')], ['Inspección', `${DIAS_SEM[v.diaRevision] || '—'} · ${f.horario}`]].map(([k, val]) => <React.Fragment key={k}><dt className="text-slate-500">{k}</dt><dd className="font-semibold break-words">{val || '—'}</dd></React.Fragment>)}
+          </dl>
+          {(f.archivos || []).length > 0 && <div className="pt-1"><p className="text-xs text-slate-500 mb-1">Contrato original de la unidad</p>{f.archivos.map(x => <button key={x.p} onClick={() => verArchivoContrato(x.p, toast)} className="block text-sm underline min-h-[36px] text-left">{x.nombre}</button>)}</div>}
+        </section>
+        <section className="space-y-3">
+          {vigente ? (
+            <div className={`rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}`}>
+              <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-600">Contrato vigente</p><p className="font-display font-extrabold text-lg">{vigente.conductor}</p><p className="text-sm text-slate-700">{fCorta(vigente.inicio + 'T12:00')} → {fCorta(vigente.fin + 'T12:00')} · {vigente.codigo}</p></div><Pill estado={diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde'}>{vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`}</Pill></div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
+                <button onClick={() => nuevo(vigente)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar contrato</button>
+              </div>
+            </div>
+          ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">El último ({ultimoFirmado.conductor}) venció el {fCorta(ultimoFirmado.fin + 'T12:00')}.</p>}{ultimoFirmado && <button onClick={() => nuevo(ultimoFirmado)} className="mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button>}</div>}
+          <Btn className="w-full" onClick={() => nuevo(null)}><Plus className="w-5 h-5" />Nuevo contrato (nuevo conductor)</Btn>
+          {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
+          {borradores.length > 0 && <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{borradores.map(c => <div key={c.id} className="p-3 flex flex-wrap items-center gap-2"><div className="flex-1 min-w-[160px]"><p className="font-semibold">{c.conductor || 'Sin nombre'} <span className="text-xs font-normal text-slate-500">· borrador sin firmar</span></p><p className="text-xs text-slate-500">{c.codigo}</p></div><button onClick={() => setFlujo({ id: c.id })} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Continuar</button><button onClick={() => borrar(c)} className="min-h-[44px] px-3 rounded-lg text-red-700 font-semibold text-sm">Borrar</button></div>)}</div>}
+          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p></div>{c.pdf_path ? <button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
+        </section>
+      </div>
+      {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
+      {flujo && <FlujoContrato v={v} api={api} toast={toast} renov={flujo.renov} id={flujo.id} contratos={mios} onClose={() => { setFlujo(null); recargar(); }} />}
+    </div>
+  );
+}
+
+/* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
+function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
+  const f = fichaVacia(v);
+  const base = renov && renov.datos ? renov.datos.c : null;
+  const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
+  const [paso, setPaso] = useState(id ? 'cargando' : 'datos'); const [row, setRow] = useState(null);
+  const [c, setC] = useState(iniC); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
+  const [dniConf, setDniConf] = useState(''); const [acepto, setAcepto] = useState(false); const [huella, setHuella] = useState(null); const [firmaC, setFirmaC] = useState(null); const [abierto, setAbierto] = useState(null);
+  const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
+  useEffect(() => { if (!id) return; sb.from('contratos').select('*').eq('id', id).single().then(({ data }) => { if (!data) { toast('No se encontró el borrador'); onClose(); return; } setRow(data); setC(data.datos.c); setPaso(data.firma_arrendador ? 'conductor' : 'datos'); }); }, []);
+  useEffect(() => { if (paso === 'conductor' && !abierto) setAbierto(new Date().toISOString()); }, [paso]);
+  const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia) }, km: v.kmActual });
+  const s = row ? row.datos : snap();
+  const texto = useMemo(() => { try { return textoContrato(row ? row.datos : snap()); } catch (e) { return ''; } }, [row, c]);
+  const set = k => e => setC({ ...c, [k]: e.target.value });
+  const validar = () => {
+    if (c.nombre.trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
+    if (!/^\d{8}$/.test(c.dni)) return 'El DNI debe tener 8 dígitos.';
+    if (!c.domicilio.trim()) return 'Falta el domicilio.';
+    if (!c.cel || telError(c.cel)) return telError(c.cel) || 'Falta el celular.';
+    if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
+    if (!(Number(c.renta) > 0)) return 'Indique la renta diaria.';
+    if (c.garantia === '' || !(Number(c.garantia) >= 0)) return 'Indique la garantía (0 si no hay).';
+    if (!(Number(c.plazo) > 0)) return 'Indique el plazo.';
+    if (!c.inicio) return 'Indique la fecha de inicio.';
+    if (!String(c.horario).trim()) return 'Indique el horario de inspección.';
+    return '';
+  };
+  const guardarBorrador = async () => {
+    const e = validar(); if (e) return setErr(e); setErr(''); setBusy('Guardando…');
+    try {
+      const sn = snap(); const fin = fechaISO(finDeContrato(sn.c));
+      if (row) { const { data, error } = await sb.from('contratos').update({ datos: sn, inicio: sn.c.inicio, fin }).eq('id', row.id).select().single(); if (error) throw error; setRow(data); }
+      else {
+        const pref = `CTR-${v.placa}-${sn.c.inicio.replace(/-/g, '')}`; const n = contratos.filter(x => x.codigo && x.codigo.startsWith(pref)).length + 1;
+        const { data, error } = await sb.from('contratos').insert({ placa: v.placa, codigo: `${pref}-${String(n).padStart(2, '0')}`, estado: 'borrador', datos: sn, inicio: sn.c.inicio, fin, renueva: renov ? renov.codigo : null }).select().single(); if (error) throw error; setRow(data);
+      }
+      setPaso('arrendador');
+    } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); } finally { setBusy(''); }
+  };
+  const firmarArrendador = async () => {
+    if (!firmaA) return setErr('Falta la firma.'); if (!nombreA.trim()) return setErr('Indique quién firma.'); setErr(''); setBusy('Guardando firma…');
+    try {
+      const t = textoContrato(row.datos); const h = await sha256Hex(t);
+      const fa = { img: firmaA, nombre: nombreA.trim(), fecha: new Date().toISOString(), ua: navigator.userAgent, email: (await sb.auth.getUser()).data.user.email };
+      const { data, error } = await sb.from('contratos').update({ texto: t, hash: h, firma_arrendador: fa }).eq('id', row.id).select().single(); if (error) throw error;
+      setRow(data); setPaso('entregar');
+    } catch (e) { setErr('No se pudo guardar la firma. Intente de nuevo.'); } finally { setBusy(''); }
+  };
+  const firmarConductor = async () => {
+    if (dniConf !== row.datos.c.dni) return setErr('El DNI no coincide con el del contrato.');
+    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC) return setErr('Falta la firma.');
+    setErr(''); setBusy('Firmando…');
+    try {
+      const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
+      const fc = { img: firmaC, huella, huella_modo: 'foto', dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
+      const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
+      setRow(data); setPaso('listo'); setBusy('Generando el PDF…');
+      try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data); } catch (e) { toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".'); }
+      const cc = data.datos.c; const patch = {};
+      if (cc.nombre !== String(v.conductor || '').toUpperCase()) patch.conductor = cc.nombre;
+      if (cc.cel && cc.cel !== v.telefono) patch.telefono = cc.cel;
+      if (Number(cc.dia) !== v.diaRevision) patch.diaRevision = Number(cc.dia);
+      if (Object.keys(patch).length) api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`);
+    } catch (e) { setErr(e.message === 'hash' ? 'El texto del contrato cambió desde que firmó el arrendador. No se puede firmar.' : 'No se pudo completar la firma. Revise la conexión e intente de nuevo.'); } finally { setBusy(''); }
+  };
+  const cerrar = () => { if ((paso === 'arrendador' && firmaA) || (paso === 'conductor' && (firmaC || huella))) { if (!window.confirm('¿Salir? Se perderá la firma que aún no guardó. El borrador queda guardado.')) return; } onClose(); };
+  const finTxt = (() => { try { return fLargaMay(finDeContrato(c)); } catch (e) { return '—'; } })();
+  const titulo = renov ? `Renovar contrato · ${v.placa}` : `Nuevo contrato · ${v.placa}`;
+  const PASOS_F = [['datos', 'Datos'], ['arrendador', 'Firma Pajor'], ['conductor', 'Firma conductor'], ['listo', 'Listo']];
+  const idx = { datos: 0, arrendador: 1, entregar: 2, conductor: 2, listo: 3, cargando: 0 }[paso];
+  return (
+    <Pantalla titulo={titulo} sub={row ? row.codigo : 'Borrador nuevo'} onClose={cerrar}
+      pie={busy ? <p className="text-center font-semibold py-3">{busy}</p> : err ? <p className="text-red-700 font-semibold text-center py-2">{err}</p> : null}>
+      <ol className="flex gap-1">{PASOS_F.map(([k, l], i) => <li key={k} className={`flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>{i + 1}. {l}</li>)}</ol>
+      {paso === 'cargando' && <p className="text-center text-slate-600 py-10">Cargando borrador…</p>}
+      {paso === 'datos' && <>
+        {renov && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900">Renovación de <b>{renov.codigo}</b>: se copiaron los datos del conductor y el nuevo plazo empieza el {fCorta(renov.fin + 'T12:00')}, cuando vence el anterior. Revise renta, garantía y plazo.</div>}
+        <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+          <h3 className="font-display font-extrabold">Arrendatario (conductor)</h3>
+          <Field label="Nombre completo"><input value={c.nombre} onChange={set('nombre')} className={inputCls + ' uppercase'} autoComplete="off" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="DNI"><input inputMode="numeric" value={c.dni} onChange={e => setC({ ...c, dni: e.target.value.replace(/\D/g, '').slice(0, 8) })} className={inputCls} /></Field>
+            <Field label="Estado civil"><select value={c.civil} onChange={set('civil')} className={inputCls}>{['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => <option key={x}>{x}</option>)}</select></Field>
+          </div>
+          <Field label="Domicilio"><input value={c.domicilio} onChange={set('domicilio')} className={inputCls + ' uppercase'} /></Field>
+          <Field label="Celular"><PhoneInput value={c.cel} onChange={t => setC(x => ({ ...x, cel: t }))} /></Field>
+          <Field label="Celular de referencia"><PhoneInput value={c.ref} onChange={t => setC(x => ({ ...x, ref: t }))} /></Field>
+          <Field label="Referencia (parentesco y nombre)"><input value={c.refRel} onChange={set('refRel')} className={inputCls} placeholder="hermano Luis" /></Field>
+        </section>
+        <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+          <h3 className="font-display font-extrabold">Condiciones</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Renta diaria (S/)"><input inputMode="decimal" value={c.renta} onChange={e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
+            <Field label="Garantía (S/)"><input inputMode="decimal" value={c.garantia} onChange={e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
+            <Field label="Plazo"><input inputMode="numeric" value={c.plazo} onChange={e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={inputCls} /></Field>
+            <Field label="En"><select value={c.unidad} onChange={set('unidad')} className={inputCls}><option value="meses">Meses</option><option value="dias">Días</option></select></Field>
+            <Field label="Fecha de inicio (firma)"><input type="date" value={c.inicio} onChange={set('inicio')} className={inputCls} /></Field>
+            <Field label="Día de inspección"><select value={c.dia} onChange={set('dia')} className={inputCls}>{DIAS_SEM.map((x, i) => <option key={i} value={i}>{x}</option>)}</select></Field>
+          </div>
+          <Field label="Horario de inspección"><input value={c.horario} onChange={set('horario')} className={inputCls} /></Field>
+          <p className="text-sm text-slate-600">Vence el <b>{finTxt}</b>{Number(c.renta) > 0 ? <> · penalidades S/ {Number(c.renta) * 3} y S/ {Number(c.renta) * 2}</> : null} · KM al entregar: {fmt(v.kmActual)}</p>
+        </section>
+        <details className="bg-white rounded-2xl border-2 border-slate-200 p-3"><summary className="font-semibold cursor-pointer min-h-[40px] flex items-center">Ver el contrato completo con estos datos</summary><div className="mt-2"><TextoContrato texto={texto} /></div></details>
+        <Btn className="w-full text-lg" onClick={guardarBorrador} disabled={!!busy}>Siguiente: firma de {f.arr.nombre || 'Pajor'} →</Btn>
+      </>}
+      {paso === 'arrendador' && row && <>
+        <p className="text-slate-700">Firma quien representa al arrendador. Al firmar, el texto del contrato queda fijo: ya no se puede cambiar.</p>
+        <TextoContrato texto={texto} alto="40vh" />
+        <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+          <Field label="Nombre de quien firma"><input value={nombreA} onChange={e => setNombreA(e.target.value)} className={inputCls} /></Field>
+          <FirmaPad onChange={setFirmaA} />
+        </section>
+        <div className="flex gap-2"><Btn variant="ghost" onClick={() => setPaso('datos')}>← Corregir datos</Btn><Btn className="flex-1" onClick={firmarArrendador} disabled={!!busy || !firmaA}>Firmar como arrendador</Btn></div>
+      </>}
+      {paso === 'entregar' && <div className="bg-black text-white rounded-2xl p-6 text-center space-y-4">
+        <Check className="w-12 h-12 text-emerald-400 mx-auto" />
+        <p className="font-display font-extrabold text-xl">Firma del arrendador guardada</p>
+        <p className="text-zinc-300">Ahora entregue este equipo a <b className="text-white">{row && row.datos.c.nombre}</b> para que lea el contrato y firme.</p>
+        <Btn className="w-full text-lg" onClick={() => setPaso('conductor')}>Soy {row && row.datos.c.nombre.split(' ')[0]}: leer y firmar →</Btn>
+      </div>}
+      {paso === 'conductor' && row && <>
+        <p className="font-display font-extrabold text-lg">Hola {row.datos.c.nombre.split(' ')[0]}, lea su contrato completo:</p>
+        <TextoContrato texto={row.texto} alto="45vh" />
+        <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
+          <Field label="Escriba su DNI para confirmar"><input inputMode="numeric" value={dniConf} onChange={e => setDniConf(e.target.value.replace(/\D/g, '').slice(0, 8))} className={inputCls} placeholder="8 dígitos" autoComplete="off" /></Field>
+          {dniConf.length === 8 && dniConf !== row.datos.c.dni && <p className="text-red-700 font-semibold -mt-2">El DNI no coincide con el del contrato.</p>}
+          <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={acepto} onChange={e => setAcepto(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
+          <div><PhotoInput label="Huella dactilar (índice derecho): entinte el dedo, márquelo en una hoja y tómele una foto de cerca" value={huella} onChange={setHuella} /><p className="text-xs text-slate-500 mt-1">Cuando tengan el lector de huella, aquí aparecerá la opción de capturarla directamente.</p></div>
+          <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} /></div>
+        </section>
+        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || dniConf !== row.datos.c.dni || !acepto || !huella || !firmaC}>Firmar contrato</Btn>
+      </>}
+      {paso === 'listo' && row && <div className="space-y-4">
+        <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">Contrato firmado</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
+        {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
+        <Btn variant="ghost" className="w-full" onClick={onClose}>Terminar</Btn>
+      </div>}
+    </Pantalla>
+  );
+}
+
 function EditForm({ v, onClose, onSave, onDelete }) {
   const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
@@ -1987,6 +2457,10 @@ function App() {
     sb.rpc('mi_acceso').then(({ data, error }) => { if (error) return; const a = { ...(data && data[0] ? data[0] : { autorizado: false }), email }; setAcceso(a); cacheSet(ACCESO_KEY, a); }).catch(() => {});
   }, [userId]);
   const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
+  const [contratos, setContratos] = useState(null);
+  const esGerApp = autorizado && acceso.rol === 'gerencia';
+  const recargarContratos = () => { if (!sb || !esGerApp) return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos').then(({ data, error }) => { if (!error && data) setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
+  useEffect(() => { if (esGerApp && online) recargarContratos(); }, [esGerApp, online]);
   useEffect(() => {
     if (!autorizado) return;
     let timer = null; let vivo = true;
@@ -2036,8 +2510,8 @@ function App() {
   if (!db) return <Cargando texto={loadErr === 'offline' ? 'Sin conexión. Conéctese a internet para descargar los datos por primera vez.' : loadErr ? 'Error al cargar: ' + loadErr : 'Descargando datos de la flota…'} />;
   return (
     <>
-      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
-      {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
+      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
+      {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} contratos={contratos} recargarContratos={recargarContratos} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
       {clave && <CambiarClave onClose={() => setClave(false)} toast={toast} />}
       {Toast}
     </>
