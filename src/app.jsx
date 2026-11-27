@@ -815,15 +815,28 @@ const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos
 function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   const esGer = acceso && acceso.rol === 'gerencia'; const [menu, setMenu] = useState(false);
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
-  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [fil, setFil] = useState('todos'); const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
+  const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
+  const [fil, setFilRaw] = useState(() => ss('pajor_fil', 'todos')); const [prob, setProbRaw] = useState(() => ss('pajor_prob', ''));
+  const setFil = k => { setFilRaw(k); try { sessionStorage.setItem('pajor_fil', k); } catch (e) {} };
+  const setProb = k => { setProbRaw(k); try { sessionStorage.setItem('pajor_prob', k); } catch (e) {} };
   const pendientes = data.flatMap(d => d.a.pendientes.map(p => ({ ...p, v: d.v })));
   const maxG = Math.max(1, ...data.map(d => d.a.gasto.total));
   const totalFlota = data.reduce((s, d) => s + d.a.gasto.total, 0);
   const mesActual = monthKey(Date.now());
   const totalMes = data.reduce((s, d) => s + ((d.a.meses[mesActual] || {}).total || 0), 0);
   const nq = norm(q).replace(/-/g, '').trim();
-  const lista = data.filter(({ v, a }) => (fil === 'todos' || a.estadoGeneral === fil) && (!nq || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo} ${v.anio}`].some(t => norm(t).replace(/-/g, '').includes(nq))))
-    .sort((x, y) => RANK[y.a.estadoGeneral] - RANK[x.a.estadoGeneral] || x.v.placa.localeCompare(y.v.placa));
+  const docDe = (a, k) => a.docs.find(d => d.key === k);
+  const PROBS = [
+    ['rev', 'Revisión atrasada', CalendarCheck, a => a.revEstado === 'rojo', a => a.diasDesdeRev == null ? 1e9 : a.diasDesdeRev],
+    ['km', 'Exceso de KM', Gauge, a => a.kmEstado === 'rojo', () => 0],
+    ['mant', 'Mantenimiento vencido', Wrench, a => a.componentes.some(c => c.estado === 'rojo'), a => Math.min(...a.componentes.map(c => c.restante))],
+    ...DOCS.map(([k, , corto]) => [k, k === 'citv' ? 'Revisión técnica' : k === 'gas' ? 'Gas anual' : corto, DOC_ICON[k], a => { const d = docDe(a, k); return d && !d.na && d.estado !== 'verde'; }, a => { const d = docDe(a, k); return d.dias == null ? -1e9 : d.dias; }]),
+  ];
+  const probAct = PROBS.find(p => p[0] === prob);
+  const cuentaProb = p => data.filter(d => p[3](d.a)).length;
+  const lista = data.filter(({ v, a }) => (fil === 'todos' || a.estadoGeneral === fil) && (!probAct || probAct[3](a)) && (!nq || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo} ${v.anio}`].some(t => norm(t).replace(/-/g, '').includes(nq))))
+    .sort((x, y) => probAct ? probAct[4](x.a) - probAct[4](y.a) || x.v.placa.localeCompare(y.v.placa) : RANK[y.a.estadoGeneral] - RANK[x.a.estadoGeneral] || x.v.placa.localeCompare(y.v.placa));
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
   const cambiarTab = k => { setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); };
@@ -881,6 +894,14 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
               <button key={k} onClick={() => setFil(k)} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{k !== 'todos' ? <EstadoIcon estado={k} className="w-4 h-4" /> : <Car className="w-4 h-4" />}{l} <span className="opacity-70">{c}</span></button>
             ))}
           </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-2">
+            <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1">Ver solo</span>
+            {PROBS.map(p => { const c = cuentaProb(p); const on = prob === p[0]; const I = p[2] || FileText; return (
+              <button key={p[0]} onClick={() => setProb(on ? '' : p[0])} aria-pressed={on} className={`shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-red-300 text-slate-900' : 'bg-white border-slate-200 text-slate-400'}`}>
+                <I className="w-4 h-4" />{p[1]}<span className={`min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center ${on ? 'bg-[#ecc35e] text-black' : c ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'}`}>{c}</span>
+              </button>); })}
+            {(prob || fil !== 'todos') && <button onClick={() => { setProb(''); setFil('todos'); }} className="shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm text-[#a87a1c] underline">Quitar filtros</button>}
+          </div>
           <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2">
             {lista.length === 0 && <p className="lg:col-span-2 2xl:col-span-3 text-slate-500 text-center py-6 bg-white rounded-xl border">Ningún vehículo coincide con la búsqueda.</p>}
             {lista.map(({ v, a }) => (
@@ -888,6 +909,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
                 <span className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center border ${COLORS[a.estadoGeneral].card}`}><EstadoIcon estado={a.estadoGeneral} className="w-6 h-6" /></span>
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-2"><Plate placa={v.placa} /><span className="text-sm text-slate-600">{[`${v.marca} ${v.modelo}`.trim(), v.conductor || 'Sin conductor', v.propietario].filter(Boolean).join(' · ')}</span></div>
+                  {probAct && docDe(a, prob) && (() => { const d = docDe(a, prob); return <p className={`text-sm mt-1 font-bold ${COLORS[d.estado].text}`}>{d.nombre}: {d.pendienteRT ? `primera revisión técnica en ${d.primeraRT}` : d.dias == null ? 'sin fecha registrada' : d.dias < 0 ? `vencido hace ${-d.dias} ${-d.dias === 1 ? 'día' : 'días'} (${fCorta(d.fecha)})` : d.dias === 0 ? 'vence hoy' : `vence en ${d.dias} ${d.dias === 1 ? 'día' : 'días'} (${fCorta(d.fecha)})`}</p>; })()}
                   <p className="text-sm mt-1"><b>{fmt(v.kmActual)} km</b> · <span className={COLORS[a.kmEstado].text + ' font-semibold'}>{periodoTxt(a)}</span></p>
                   <p className="text-xs text-slate-600 mt-0.5"><span className={COLORS[a.revEstado].text + ' font-semibold'}>Revisión: {revTxt(a).toLowerCase()}</span>{a.peor ? ` · ${a.peor.nombre}: ${a.peor.restante < 0 ? 'vencido ' + fmt(-a.peor.restante) : 'faltan ' + fmt(a.peor.restante)} km` : ''}{a.peorDoc && a.peorDoc.estado !== 'verde' ? ` · ${a.peorDoc.corto}: ${a.peorDoc.dias == null ? 'sin fecha' : a.peorDoc.dias < 0 ? 'vencido' : a.peorDoc.dias + ' d'}` : ''}</p>
                 </div>
@@ -1831,7 +1853,11 @@ function App() {
   const [acceso, setAcceso] = useState(() => cacheGet(ACCESO_KEY));
   const [db, setDb] = useState(() => cacheGet(CACHE_KEY));
   const [loadErr, setLoadErr] = useState(null);
-  const [view, setView] = useState({ name: 'panel' });
+  const leerHash = () => { const m = window.location.hash.match(/^#\/v\/([A-Za-z0-9-]+)/); return m ? { name: 'vehiculo', placa: decodeURIComponent(m[1]).toUpperCase() } : { name: 'panel' }; };
+  const [view, setViewRaw] = useState(leerHash);
+  useEffect(() => { const f = () => setViewRaw(leerHash()); window.addEventListener('popstate', f); return () => window.removeEventListener('popstate', f); }, []);
+  const abrirVehiculo = (placa, foco) => { try { window.history.pushState({ pj: 1 }, '', '#/v/' + placa); } catch (e) {} setViewRaw({ name: 'vehiculo', placa, foco }); window.scrollTo(0, 0); };
+  const volverPanel = () => { if (window.history.state && window.history.state.pj) { window.history.back(); } else { try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {} setViewRaw({ name: 'panel' }); } window.scrollTo(0, 0); };
   const [online, setOnline] = useState(navigator.onLine !== false);
   const [msg, setMsg] = useState(null);
   const [clave, setClave] = useState(false);
@@ -1900,8 +1926,8 @@ function App() {
   if (!db) return <Cargando texto={loadErr === 'offline' ? 'Sin conexión. Conéctese a internet para descargar los datos por primera vez.' : loadErr ? 'Error al cargar: ' + loadErr : 'Descargando datos de la flota…'} />;
   return (
     <>
-      {view.name === 'panel' && <Panel db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={(p, foco) => { setView({ name: 'vehiculo', placa: p, foco }); window.scrollTo(0, 0); }} />}
-      {view.name === 'vehiculo' && <Vehiculo key={view.placa} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={() => { setView({ name: 'panel' }); window.scrollTo(0, 0); }} />}
+      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
+      {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
       {clave && <CambiarClave onClose={() => setClave(false)} toast={toast} />}
       {Toast}
     </>
