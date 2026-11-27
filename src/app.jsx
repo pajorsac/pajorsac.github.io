@@ -396,17 +396,31 @@ async function crearExcel(db, data) {
   const mes = monthKey(Date.now());
   const orden = data.slice().sort((x, y) => x.v.placa.localeCompare(y.v.placa));
 
+  const g = hoja('Guía', 'Cómo leer este reporte', 'Cada hoja tiene filtros en los títulos: use la flecha de cada columna para ordenar o filtrar', [
+    { h: 'Hoja', w: 26, fija: 1 }, { h: 'Qué encontrará', w: 100, wrap: 1 },
+  ], [
+    ['Resumen', 'Una fila por vehículo: estado general, conductor, KM actual, última revisión, si excedió el límite de kilometraje, la pieza y el documento más urgentes, y el gasto del mes y total.'],
+    ['Revisiones y límite', 'Cada periodo entre dos revisiones: días transcurridos, kilómetros recorridos, límite permitido (200 km por día) y la diferencia. Sirve para cobrar el exceso de kilometraje.'],
+    ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente.'],
+    ['Documentos', 'SOAT, revisión técnica, revisión anual de gas y certificación de cilindro de cada unidad, ordenados por fecha de vencimiento. No se listan los que no aplican.'],
+    ['Gasto mensual', 'Lo gastado por placa y por mes: mantenimiento, combustible y papeletas. La última fila suma solo las filas visibles, así que puede filtrar por mes o por placa.'],
+    ['Combustible', 'Cada carga de combustible con galones, monto, precio por galón y rendimiento (km por galón).'],
+    ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
+    ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
+  ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
+  g.getCell(12, 1).font = { bold: true, size: 12 };
+  for (let r = 5; r <= 11; r++) g.getRow(r).height = 34;
   hoja('Resumen', 'Resumen de flota', `${data.length} unidades · Límite: ${LIMITE_DIA} km × días entre revisiones`, [
-    { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Propietario', w: 18 }, { h: 'Tarjeta de propiedad', w: 18 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Celular', w: 16 }, { h: 'Propietario', w: 18 }, { h: 'Tarjeta de propiedad', w: 18 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
     { h: 'Día de revisión', w: 12 }, { h: 'Última revisión', w: 13, fmt: F.fecha }, { h: 'Días desde revisión', w: 11, num: 1 }, { h: 'Estado revisión', w: 13 },
     { h: 'Último periodo (días)', w: 11, num: 1 }, { h: 'Recorrido último periodo', w: 14, num: 1, fmt: F.km }, { h: 'Límite del periodo', w: 13, num: 1, fmt: F.km }, { h: 'Diferencia', w: 12, num: 1, fmt: '+#,##0" km";-#,##0" km";0' }, { h: 'Estado kilometraje', w: 13 },
-    { h: 'Pieza más urgente', w: 20 }, { h: 'KM restantes', w: 12, num: 1, fmt: '#,##0;[Red]-#,##0' }, { h: 'Documento más próximo', w: 22 }, { h: 'Días para vencer', w: 11, num: 1 },
+    { h: 'Pieza más urgente', w: 20 }, { h: 'Situación de la pieza', w: 22 }, { h: 'Documento más próximo', w: 22 }, { h: 'Días para vencer', w: 11, num: 1 },
     { h: 'Gasto del mes', w: 14, num: 1, fmt: F.sol }, { h: 'Gasto total', w: 14, num: 1, fmt: F.sol },
   ], orden.map(({ v, a }) => { const up = a.ultimoPeriodo; return {
-    v: [v.placa, `${v.marca} ${v.modelo} ${v.anio}`.trim(), v.conductor, v.propietario || '', v.tarjeta || '', ESTADO_TXT[a.estadoGeneral], v.kmActual, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', a.ultimaRev ? xd(startOfDay(a.ultimaRev.t)) : null, a.diasDesdeRev, a.tocaHoy ? 'Le toca hoy' : ESTADO_TXT[a.revEstado],
+    v: [v.placa, `${v.marca} ${v.modelo} ${v.anio}`.trim(), v.conductor, v.telefono || '', v.propietario || '', v.tarjeta || '', ESTADO_TXT[a.estadoGeneral], v.kmActual, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', a.ultimaRev ? xd(startOfDay(a.ultimaRev.t)) : null, a.diasDesdeRev, a.tocaHoy ? 'Le toca hoy' : ESTADO_TXT[a.revEstado],
       up ? up.dias : null, up ? up.km : null, up ? up.limite : null, up ? up.exceso : null, up ? (up.exceso > 0 ? 'Excedió' : 'Dentro') : '',
-      a.peor ? a.peor.nombre : '', a.peor ? a.peor.restante : null, a.peorDoc ? a.peorDoc.nombre : '', a.peorDoc ? a.peorDoc.dias : null, (a.meses[mes] || {}).total || 0, a.gasto.total],
-    p: { 0: a.estadoGeneral, 5: a.estadoGeneral, 10: a.revEstado, 15: up ? (up.exceso > 0 ? 'rojo' : 'verde') : null, 17: a.peor && a.peor.estado, 19: a.peorDoc && a.peorDoc.estado } }; }), [20, 21]);
+      a.peor ? a.peor.nombre : '', a.peor ? compTxt(a.peor).replace(/^./, x => x.toUpperCase()) : '', a.peorDoc && !a.peorDoc.na ? a.peorDoc.nombre : '', a.peorDoc && !a.peorDoc.na ? a.peorDoc.dias : null, (a.meses[mes] || {}).total || 0, a.gasto.total],
+    p: { 0: a.estadoGeneral, 6: a.estadoGeneral, 11: a.revEstado, 16: up ? (up.exceso > 0 ? 'rojo' : 'verde') : null, 18: a.peor && a.peor.estado, 20: a.peorDoc && !a.peorDoc.na && a.peorDoc.estado } }; }), [21, 22]);
 
   const per = [];
   orden.forEach(({ v, a }) => a.periodos.forEach(p => per.push({ v, p })));
@@ -425,8 +439,8 @@ async function crearExcel(db, data) {
   ], comp.map(({ v, c }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, c.nombre, c.frecuencia || null, c.ultimoKm, c.ultimaFecha ? xd(startOfDay(c.ultimaFecha)) : null, c.proximo, v.kmActual, c.restante, c.dias, tiempoTxt(c.tiempo), c.proxFecha ? xd(startOfDay(c.proxFecha)) : null, c.diasT, c.estado === 'rojo' ? 'Vencido' : c.estado === 'ambar' ? 'Próximo' : 'Óptimo'], p: { 8: c.porTiempo ? null : c.estado, 12: c.porTiempo ? c.estado : null, 13: c.estado } })));
 
   const docs = [];
-  orden.forEach(({ v, a }) => a.docs.forEach(d => docs.push({ v, d })));
-  hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha', [
+  orden.forEach(({ v, a }) => a.docs.filter(d => !d.na).forEach(d => docs.push({ v, d })));
+  hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha · No se listan los documentos que no aplican', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Documento', w: 26 }, { h: 'Vence', w: 13, fmt: F.fecha }, { h: 'Días restantes', w: 11, num: 1 }, { h: 'Estado', w: 14 },
   ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, d.na ? null : xdia(v.docs && v.docs[d.key]), d.dias, d.pendienteRT ? 'Primera RT ' + d.primeraRT : d.na ? 'No aplica' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
 
@@ -445,7 +459,7 @@ async function crearExcel(db, data) {
   hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
   ], db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
-    r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? r.descripcion || '' : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')],
+    r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')],
     p: r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} })), [9]);
 
   return await wb.xlsx.writeBuffer();
