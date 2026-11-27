@@ -100,9 +100,11 @@ const partirTel = tel => {
 const agrupar = d => { const g = d.match(/\d{1,3}/g) || []; if (g.length > 1 && g[g.length - 1].length === 1) { const u = g.pop(); g[g.length - 1] += u; } return g.join(' '); };
 const unirTel = (code, num) => num ? `${code} ${agrupar(num)}` : '';
 const telError = tel => { if (!tel) return ''; const { code, num } = partirTel(tel); const p = PAISES.find(x => x.code === code); if (code === '+51' && !/^9\d{8}$/.test(num)) return 'El celular peruano debe tener 9 dígitos y empezar con 9.'; if (p && (num.length < p.len[0] || num.length > p.len[1])) return `Un celular de ${p.nombre} debe tener ${p.len[0] === p.len[1] ? p.len[0] : p.len[0] + ' a ' + p.len[1]} dígitos.`; if (!p && (num.length < 6 || num.length > 13)) return 'Revise el número de celular.'; return ''; };
-const RT_ANIOS = 4; /* primera revisión técnica: 4 años después del año de fabricación, luego anual */
-const rtNoAplica = anio => { const pr = primeraRT({ anio }); return pr && new Date().getFullYear() < pr ? pr : null; };
-const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + RT_ANIOS : null; };
+/* Revisión técnica (MTC): particular = primera al 4.º año de fabricación y luego anual; servicio (taxi, carga, etc.) = al 3.er año y luego cada 6 meses */
+const RT_REGLA = { particular: { anios: 4, txt: 'cada año' }, servicio: { anios: 3, txt: 'cada 6 meses' } };
+const reglaRT = uso => RT_REGLA[uso === 'servicio' ? 'servicio' : 'particular'];
+const rtNoAplica = (anio, uso) => { const pr = primeraRT({ anio, uso }); return pr && new Date().getFullYear() < pr ? pr : null; };
+const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + reglaRT(v.uso).anios : null; };
 const normPlaca = s => { let p = (s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (p.length === 6) p = p.slice(0, 3) + '-' + p.slice(3); return p; };
 const diasDesde = t => Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
 
@@ -446,8 +448,8 @@ const cacheGet = k => { try { const r = localStorage.getItem(k); return r ? JSON
 const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 const cacheDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
 
-const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', activo: true });
-const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '' });
+const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
+const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', uso: r.uso || 'particular' });
 const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
 const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
 
@@ -1597,7 +1599,7 @@ function RenovarDocForm({ v, d, onClose, onSave }) {
   return (
     <Sheet title={`Actualizar ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
       <p className="text-sm text-slate-600">Úselo cuando ya tenga el documento nuevo en mano. {actual ? <>Vencimiento actual: <b>{fCorta(actual + 'T12:00')}</b>.</> : 'Aún no tiene fecha registrada.'}</p>
-      <Field label="Nueva fecha de vencimiento"><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
+      <Field label="Nueva fecha de vencimiento" hint={d.key === 'citv' ? `Esta unidad es de uso ${v.uso === 'servicio' ? 'servicio: la revisión técnica es cada 6 meses' : 'particular: la revisión técnica es cada año'}.` : undefined}><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Costo (opcional)"><input inputMode="decimal" value={costo} onChange={e => setCosto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} placeholder="S/" /></Field>
         <Field label="Dónde se tramitó (opcional)"><input value={lugar} onChange={e => setLugar(e.target.value)} className={inputCls} placeholder={d.key === 'soat' ? 'Aseguradora' : 'Centro / taller'} /></Field>
@@ -1659,7 +1661,7 @@ function FotoVehiculo({ v, esGer, online, onClose, onSaved }) {
 }
 
 function EditForm({ v, onClose, onSave, onDelete }) {
-  const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
+  const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: String(c.frecuencia), ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
   const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false);
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -1672,14 +1674,15 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (telError(f.telefono)) return setErr(telError(f.telefono));
     if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === '')) return setErr('Revise frecuencias y último KM de cada componente.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
-    const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]]));
-    const patch = { marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
+    const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]]));
+    const patch = { uso: f.uso, marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
     const cambios = [];
     if (patch.conductor !== v.conductor) cambios.push(`Conductor: ${v.conductor} → ${patch.conductor}`);
     if (patch.telefono !== (v.telefono || '')) cambios.push('Celular actualizado');
     if (patch.propietario !== (v.propietario || '')) cambios.push(`Propietario: ${patch.propietario || 'sin dato'}`);
     if (patch.tarjeta !== (v.tarjeta || '')) cambios.push(`Tarjeta de propiedad: ${patch.tarjeta || 'sin dato'}`);
     if (String(patch.diaRevision) !== String(v.diaRevision ?? '')) cambios.push(`Día de revisión: ${patch.diaRevision === '' ? 'sin definir' : DIAS_SEM[patch.diaRevision]}`);
+    if (f.uso !== (v.uso || 'particular')) cambios.push(`Uso: ${f.uso === 'servicio' ? 'servicio (taxi)' : 'particular'}`);
     if (kmCambio) cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
     DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
     comps.forEach(c => { const o = v.componentes[c.key]; if (Number(c.frecuencia) !== o.frecuencia) cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia)} km`); if (Number(c.ultimoKm) !== o.ultimoKm) cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
@@ -1702,11 +1705,12 @@ function EditForm({ v, onClose, onSave, onDelete }) {
       </div>
       <Field label="Conductor asignado" hint="El cambio queda en el historial."><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
       <Field label="Celular del conductor (WhatsApp)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
+      <Field label="Uso según tarjeta de propiedad" hint={f.uso === 'servicio' ? 'Revisión técnica desde el 3.er año y luego cada 6 meses.' : 'Revisión técnica desde el 4.º año y luego cada año.'}><select value={f.uso} onChange={set('uso')} className={inputCls}><option value="particular">Particular</option><option value="servicio">Servicio (taxi, carga, etc.)</option></select></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-2">Vencimiento de documentos</span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio); const na = auto || f[k] === 'NA'; return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={na ? '' : f[k]} disabled={na} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={na} disabled={auto} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
+          {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio, uso: f.uso }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio, f.uso); const na = auto || f[k] === 'NA'; return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego ${reglaRT(f.uso).txt}.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={na ? '' : f[k]} disabled={na} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={na} disabled={auto} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
         </div>
       </div>
       <div>
@@ -1733,7 +1737,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
 }
 
 function AltaForm({ db, onClose, onSave }) {
-  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', conductor: '', telefono: '', diaRevision: '', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', conductor: '', telefono: '', diaRevision: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
   const [err, setErr] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const submit = () => {
@@ -1744,7 +1748,7 @@ function AltaForm({ db, onClose, onSave }) {
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
     if (telError(f.telefono)) return setErr(telError(f.telefono));
     const km = Number(f.km); const hoy = new Date().toISOString();
-    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio) ? 'NA' : f[k]])),
+    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
   };
   return (
@@ -1763,9 +1767,10 @@ function AltaForm({ db, onClose, onSave }) {
       </div>
       <Field label="Conductor asignado"><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
       <Field label="Celular del conductor (opcional)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
+      <Field label="Uso según tarjeta de propiedad" hint={f.uso === 'servicio' ? 'Revisión técnica desde el 3.er año y luego cada 6 meses.' : 'Revisión técnica desde el 4.º año y luego cada año.'}><select value={f.uso} onChange={set('uso')} className={inputCls}><option value="particular">Particular</option><option value="servicio">Servicio (taxi, carga, etc.)</option></select></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio) : null; return <Field key={k} label={n + ' vence'} hint={pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined}><input type="date" value={pr ? '' : f[k]} disabled={!!pr} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /></Field>; })}
+        {DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio, f.uso) : null; return <Field key={k} label={n + ' vence'} hint={pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined}><input type="date" value={pr ? '' : f[k]} disabled={!!pr} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /></Field>; })}
       </div>
       <p className="text-xs text-slate-500">El alta cuenta como primera revisión. Los 5 componentes se crean con sus frecuencias estándar desde el KM actual; ajústelos con Editar vehículo.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
