@@ -913,7 +913,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
-        <EstadoFlota data={data} onOpen={onOpen} toast={toast} />
+        <EstadoFlota data={data} onOpen={onOpen} toast={toast} onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }} />
         </>}
         {tab === 'vehiculos' && <>
         <section>
@@ -1015,19 +1015,20 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
   );
 }
 
-function EstadoFlota({ data, onOpen, toast }) {
+function EstadoFlota({ data, onOpen, toast, onFiltrar }) {
+  const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
   const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
-  const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; } });
+  const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; }, s: a => Math.max(...a.docs.filter(cond).map(d => d.dias == null ? 1e6 : -d.dias)) });
   const GRUPOS = [
     { t: 'Kilometraje y revisiones', icon: Gauge, items: [
-      { k: 'exceso', titulo: 'Excedió el límite en su última revisión', nivel: 'rojo', f: a => a.ultimoPeriodo && a.ultimoPeriodo.exceso > 0 ? `+${fmt(a.ultimoPeriodo.exceso)} km en ${a.ultimoPeriodo.dias} d` : null },
-      { k: 'ritmo', titulo: 'Va por encima de 200 km/día', nivel: 'ambar', f: a => a.enCurso && a.enCurso.exceso > 0 ? `${fmt(a.enCurso.km)}/${fmt(a.enCurso.limite)} km` : null },
+      { k: 'exceso', filtro: 'km', titulo: 'Excedió el límite en su última revisión', nivel: 'rojo', f: a => a.ultimoPeriodo && a.ultimoPeriodo.exceso > 0 ? `+${fmt(a.ultimoPeriodo.exceso)} km en ${a.ultimoPeriodo.dias} d` : null, s: a => a.ultimoPeriodo ? a.ultimoPeriodo.exceso : 0 },
+      { k: 'ritmo', titulo: 'Va por encima de 200 km/día', nivel: 'ambar', f: a => a.enCurso && a.enCurso.exceso > 0 ? `${fmt(a.enCurso.km)}/${fmt(a.enCurso.limite)} km` : null, s: a => a.enCurso ? a.enCurso.exceso : 0 },
       { k: 'toca', titulo: 'Le toca revisión hoy', nivel: 'ambar', f: a => a.tocaHoy && a.diasDesdeRev <= 7 ? `última ${haceTxt(a.diasDesdeRev)}` : null },
-      { k: 'atraso', titulo: 'Revisión atrasada (más de 7 días)', nivel: 'rojo', f: a => a.diasDesdeRev == null ? 'sin revisiones' : a.diasDesdeRev > 7 ? `${a.diasDesdeRev} días` : null },
+      { k: 'atraso', filtro: 'rev', titulo: 'Revisión atrasada (más de 7 días)', nivel: 'rojo', f: a => a.diasDesdeRev == null ? 'sin revisiones' : a.diasDesdeRev > 7 ? `${a.diasDesdeRev} días` : null, s: a => a.diasDesdeRev == null ? 1e6 : a.diasDesdeRev },
     ] },
     { t: 'Mantenimiento', icon: Wrench, items: [
-      { k: 'mant', titulo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; } },
-      { k: 'prox', titulo: 'Mantenimiento próximo (< 1,000 km o 15 días)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; } },
+      { k: 'mant', filtro: 'mant', titulo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, s: a => -Math.min(...a.componentes.map(x => x.restante != null && x.restante < 0 ? x.restante / LIMITE_DIA : x.urg)) },
+      { k: 'prox', titulo: 'Mantenimiento próximo (< 1,000 km o 15 días)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, s: a => -Math.min(...a.componentes.map(x => x.urg)) },
       { k: 'presup', titulo: 'Presupuestos por aprobar', nivel: 'ambar', f: a => a.pendientes.length ? a.pendientes.map(p => soles(p.costo)).join(', ') : null },
     ] },
     { t: 'Documentos', icon: FileText, items: [
@@ -1041,7 +1042,7 @@ function EstadoFlota({ data, onOpen, toast }) {
       { k: 'rend', titulo: 'Caída de rendimiento de combustible', nivel: 'ambar', f: a => a.alertaRend ? `−${Math.round(a.alertaRend.caida * 100)}%` : null },
     ] },
   ];
-  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a); return r ? { v: d.v, det: r } : null; }).filter(Boolean) })) }));
+  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a); return r ? { v: d.v, det: r, s: it.s ? it.s(d.a) : 0 } : null; }).filter(Boolean).sort((x, y) => y.s - x.s || x.v.placa.localeCompare(y.v.placa)) })) }));
   const total = data.length || 1;
   const c = e => data.filter(d => d.a.estadoGeneral === e).length;
   const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n');
@@ -1066,11 +1067,13 @@ function EstadoFlota({ data, onOpen, toast }) {
           <div key={g.t} className="bg-white rounded-2xl border-2 border-slate-200 overflow-hidden">
             <h3 className="font-display font-extrabold px-3 pt-3 pb-1 flex items-center gap-2"><I className="w-5 h-5 text-[#a87a1c]" />{g.t}</h3>
             <div className="divide-y divide-slate-100">
-              {g.items.map(it => { const n = it.hits.length; const col = n ? COLORS[it.nivel] : COLORS.verde; return (
+              {g.items.filter(it => it.hits.length).map(it => { const n = it.hits.length; const col = COLORS[it.nivel]; const ab = abiertos[it.k]; const vis = ab ? it.hits : it.hits.slice(0, MAXV); return (
                 <div key={it.k} className="px-3 py-2">
-                  <div className="flex items-center gap-2"><span className={`min-w-[32px] h-8 px-2 rounded-lg flex items-center justify-center font-display font-extrabold ${n ? col.chip : 'bg-slate-100 text-slate-400'}`}>{n}</span><span className={`text-sm font-semibold flex-1 ${n ? 'text-slate-900' : 'text-slate-400'}`}>{it.titulo}</span></div>
-                  {n > 0 && <div className="flex flex-wrap gap-1.5 mt-1.5 pl-10">{it.hits.map(h => <button key={h.v.placa} onClick={() => onOpen(h.v.placa)} className={`min-h-[36px] px-2 rounded-lg border text-xs text-left ${col.card}`}><span className="inline-flex items-center gap-1"><EstadoIcon estado={it.nivel} className="w-3.5 h-3.5" /><b className="font-display tracking-wider">{h.v.placa}</b></span> <span className="text-slate-700">{h.det}</span></button>)}</div>}
+                  <div className="flex items-center gap-2"><span className={`min-w-[32px] h-8 px-2 rounded-lg flex items-center justify-center font-display font-extrabold ${col.chip}`}>{n}</span><span className="text-sm font-semibold flex-1 text-slate-900">{it.titulo}</span>{it.filtro && onFiltrar && <button onClick={() => onFiltrar(it.filtro)} className="shrink-0 min-h-[36px] px-2 text-xs font-semibold text-[#a87a1c] underline">Ver en lista</button>}</div>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5 pl-10">{vis.map(h => <button key={h.v.placa} onClick={() => onOpen(h.v.placa)} className={`min-h-[36px] px-2 rounded-lg border text-xs text-left ${col.card}`}><span className="inline-flex items-center gap-1"><EstadoIcon estado={it.nivel} className="w-3.5 h-3.5" /><b className="font-display tracking-wider">{h.v.placa}</b></span> <span className="text-slate-700">{h.det}</span></button>)}</div>
+                  {n > MAXV && <button onClick={() => setAbiertos({ ...abiertos, [it.k]: !ab })} className="ml-10 mt-1 min-h-[36px] text-sm font-semibold text-[#a87a1c]">{ab ? 'Mostrar menos' : `Ver los ${n} (${n - MAXV} más)`}</button>}
                 </div>); })}
+              {g.items.some(it => !it.hits.length) && <p className="px-3 py-2 text-xs text-slate-500 flex items-start gap-1.5"><Check className="w-4 h-4 text-emerald-600 shrink-0" /><span>{g.items.every(it => !it.hits.length) ? 'Todo en orden.' : 'Sin casos: ' + g.items.filter(it => !it.hits.length).map(it => it.titulo.replace(/ \(.*\)$/, '').toLowerCase()).join(' · ')}</span></p>}
             </div>
           </div>); })}
       </div>
@@ -1453,6 +1456,28 @@ function LecturaMasiva({ db, data, onClose, onSave }) {
   );
 }
 
+const SINONIMOS = { aceite: ['aceite', 'lubricante', 'filtro de aceite', 'cambio de aceite'], bujias: ['bujia'], filtroAire: ['filtro de aire', 'filtro aire'], refrigerante: ['refrigerante', 'anticongelante', 'coolant', 'radiador'], correa: ['correa', 'faja', 'distribucion'], frenos: ['pastilla', 'zapata', 'freno'], discos: ['disco de freno', 'discos', 'rectificado'], liquidoFrenos: ['liquido de freno'], llanta: ['llanta', 'neumatico', 'jebe'], rotacion: ['rotacion'], parche: ['parche', 'pinchazo', 'vulcaniz'], alineacion: ['alineacion', 'balanceo', 'alinear', 'balancear'], amortiguadores: ['amortiguador'], terminales: ['terminal', 'rotula'], bateria: ['bateria'], luces: ['foco', 'luces', 'faro', 'luz '], alternador: ['alternador'], embrague: ['embrague', 'clutch', 'croche'], aceiteCaja: ['aceite de caja', 'aceite caja'], gasMant: ['kit de gas', 'glp', 'gnv', 'reductor'], gasFiltro: ['filtro de gas'], soat: ['soat'], citv: ['revision tecnica', 'citv', 'itv'], gas: ['revision de gas', 'revision anual de gas'], cilindro: ['cilindro'], planchado: ['planchado', 'pintura', 'abolladura'], auxilio: ['grua', 'auxilio'] };
+/* Busca si lo que se escribió como "Otro" ya existe en las listas o en esta unidad */
+const buscarParecidos = (texto, v) => {
+  const n = ' ' + norm(texto).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  if (n.trim().length < 3) return [];
+  const out = [];
+  Object.entries(CATEGORIAS).forEach(([cat, ops]) => ops.forEach(([key, label]) => {
+    if (key === 'otro') return;
+    const l = norm(label).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const pal = (SINONIMOS[key] || []).filter(s => n.includes(s.trim().length > 4 ? s : ' ' + s.trim()));
+    const pal2 = l.split(' ').filter(w => w.length >= 5 && !['cambio', 'reparacion', 'mantenimiento', 'revision', 'sistema', 'nuevo'].includes(w) && n.includes(' ' + w));
+    const peso = n.trim() === l ? 100 : Math.max(0, ...pal.map(s => s.length + 10), ...pal2.map(w => w.length));
+    if (peso > 0) out.push({ tipo: 'lista', cat, key, label, peso });
+  }));
+  Object.entries((v && v.componentes) || {}).forEach(([key, c]) => {
+    if (!key.startsWith('custom_')) return;
+    const a = norm(c.nombre).trim(), b = n.trim();
+    if (a === b) return;
+    if (a.includes(b) || b.includes(a) || a.split(' ').some(w => w.length >= 5 && b.includes(w))) out.push({ tipo: 'unidad', key, label: c.nombre, peso: 50 });
+  });
+  return out.sort((x, y) => y.peso - x.peso).slice(0, 3);
+};
 function MantForm({ v, onClose, onSave }) {
   const cats = Object.keys(CATEGORIAS);
   const [cat, setCat] = useState(cats[0]); const [pieza, setPieza] = useState(CATEGORIAS[cats[0]][0][0]); const [otro, setOtro] = useState('');
@@ -1490,6 +1515,15 @@ function MantForm({ v, onClose, onSave }) {
         <select value={pieza} onChange={e => { setPieza(e.target.value); setFreq(freqDe(e.target.value), e.target.value); }} className={inputCls}>{CATEGORIAS[cat].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       </Field>
       {pieza === 'otro' && <Field label="Nombre de la pieza o servicio"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
+      {pieza === 'otro' && (() => { const sug = buscarParecidos(otro, v); return sug.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="status">
+          <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Ya existe? Revise antes de guardar</p>
+          <p className="text-sm mt-0.5">Si es el mismo trabajo, use la opción existente para que el semáforo siga contando desde aquí y no se dupliquen.</p>
+          <div className="mt-2 space-y-1.5">{sug.map(s => (
+            <button key={s.tipo + s.key} type="button" onClick={() => { if (s.tipo === 'lista') { setCat(s.cat); setPieza(s.key); setFreq(freqDe(s.key), s.key); setOtro(''); } else { setOtro(s.label); setFreq(freqDe(s.key), s.key); } }} className="w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2">
+              <span className="flex-1"><b>{s.label}</b> <span className="text-slate-600">· {s.tipo === 'lista' ? s.cat : 'ya registrado en ' + v.placa}</span></span><span className="font-semibold text-[#a87a1c] shrink-0">Usar esta</span>
+            </button>))}</div>
+        </div>); })()}
       {cat === 'Llantas' && (
         <div><span className="block text-sm font-semibold text-slate-700 mb-2">Posición</span>
           <div className="flex flex-wrap gap-2">{POSICIONES.map(p => <button key={p} type="button" onClick={() => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p])} className={`min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{p}</button>)}</div>
