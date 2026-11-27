@@ -2747,26 +2747,21 @@
             doc.setFont('times', bold ? 'bold' : 'normal');
             doc.setFontSize(size);
             const lh = size * 0.42;
+            doc.setLineHeightFactor(lh / (size * 0.352778));
             String(txt).split('\n').forEach(par => {
                 const lines = doc.splitTextToSize(par, AN);
-                lines.forEach((ln, i) => {
-                    salto(lh);
-                    const words = ln.trim().split(/\s+/);
-                    if (i === lines.length - 1 || words.length < 2)
-                        doc.text(ln.trim(), M, y);
-                    else {
-                        const ww = words.map(w => doc.getTextWidth(w));
-                        const esp = doc.getTextWidth(' ');
-                        const gap = (AN - ww.reduce((a, b) => a + b, 0)) / (words.length - 1);
-                        if (gap < esp * 0.9 || gap > esp * 4)
-                            doc.text(ln.trim(), M, y);
-                        else {
-                            let x = M;
-                            words.forEach((w, k) => { doc.text(w, x, y); x += ww[k] + gap; });
-                        }
+                let i = 0;
+                while (i < lines.length) {
+                    if (y + lh > H - 18) {
+                        doc.addPage();
+                        y = M;
                     }
-                    y += lh;
-                });
+                    const cabe = Math.max(1, Math.floor((H - 18 - y) / lh) + 1);
+                    const chunk = lines.slice(i, i + cabe);
+                    doc.text(chunk, M, y, chunk.length > 1 ? { align: 'justify', maxWidth: AN } : {});
+                    y += chunk.length * lh;
+                    i += chunk.length;
+                }
                 y += 1.6;
             });
         };
