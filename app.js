@@ -3128,6 +3128,30 @@
         catch (e) {
             toast(e.message);
         } };
+        const [probando, setProbando] = useState(false);
+        const pruebaDrive = async () => {
+            if (!online)
+                return toast('Necesita conexión a internet.');
+            const w = window.open('about:blank', '_blank');
+            setProbando(true);
+            toast('Enviando PDF de prueba a Google Drive…');
+            try {
+                const d = await subirDrive('prueba', { placa: v.placa });
+                toast('PDF de prueba guardado en Drive');
+                if (w)
+                    w.location.href = d.carpeta;
+                else
+                    window.open(d.carpeta, '_blank', 'noopener');
+            }
+            catch (e) {
+                if (w)
+                    w.close();
+                toast(e.message);
+            }
+            finally {
+                setProbando(false);
+            }
+        };
         return (React.createElement("div", { className: "space-y-5" },
             React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 text-sm flex gap-2" },
                 React.createElement(AlertTriangle, { className: "w-5 h-5 shrink-0" }),
@@ -3180,7 +3204,9 @@
                         React.createElement(Plus, { className: "w-5 h-5" }),
                         "Nuevo contrato (nuevo conductor)"),
                     !online && React.createElement("p", { className: "text-sm text-slate-600" }, "Sin conexi\u00F3n: los contratos necesitan internet."),
-                    React.createElement("button", { onClick: probarDrive, className: "min-h-[40px] text-sm font-semibold text-[#a87a1c] underline" }, "Probar conexi\u00F3n con Google Drive"),
+                    React.createElement("div", { className: "flex flex-wrap gap-x-4" },
+                        React.createElement("button", { onClick: probarDrive, className: "min-h-[40px] text-sm font-semibold text-[#a87a1c] underline" }, "Probar conexi\u00F3n con Google Drive"),
+                        React.createElement("button", { onClick: pruebaDrive, disabled: probando, className: "min-h-[40px] text-sm font-semibold text-[#a87a1c] underline disabled:opacity-50" }, probando ? 'Enviando prueba…' : `Enviar PDF de prueba a la carpeta de ${v.placa}`)),
                     borradores.length > 0 && React.createElement("div", { className: "bg-white rounded-2xl border-2 border-slate-200 divide-y" }, borradores.map(c => React.createElement("div", { key: c.id, className: "p-3 flex flex-wrap items-center gap-2" },
                         React.createElement("div", { className: "flex-1 min-w-[160px]" },
                             React.createElement("p", { className: "font-semibold" },
