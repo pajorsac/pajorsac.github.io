@@ -2059,6 +2059,15 @@ function armarPdf(ct, size, constanciaJunta) {
   });
   return doc;
 }
+/* Copia en Google Drive (cuenta limataxiexpress) a través de la función segura "drive" */
+async function subirDrive(accion, extra = {}) {
+  const { data, error } = await sb.functions.invoke('drive', { body: { accion, ...extra } });
+  if (error) { let m = 'No se pudo guardar en Google Drive'; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+  return data;
+}
+const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.url
+  ? <a href={c.drive.url} target="_blank" rel="noopener" className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline"><Check className="w-4 h-4" />En Drive</a>
+  : <button onClick={onSubir} className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline">Subir a Drive</button>;
 async function verArchivoContrato(path, toast) {
   const w = window.open('', '_blank');
   const { data, error } = await sb.storage.from('contratos').createSignedUrl(path, 600);
@@ -2081,7 +2090,9 @@ function FichaForm({ v, onClose, onSave, toast, online }) {
       const path = `${v.placa}/original-${Date.now()}.${esDocx ? 'docx' : 'pdf'}`;
       const { error } = await sb.storage.from('contratos').upload(path, file, { contentType: file.type || (esDocx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf') });
       if (error) throw error;
-      setArchivos(x => [...x, { p: path, nombre: file.name, f: new Date().toISOString() }]);
+      const reg = { p: path, nombre: file.name, f: new Date().toISOString() };
+      setArchivos(x => [...x, reg]);
+      subirDrive('original', { path, nombre: `${v.placa} - ${file.name}` }).then(d => setArchivos(x => x.map(a => a.p === path ? { ...a, drive: d.drive.url } : a))).catch(() => {});
       if (esDocx) {
         setBusy('Leyendo el contrato…');
         const r = await leerDocxContrato(file);
@@ -2180,7 +2191,9 @@ function ContratoTab({ v, api, online, toast, contratos, recargar }) {
   const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
   const nuevo = renov => { if (!online) return toast('Necesita conexión a internet para trabajar con contratos.'); if (faltan.length) return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
   const borrar = async c => { if (!window.confirm(`¿Borrar el borrador ${c.codigo}? Esta acción no se puede deshacer.`)) return; const { error } = await sb.from('contratos').delete().eq('id', c.id); if (error) toast('No se pudo borrar'); else { toast('Borrador borrado'); recargar(); } };
-  const regenerar = async c => { try { toast('Generando PDF…'); const { data } = await sb.from('contratos').select('*').eq('id', c.id).single(); const blob = await pdfContrato(data); const path = `${c.placa}/${c.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error && !/exists/i.test(up.error.message || '')) throw up.error; await sb.from('contratos').update({ pdf_path: path }).eq('id', c.id); recargar(); toast('PDF listo'); } catch (e) { toast('No se pudo generar el PDF'); } };
+  const regenerar = async c => { try { toast('Generando PDF…'); const { data } = await sb.from('contratos').select('*').eq('id', c.id).single(); const blob = await pdfContrato(data); const path = `${c.placa}/${c.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error && !/exists/i.test(up.error.message || '')) throw up.error; await sb.from('contratos').update({ pdf_path: path }).eq('id', c.id); toast('PDF listo. Guardando en Drive…'); await aDrive(c); } catch (e) { toast('No se pudo generar el PDF'); } };
+  const aDrive = async c => { try { await subirDrive('contrato', { id: c.id }); toast('Guardado en Google Drive'); } catch (e) { toast(e.message); } recargar(); };
+  const probarDrive = async () => { try { const d = await subirDrive('ping'); toast('Conexión con Google Drive correcta'); if (d.carpeta) window.open(d.carpeta, '_blank', 'noopener'); } catch (e) { toast(e.message); } };
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 text-sm flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" /><p><b>Módulo en prueba.</b> Ya puede cargar la ficha y el contrato de cada unidad. Antes de firmar contratos reales con conductores, falta la revisión del abogado de la cláusula de firma electrónica y de la autorización para usar la huella.</p></div>
@@ -2199,6 +2212,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar }) {
               <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-600">Contrato vigente</p><p className="font-display font-extrabold text-lg">{vigente.conductor}</p><p className="text-sm text-slate-700">{fCorta(vigente.inicio + 'T12:00')} → {fCorta(vigente.fin + 'T12:00')} · {vigente.codigo}</p></div><Pill estado={diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde'}>{vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`}</Pill></div>
               <div className="flex flex-wrap gap-2 mt-3">
                 {vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
+                {vigente.pdf_path && <DriveEstado c={vigente} onSubir={() => aDrive(vigente)} />}
                 <button onClick={() => nuevo(vigente)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar contrato</button>
                 <button onClick={() => online ? setTerminar(vigente) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button>
               </div>
@@ -2206,11 +2220,12 @@ function ContratoTab({ v, api, online, toast, contratos, recargar }) {
           ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">{ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`}</p>}{ultimoFirmado && ultimoFirmado.estado === 'firmado' && <button onClick={() => nuevo(ultimoFirmado)} className="mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button>}</div>}
           <Btn className="w-full" onClick={() => nuevo(null)}><Plus className="w-5 h-5" />Nuevo contrato (nuevo conductor)</Btn>
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
+          <button onClick={probarDrive} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline">Probar conexión con Google Drive</button>
           {borradores.length > 0 && <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{borradores.map(c => <div key={c.id} className="p-3 flex flex-wrap items-center gap-2"><div className="flex-1 min-w-[160px]"><p className="font-semibold">{c.conductor || 'Sin nombre'} <span className="text-xs font-normal text-slate-500">· borrador sin firmar</span></p><p className="text-xs text-slate-500">{c.codigo}</p></div><button onClick={() => setFlujo({ id: c.id })} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Continuar</button><button onClick={() => borrar(c)} className="min-h-[44px] px-3 rounded-lg text-red-700 font-semibold text-sm">Borrar</button></div>)}</div>}
-          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{c.pdf_path ? <button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
+          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
         </section>
       </div>
-      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} onClose={() => setTerminar(null)} onDone={(t, sinCond) => { const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); setTerminar(null); recargar(); toast('Contrato terminado'); }} />}
+      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} onClose={() => setTerminar(null)} onDone={(t, sinCond) => { const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); const ctT = terminar; setTerminar(null); toast('Contrato terminado'); subirDrive('termino', { id: ctT.id }).catch(() => {}).finally(recargar); }} />}
       {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
       {flujo && <FlujoContrato v={v} api={api} toast={toast} renov={flujo.renov} id={flujo.id} contratos={mios} onClose={() => { setFlujo(null); recargar(); }} />}
     </div>
@@ -2276,7 +2291,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
       const fc = { img: firmaC, huella, huella_modo: 'foto', dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
       const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('listo'); setBusy('Generando el PDF…');
-      try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data); } catch (e) { toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".'); }
+      try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data);
+        setBusy('Guardando en Google Drive…'); try { const dr = await subirDrive('contrato', { id: data.id }); setRow(x => ({ ...x, drive: dr.drive })); } catch (e) { setRow(x => ({ ...x, driveError: e.message })); } } catch (e) { toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".'); }
       const cc = data.datos.c; const patch = {};
       if (cc.nombre !== String(v.conductor || '').toUpperCase()) patch.conductor = cc.nombre;
       if (cc.cel && cc.cel !== v.telefono) patch.telefono = cc.cel;
@@ -2354,6 +2370,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
       {paso === 'listo' && row && <div className="space-y-4">
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">Contrato firmado</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
         {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
+        {row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
         <Btn variant="ghost" className="w-full" onClick={onClose}>Terminar</Btn>
       </div>}
     </Pantalla>
@@ -2512,7 +2529,7 @@ function App() {
   const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
   const [contratos, setContratos] = useState(null);
   const esGerApp = autorizado && acceso.rol === 'gerencia';
-  const recargarContratos = () => { if (!sb || !esGerApp) return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado').then(({ data, error }) => { if (!error && data) setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
+  const recargarContratos = () => { if (!sb || !esGerApp) return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data) setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
   useEffect(() => { if (esGerApp && online) recargarContratos(); }, [esGerApp, online]);
   useEffect(() => {
     if (!autorizado) return;

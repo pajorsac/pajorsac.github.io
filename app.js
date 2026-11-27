@@ -2875,6 +2875,25 @@
         });
         return doc;
     }
+    /* Copia en Google Drive (cuenta limataxiexpress) a través de la función segura "drive" */
+    async function subirDrive(accion, extra = {}) {
+        const { data, error } = await sb.functions.invoke('drive', { body: { accion, ...extra } });
+        if (error) {
+            let m = 'No se pudo guardar en Google Drive';
+            try {
+                const j = await error.context.json();
+                m = j.error || m;
+            }
+            catch (e) { }
+            throw new Error(m);
+        }
+        return data;
+    }
+    const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.url
+        ? React.createElement("a", { href: c.drive.url, target: "_blank", rel: "noopener", className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline" },
+            React.createElement(Check, { className: "w-4 h-4" }),
+            "En Drive")
+        : React.createElement("button", { onClick: onSubir, className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline" }, "Subir a Drive");
     async function verArchivoContrato(path, toast) {
         const w = window.open('', '_blank');
         const { data, error } = await sb.storage.from('contratos').createSignedUrl(path, 600);
@@ -2915,7 +2934,9 @@
                 const { error } = await sb.storage.from('contratos').upload(path, file, { contentType: file.type || (esDocx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf') });
                 if (error)
                     throw error;
-                setArchivos(x => [...x, { p: path, nombre: file.name, f: new Date().toISOString() }]);
+                const reg = { p: path, nombre: file.name, f: new Date().toISOString() };
+                setArchivos(x => [...x, reg]);
+                subirDrive('original', { path, nombre: `${v.placa} - ${file.name}` }).then(d => setArchivos(x => x.map(a => a.p === path ? { ...a, drive: d.drive.url } : a))).catch(() => { });
                 if (esDocx) {
                     setBusy('Leyendo el contrato…');
                     const r = await leerDocxContrato(file);
@@ -3085,11 +3106,27 @@
             if (up.error && !/exists/i.test(up.error.message || ''))
                 throw up.error;
             await sb.from('contratos').update({ pdf_path: path }).eq('id', c.id);
-            recargar();
-            toast('PDF listo');
+            toast('PDF listo. Guardando en Drive…');
+            await aDrive(c);
         }
         catch (e) {
             toast('No se pudo generar el PDF');
+        } };
+        const aDrive = async (c) => { try {
+            await subirDrive('contrato', { id: c.id });
+            toast('Guardado en Google Drive');
+        }
+        catch (e) {
+            toast(e.message);
+        } recargar(); };
+        const probarDrive = async () => { try {
+            const d = await subirDrive('ping');
+            toast('Conexión con Google Drive correcta');
+            if (d.carpeta)
+                window.open(d.carpeta, '_blank', 'noopener');
+        }
+        catch (e) {
+            toast(e.message);
         } };
         return (React.createElement("div", { className: "space-y-5" },
             React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 text-sm flex gap-2" },
@@ -3131,6 +3168,7 @@
                             vigente.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.pdf_path, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(FileText, { className: "w-4 h-4" }),
                                 "Ver PDF firmado") : React.createElement("button", { onClick: () => regenerar(vigente), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm" }, "Generar PDF"),
+                            vigente.pdf_path && React.createElement(DriveEstado, { c: vigente, onSubir: () => aDrive(vigente) }),
                             React.createElement("button", { onClick: () => nuevo(vigente), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(RefreshCw, { className: "w-4 h-4" }),
                                 "Renovar contrato"),
@@ -3142,6 +3180,7 @@
                         React.createElement(Plus, { className: "w-5 h-5" }),
                         "Nuevo contrato (nuevo conductor)"),
                     !online && React.createElement("p", { className: "text-sm text-slate-600" }, "Sin conexi\u00F3n: los contratos necesitan internet."),
+                    React.createElement("button", { onClick: probarDrive, className: "min-h-[40px] text-sm font-semibold text-[#a87a1c] underline" }, "Probar conexi\u00F3n con Google Drive"),
                     borradores.length > 0 && React.createElement("div", { className: "bg-white rounded-2xl border-2 border-slate-200 divide-y" }, borradores.map(c => React.createElement("div", { key: c.id, className: "p-3 flex flex-wrap items-center gap-2" },
                         React.createElement("div", { className: "flex-1 min-w-[160px]" },
                             React.createElement("p", { className: "font-semibold" },
@@ -3168,12 +3207,14 @@
                                     " \u00B7 ",
                                     c.terminado.motivo,
                                     c.terminado.nota ? ` · ${c.terminado.nota}` : '')),
-                            c.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF") : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
+                            c.pdf_path ? React.createElement(React.Fragment, null,
+                                React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
+                                React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
             terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => { const patch = {}; if (t.km > v.kmActual)
                     patch.kmActual = t.km; if (sinCond) {
                     patch.conductor = '';
                     patch.telefono = '';
-                } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); setTerminar(null); recargar(); toast('Contrato terminado'); } }),
+                } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); const ctT = terminar; setTerminar(null); toast('Contrato terminado'); subirDrive('termino', { id: ctT.id }).catch(() => { }).finally(recargar); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
             flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, onClose: () => { setFlujo(null); recargar(); } })));
     }
@@ -3322,6 +3363,14 @@
                     const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single();
                     if (r2.data)
                         setRow(r2.data);
+                    setBusy('Guardando en Google Drive…');
+                    try {
+                        const dr = await subirDrive('contrato', { id: data.id });
+                        setRow(x => ({ ...x, drive: dr.drive }));
+                    }
+                    catch (e) {
+                        setRow(x => ({ ...x, driveError: e.message }));
+                    }
                 }
                 catch (e) {
                     toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".');
@@ -3484,6 +3533,10 @@
                 row.pdf_path ? React.createElement(Btn, { className: "w-full", onClick: () => verArchivoContrato(row.pdf_path, toast) },
                     React.createElement(FileText, { className: "w-5 h-5" }),
                     "Ver PDF firmado") : !busy && React.createElement("p", { className: "text-center text-sm text-slate-600" }, "El PDF se puede generar desde la pesta\u00F1a Contrato."),
+                row.drive && row.drive.url ? React.createElement("a", { href: row.drive.url, target: "_blank", rel: "noopener", className: "block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2" }, "\u2713 Guardado en Google Drive \u00B7 abrir") : row.driveError ? React.createElement("p", { className: "text-center text-sm text-amber-800" },
+                    "No se guard\u00F3 en Drive (",
+                    row.driveError,
+                    "). Puede reintentar desde la pesta\u00F1a Contrato con \"Subir a Drive\".") : null,
                 React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, "Terminar"))));
     }
     function EditForm({ v, onClose, onSave, onDelete }) {
@@ -3720,7 +3773,7 @@
         const [contratos, setContratos] = useState(null);
         const esGerApp = autorizado && acceso.rol === 'gerencia';
         const recargarContratos = () => { if (!sb || !esGerApp)
-            return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado').then(({ data, error }) => { if (!error && data)
+            return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data)
             setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
         useEffect(() => { if (esGerApp && online)
             recargarContratos(); }, [esGerApp, online]);
