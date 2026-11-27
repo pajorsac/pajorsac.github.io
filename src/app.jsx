@@ -2009,9 +2009,9 @@ async function pdfContrato(ct) {
   };
   const partes = ct.texto.split('\n\n');
   doc.setFont('times', 'bold'); doc.setFontSize(12); doc.text(partes[0], W / 2, y, { align: 'center' }); const tw = doc.getTextWidth(partes[0]); doc.line(W / 2 - tw / 2, y + 1, W / 2 + tw / 2, y + 1); y += 9;
-  partes.slice(1).forEach(p => { const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) { salto(12); justificado(m[1], 10.5, true); y -= 1.2; justificado(m[2]); } else justificado(p); });
+  partes.slice(1).forEach((p, i, arr) => { if (i === arr.length - 1) salto(80); const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) { salto(12); justificado(m[1], 10.5, true); y -= 1.2; justificado(m[2]); } else justificado(p); });
   // Firmas
-  salto(58); y += 8;
+  y += 8;
   const col = [M, W / 2 + 5], cw = AN / 2 - 5;
   const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
   img(fa && fa.img, col[0] + 8, y, cw - 16, 24);
@@ -2019,7 +2019,7 @@ async function pdfContrato(ct) {
   y += 27; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4.5;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 4;
   doc.setFont('helvetica', 'normal');
-  const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa && fa.nombre ? fa.nombre : s.arr.rep, s.arr.cargo, s.arr.nombre].filter(Boolean);
+  const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa && fa.nombre ? fa.nombre : firmanteArr(s.arr), s.arr.nombre].filter(Boolean);
   const der = [String(s.c.nombre).toUpperCase(), 'DNI ' + s.c.dni, 'Huella: índice derecho'];
   izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.8, { align: 'center' }));
   der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.8, { align: 'center' }));
@@ -2036,7 +2036,7 @@ async function pdfContrato(ct) {
     ['Firma realizada', fc.lugar || 'De forma presencial, en las oficinas del arrendador'], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash],
   ];
   doc.setFontSize(9);
-  filas.forEach(([k, val]) => { const lines = doc.splitTextToSize(String(val), AN - 58); salto(lines.length * 4 + 3); doc.setFont('helvetica', 'bold'); doc.text(k, M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + 58, y); y += lines.length * 4 + 2.5; doc.setDrawColor(220); doc.line(M, y - 1.2, W - M, y - 1.2); });
+  doc.setLineHeightFactor(1.15); filas.forEach(([k, val]) => { doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); const lines = doc.splitTextToSize(String(val), AN - 58); salto(lines.length * 4 + 4); doc.setDrawColor(215); doc.line(M, y - 3.8, W - M, y - 3.8); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(k, 55), M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + 58, y); y += Math.max(lines.length, doc.splitTextToSize(k, 55).length) * 4 + 3; });
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(`${ct.codigo} · Hoja ${i} de ${n}`, W - M, H - 10, { align: 'right' }); doc.text('PAJOR SAC · Contrato firmado electrónicamente', M, H - 10); doc.setTextColor(0); }
   return doc.output('blob');

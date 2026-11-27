@@ -2772,7 +2772,8 @@
         const tw = doc.getTextWidth(partes[0]);
         doc.line(W / 2 - tw / 2, y + 1, W / 2 + tw / 2, y + 1);
         y += 9;
-        partes.slice(1).forEach(p => { const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) {
+        partes.slice(1).forEach((p, i, arr) => { if (i === arr.length - 1)
+            salto(80); const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) {
             salto(12);
             justificado(m[1], 10.5, true);
             y -= 1.2;
@@ -2781,7 +2782,6 @@
         else
             justificado(p); });
         // Firmas
-        salto(58);
         y += 8;
         const col = [M, W / 2 + 5], cw = AN / 2 - 5;
         const img = (data, x, yy, w, h) => { try {
@@ -2803,7 +2803,7 @@
         doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' });
         y += 4;
         doc.setFont('helvetica', 'normal');
-        const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa && fa.nombre ? fa.nombre : s.arr.rep, s.arr.cargo, s.arr.nombre].filter(Boolean);
+        const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa && fa.nombre ? fa.nombre : firmanteArr(s.arr), s.arr.nombre].filter(Boolean);
         const der = [String(s.c.nombre).toUpperCase(), 'DNI ' + s.c.dni, 'Huella: índice derecho'];
         izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.8, { align: 'center' }));
         der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.8, { align: 'center' }));
@@ -2827,7 +2827,8 @@
             ['Firma realizada', fc.lugar || 'De forma presencial, en las oficinas del arrendador'], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash],
         ];
         doc.setFontSize(9);
-        filas.forEach(([k, val]) => { const lines = doc.splitTextToSize(String(val), AN - 58); salto(lines.length * 4 + 3); doc.setFont('helvetica', 'bold'); doc.text(k, M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + 58, y); y += lines.length * 4 + 2.5; doc.setDrawColor(220); doc.line(M, y - 1.2, W - M, y - 1.2); });
+        doc.setLineHeightFactor(1.15);
+        filas.forEach(([k, val]) => { doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); const lines = doc.splitTextToSize(String(val), AN - 58); salto(lines.length * 4 + 4); doc.setDrawColor(215); doc.line(M, y - 3.8, W - M, y - 3.8); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(k, 55), M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + 58, y); y += Math.max(lines.length, doc.splitTextToSize(k, 55).length) * 4 + 3; });
         const n = doc.getNumberOfPages();
         for (let i = 1; i <= n; i++) {
             doc.setPage(i);
