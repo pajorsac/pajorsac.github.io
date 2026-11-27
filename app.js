@@ -555,8 +555,8 @@
         localStorage.removeItem(k);
     }
     catch (e) { } };
-    const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
-    const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', uso: r.uso || 'particular' });
+    const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', fotos: v.fotos || {}, uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
+    const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', fotos: r.fotos || {}, uso: r.uso || 'particular' });
     const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
     const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
     let outbox = cacheGet(OUTBOX_KEY) || [];
@@ -1455,7 +1455,7 @@
         const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
         const [modal, setModal] = useState(null);
         const [renovar, setRenovar] = useState(null);
-        const [verFoto, setVerFoto] = useState(false);
+        const [verFoto, setVerFoto] = useState(null);
         const gastosRef = useRef(null);
         const [vtab, setVtab] = useState(() => { if (foco === 'gastos')
             return 'graficos'; try {
@@ -1481,7 +1481,7 @@
                         React.createElement(OfflineBadge, { online: online })),
                     React.createElement("div", { className: "flex items-end justify-between mt-2 gap-3" },
                         React.createElement("div", { className: "flex items-end gap-3" },
-                            React.createElement(FotoMini, { v: v, esGer: esGer, onClick: () => setVerFoto(true) }),
+                            React.createElement(FotoMini, { v: v, esGer: esGer, onClick: () => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente') }),
                             React.createElement("div", null,
                                 React.createElement(Plate, { placa: v.placa, big: true }),
                                 React.createElement("p", { className: "text-zinc-300 text-sm mt-1" },
@@ -1538,6 +1538,7 @@
                                         React.createElement(RefreshCw, { className: "w-4 h-4" }),
                                         "Actualizar")))),
                                 a.docs.every(d => d.na) && React.createElement("p", { className: "p-3 text-sm text-slate-600" }, "Ning\u00FAn documento aplica todav\u00EDa a esta unidad."))),
+                        React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }),
                         a.alertaRend && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900" },
                             React.createElement("p", { className: "font-bold flex items-center gap-2" },
                                 React.createElement(TrendingDown, { className: "w-5 h-5" }),
@@ -1597,8 +1598,11 @@
             modal === 'comb' && React.createElement(CombForm, { v: v, a: a, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
             modal === 'entrega' && React.createElement(EntregaForm, { v: v, onClose: close, onSave: rec => { api.addRecord(rec, { conductor: rec.entregaA, telefono: rec.telefonoNuevo || '' }); close(); toast('Conductor actualizado: ' + rec.entregaA); } }),
             renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
-            verFoto && React.createElement(FotoVehiculo, { v: v, esGer: esGer, online: online, onClose: () => setVerFoto(false), onSaved: (path, viejo) => { api.editVehicle(v.placa, { foto: path }, path ? 'Foto del vehículo actualizada' : 'Foto del vehículo quitada'); if (viejo && sb)
-                    sb.storage.from('vehiculos').remove([viejo]).catch(() => { }); toast(path ? 'Foto guardada' : 'Foto quitada'); } }),
+            verFoto && React.createElement(VisorFotos, { v: v, vista: verFoto, esGer: esGer, online: online, onClose: () => setVerFoto(null), onCambio: (vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj)
+                    fotos[vista] = obj;
+                else
+                    delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb)
+                    sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => { }); toast(obj ? 'Foto guardada' : 'Foto quitada'); } }),
             modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: () => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); } })));
     }
     const ActionBtn = ({ icon: I, title, sub, onClick, hot }) => (React.createElement("button", { onClick: onClick, className: `min-h-[104px] rounded-2xl p-3 text-left flex flex-col justify-between border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900'}` },
@@ -2265,18 +2269,64 @@
             fr.readAsDataURL(file);
         });
     }
+    const VISTAS = [['frente', 'Frente'], ['atras', 'Atrás'], ['izq', 'Lado izquierdo'], ['der', 'Lado derecho'], ['interior', 'Interior'], ['tablero', 'Tablero / KM']];
+    const fotoPrincipal = v => { const fs = v.fotos || {}; const k = ['frente', ...VISTAS.map(x => x[0])].find(k => fs[k]); return k ? [k, fs[k]] : null; };
+    async function subirVista(placa, vista, file) {
+        const ts = Date.now();
+        const [full, thumb] = await Promise.all([comprimirBlob(file, 1280, 0.78), comprimirBlob(file, 400, 0.7)]);
+        const p = `${placa}/${vista}-${ts}.jpg`, t = `${placa}/${vista}-${ts}-m.jpg`;
+        for (const [path, blob] of [[p, full], [t, thumb]]) {
+            const { error } = await sb.storage.from('vehiculos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+            if (error)
+                throw error;
+        }
+        return { p, t, f: new Date(ts).toISOString(), kb: Math.round((full.size + thumb.size) / 1024) };
+    }
     function FotoMini({ v, esGer, onClick }) {
-        const url = useFotoUrl(v.foto);
-        if (!v.foto && !esGer)
+        const pr = fotoPrincipal(v);
+        const url = useFotoUrl(pr && pr[1].t);
+        if (!pr && !esGer)
             return null;
-        return (React.createElement("button", { onClick: onClick, "aria-label": v.foto ? 'Ver foto del vehículo' : 'Agregar foto del vehículo', className: "w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl overflow-hidden shrink-0 border-2 border-[#c9962b]/60 bg-zinc-900 flex items-center justify-center" }, v.foto ? (url ? React.createElement("img", { src: url, alt: `Foto de ${v.placa}`, className: "w-full h-full object-cover" }) : React.createElement(Car, { className: "w-7 h-7 text-zinc-500" })) : React.createElement("span", { className: "flex flex-col items-center text-[11px] text-zinc-300 leading-tight" },
+        return (React.createElement("button", { onClick: onClick, "aria-label": pr ? 'Ver fotos del vehículo' : 'Agregar fotos del vehículo', className: "w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl overflow-hidden shrink-0 border-2 border-[#c9962b]/60 bg-zinc-900 flex items-center justify-center" }, pr ? (url ? React.createElement("img", { src: url, alt: `Foto de ${v.placa}`, className: "w-full h-full object-cover" }) : React.createElement(Car, { className: "w-7 h-7 text-zinc-500" })) : React.createElement("span", { className: "flex flex-col items-center text-[11px] text-zinc-300 leading-tight" },
             React.createElement(Camera, { className: "w-6 h-6 text-[#e3b54a] mb-0.5" }),
             "Agregar foto")));
     }
-    function FotoVehiculo({ v, esGer, online, onClose, onSaved }) {
-        const url = useFotoUrl(v.foto);
+    function MiniVista({ foto, label }) {
+        const url = useFotoUrl(foto && foto.t);
+        return url ? React.createElement("img", { src: url, alt: label, loading: "lazy", className: "w-full h-full object-cover" }) : React.createElement(Car, { className: "w-7 h-7 text-slate-300" });
+    }
+    function GaleriaFotos({ v, esGer, onAbrir }) {
+        const fs = v.fotos || {};
+        const n = VISTAS.filter(([k]) => fs[k]).length;
+        if (!n && !esGer)
+            return null;
+        return (React.createElement("section", null,
+            React.createElement("h3", { className: "font-display font-extrabold text-lg mb-2 flex items-center gap-2" },
+                React.createElement(Camera, { className: "w-5 h-5 text-[#a87a1c]" }),
+                "Fotos del veh\u00EDculo ",
+                React.createElement("span", { className: "text-sm font-sans font-semibold text-slate-500" },
+                    n,
+                    " de ",
+                    VISTAS.length)),
+            React.createElement("div", { className: "grid grid-cols-3 gap-2" }, VISTAS.map(([k, label]) => fs[k] ? (React.createElement("button", { key: k, onClick: () => onAbrir(k), className: "relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 border-2 border-slate-200 flex items-center justify-center" },
+                React.createElement(MiniVista, { foto: fs[k], label: `${label} de ${v.placa}` }),
+                React.createElement("span", { className: "absolute bottom-0 inset-x-0 bg-black/65 text-white text-[11px] font-semibold px-1.5 py-0.5 text-left truncate" }, label))) : esGer ? (React.createElement("button", { key: k, onClick: () => onAbrir(k), className: "aspect-[4/3] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500 text-xs font-semibold flex flex-col items-center justify-center gap-1 px-1 text-center" },
+                React.createElement(Camera, { className: "w-5 h-5" }),
+                label)) : (React.createElement("div", { key: k, className: "aspect-[4/3] rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-400 text-xs flex items-center justify-center text-center px-1" },
+                label,
+                React.createElement("br", null),
+                "sin foto"))))));
+    }
+    function VisorFotos({ v, vista, esGer, online, onClose, onCambio }) {
+        const [k, setK] = useState(vista);
         const [busy, setBusy] = useState(false);
         const [err, setErr] = useState('');
+        const fs = v.fotos || {};
+        const foto = fs[k];
+        const label = (VISTAS.find(x => x[0] === k) || [k, k])[1];
+        const url = useFotoUrl(foto && foto.p);
+        const idx = VISTAS.findIndex(x => x[0] === k);
+        const mover = d => { setErr(''); setK(VISTAS[(idx + d + VISTAS.length) % VISTAS.length][0]); };
         const subir = async (file) => {
             if (!file)
                 return;
@@ -2285,13 +2335,8 @@
             setBusy(true);
             setErr('');
             try {
-                const blob = await comprimirBlob(file);
-                const path = `${v.placa}/${Date.now()}.jpg`;
-                const { error } = await sb.storage.from('vehiculos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
-                if (error)
-                    throw error;
-                onSaved(path, v.foto || null);
-                onClose();
+                const obj = await subirVista(v.placa, k, file);
+                onCambio(k, obj, foto || null);
             }
             catch (e) {
                 setErr('No se pudo subir la foto. Intente de nuevo.');
@@ -2300,15 +2345,25 @@
                 setBusy(false);
             }
         };
-        return (React.createElement(Sheet, { title: `Foto de ${v.placa}`, onClose: onClose, icon: Camera },
-            v.foto ? (url ? React.createElement("img", { src: url, alt: `Foto de ${v.placa}`, className: "w-full max-h-[60vh] object-contain rounded-xl bg-slate-100" }) : React.createElement("p", { className: "text-slate-600" }, "Cargando foto\u2026")) : React.createElement("p", { className: "text-slate-600" }, "Esta unidad a\u00FAn no tiene foto. Sirve como referencia para reconocerla r\u00E1pido."),
+        return (React.createElement(Sheet, { title: `${label} · ${v.placa}`, onClose: onClose, icon: Camera },
+            React.createElement("div", { className: "relative rounded-xl bg-slate-100 min-h-[220px] flex items-center justify-center overflow-hidden" },
+                foto ? (url ? React.createElement("img", { src: url, alt: `${label} de ${v.placa}`, className: "w-full max-h-[60vh] object-contain" }) : React.createElement("p", { className: "text-slate-600" }, "Cargando foto\u2026")) : React.createElement("p", { className: "text-slate-600 p-6 text-center" }, "A\u00FAn no hay foto de esta vista."),
+                React.createElement("button", { onClick: () => mover(-1), "aria-label": "Vista anterior", className: "absolute left-2 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/60 text-white flex items-center justify-center" },
+                    React.createElement(ChevronLeft, { className: "w-6 h-6" })),
+                React.createElement("button", { onClick: () => mover(1), "aria-label": "Vista siguiente", className: "absolute right-2 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/60 text-white flex items-center justify-center" },
+                    React.createElement(ChevronRight, { className: "w-6 h-6" }))),
+            React.createElement("div", { className: "flex gap-1.5 overflow-x-auto pb-1" }, VISTAS.map(([kk, l]) => React.createElement("button", { key: kk, onClick: () => { setErr(''); setK(kk); }, className: `shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 ${kk === k ? 'bg-black text-[#ecc35e] border-black' : fs[kk] ? 'bg-white border-slate-300' : 'bg-white border-dashed border-slate-300 text-slate-400'}` }, l))),
+            foto && foto.f && React.createElement("p", { className: "text-sm text-slate-600" },
+                "Tomada o subida el ",
+                fCorta(foto.f),
+                "."),
             esGer && React.createElement("label", { className: `min-h-[52px] rounded-xl border-2 border-dashed border-slate-400 flex items-center justify-center gap-2 font-semibold text-slate-700 cursor-pointer bg-slate-50 ${busy ? 'opacity-60' : ''}` },
                 React.createElement(Camera, { className: "w-5 h-5" }),
-                busy ? 'Subiendo…' : v.foto ? 'Cambiar foto' : 'Tomar o subir foto',
-                React.createElement("input", { type: "file", accept: "image/*", className: "sr-only", disabled: busy, onChange: e => subir(e.target.files && e.target.files[0]) })),
-            esGer && v.foto && React.createElement("button", { onClick: () => { onSaved('', v.foto); onClose(); }, className: "w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1" },
+                busy ? 'Subiendo…' : foto ? `Cambiar foto (${label.toLowerCase()})` : `Tomar o subir foto (${label.toLowerCase()})`,
+                React.createElement("input", { type: "file", accept: "image/*", className: "sr-only", disabled: busy, onChange: e => { subir(e.target.files && e.target.files[0]); e.target.value = ''; } })),
+            esGer && foto && React.createElement("button", { onClick: () => onCambio(k, null, foto), className: "w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1" },
                 React.createElement(Trash2, { className: "w-4 h-4" }),
-                "Quitar foto"),
+                "Quitar esta foto"),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err)));
     }
     function EditForm({ v, onClose, onSave, onDelete }) {
