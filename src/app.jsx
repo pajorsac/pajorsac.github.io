@@ -78,7 +78,30 @@ const fLarga = d => new Date(d).toLocaleString('es-PE', { weekday: 'short', day:
 const mesNombre = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' }); };
 const toLocalInput = d => { const x = new Date(d); return dayKey(x) + 'T' + pad(x.getHours()) + ':' + pad(x.getMinutes()); };
 const uid = () => 'PJ-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
-const waLink = (tel, text) => 'https://wa.me/' + (tel ? String(tel).replace(/\D/g, '') : '') + '?text=' + encodeURIComponent(text);
+const telDigits = tel => { const d = String(tel || '').replace(/\D/g, ''); return d.length === 9 && d[0] === '9' && !String(tel).trim().startsWith('+') ? '51' + d : d; };
+const waLink = (tel, text) => 'https://wa.me/' + telDigits(tel) + '?text=' + encodeURIComponent(text);
+/* Códigos de país: Perú primero y luego las comunidades extranjeras más grandes en el Perú (Migraciones/INEI) */
+const PAISES = [
+  { iso: 'PE', code: '+51', nombre: 'Perú', len: [9, 9] },
+  { iso: 'VE', code: '+58', nombre: 'Venezuela', len: [10, 10] },
+  { iso: 'CO', code: '+57', nombre: 'Colombia', len: [10, 10] },
+  { iso: 'EC', code: '+593', nombre: 'Ecuador', len: [9, 9] },
+  { iso: 'CL', code: '+56', nombre: 'Chile', len: [9, 9] },
+  { iso: 'BO', code: '+591', nombre: 'Bolivia', len: [8, 8] },
+  { iso: 'AR', code: '+54', nombre: 'Argentina', len: [10, 11] },
+];
+const partirTel = tel => {
+  const s = String(tel || '').trim(); const dig = s.replace(/\D/g, '');
+  if (!dig) return { code: '+51', num: '' };
+  const conCodigo = s.startsWith('+') || dig.length > 9;
+  if (conCodigo) { const p = PAISES.slice().sort((a, b) => b.code.length - a.code.length).find(p => dig.startsWith(p.code.slice(1))); if (p) return { code: p.code, num: dig.slice(p.code.length - 1) }; if (s.startsWith('+')) { const m = s.match(/^\+(\d{1,4})\s*(.*)$/); if (m) return { code: '+' + m[1], num: m[2].replace(/\D/g, '') }; } }
+  return { code: '+51', num: dig };
+};
+const agrupar = d => { const g = d.match(/\d{1,3}/g) || []; if (g.length > 1 && g[g.length - 1].length === 1) { const u = g.pop(); g[g.length - 1] += u; } return g.join(' '); };
+const unirTel = (code, num) => num ? `${code} ${agrupar(num)}` : '';
+const telError = tel => { if (!tel) return ''; const { code, num } = partirTel(tel); const p = PAISES.find(x => x.code === code); if (code === '+51' && !/^9\d{8}$/.test(num)) return 'El celular peruano debe tener 9 dígitos y empezar con 9.'; if (p && (num.length < p.len[0] || num.length > p.len[1])) return `Un celular de ${p.nombre} debe tener ${p.len[0] === p.len[1] ? p.len[0] : p.len[0] + ' a ' + p.len[1]} dígitos.`; if (!p && (num.length < 6 || num.length > 13)) return 'Revise el número de celular.'; return ''; };
+const RT_ANIOS = 4; /* primera revisión técnica: 4 años después del año de fabricación, luego anual */
+const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + RT_ANIOS : null; };
 const normPlaca = s => { let p = (s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (p.length === 6) p = p.slice(0, 3) + '-' + p.slice(3); return p; };
 const diasDesde = t => Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
 
@@ -231,6 +254,12 @@ function analizar(v, records) {
   const t0 = startOfDay(now).getTime();
   const docs = DOCS.map(([key, nombre, corto]) => {
     const f = v.docs && v.docs[key];
+    const pr = key === 'citv' ? primeraRT(v) : null;
+    if (pr && (!f || f === 'NA')) {
+      const anioHoy = new Date(now).getFullYear();
+      if (anioHoy < pr) return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
+      return { key, nombre, corto, fecha: null, dias: null, primeraRT: pr, pendienteRT: true, estado: anioHoy === pr ? 'ambar' : 'rojo' };
+    }
     if (f === 'NA') return { key, nombre, corto, fecha: null, dias: null, na: true, estado: 'verde' };
     if (!f) return { key, nombre, corto, fecha: null, dias: null, estado: 'rojo' };
     const [y, m, d] = f.split('-').map(Number);
@@ -380,7 +409,7 @@ async function crearExcel(db, data) {
   orden.forEach(({ v, a }) => a.docs.forEach(d => docs.push({ v, d })));
   hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Documento', w: 26 }, { h: 'Vence', w: 13, fmt: F.fecha }, { h: 'Días restantes', w: 11, num: 1 }, { h: 'Estado', w: 14 },
-  ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, d.na ? null : xdia(v.docs && v.docs[d.key]), d.dias, d.na ? 'No aplica' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
+  ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, d.na ? null : xdia(v.docs && v.docs[d.key]), d.dias, d.pendienteRT ? 'Primera RT ' + d.primeraRT : d.na ? 'No aplica' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
 
   const gm = [];
   orden.forEach(({ v, a }) => Object.keys(a.meses).sort().forEach(k => gm.push({ v, k, m: a.meses[k] })));
@@ -416,8 +445,8 @@ const cacheGet = k => { try { const r = localStorage.getItem(k); return r ? JSON
 const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 const cacheDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
 
-const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, activo: true });
-const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {} });
+const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', activo: true });
+const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '' });
 const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
 const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
 
@@ -932,7 +961,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast }) {
 }
 
 function EstadoFlota({ data, onOpen, toast }) {
-  const docCorto = d => d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
+  const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
   const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; } });
   const GRUPOS = [
     { t: 'Kilometraje y revisiones', icon: Gauge, items: [
@@ -1002,7 +1031,7 @@ function EstadoFlota({ data, onOpen, toast }) {
                 <Cell estado={a.revEstado}>{a.diasDesdeRev == null ? 'Sin dato' : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev)}</Cell>
                 <Cell estado={a.kmEstado}>{p ? `${fmt(p.km)}/${fmt(p.limite)} (${p.dias} d)` : '—'}</Cell>
                 {a.peor ? <Cell estado={a.peor.estado}>{a.peor.nombre}: {a.peor.restante < 0 ? `−${fmt(-a.peor.restante)}` : fmt(a.peor.restante)} km</Cell> : <td className="px-2 py-2">—</td>}
-                {a.docs.map(d => <Cell key={d.key} estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'}</Cell>)}
+                {a.docs.map(d => <Cell key={d.key} estado={d.estado}>{d.pendienteRT ? '1.ª RT' : d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'}</Cell>)}
               </tr>); })}
           </tbody>
         </table>
@@ -1017,7 +1046,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
   const esGer = acceso && acceso.rol === 'gerencia';
   const v = db.vehicles.find(x => x.placa === placa);
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
-  const [modal, setModal] = useState(null);
+  const [modal, setModal] = useState(null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(false);
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
@@ -1033,7 +1062,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
             <OfflineBadge online={online} />
           </div>
           <div className="flex items-end justify-between mt-2 gap-3">
-            <div><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div>
+            <div className="flex items-end gap-3"><FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(true)} /><div><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div></div>
             <div className="text-right"><p className="text-xs text-zinc-400">KM actual</p><p className="font-display font-extrabold text-2xl nowrap">{fmt(v.kmActual)}</p></div>
           </div>
         </div>
@@ -1068,13 +1097,15 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
         <section>
           <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Documentos del vehículo</h3>
           <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y divide-slate-200">
-            {a.docs.map(d => (
-              <div key={d.key} className="flex items-center gap-3 p-3">
+            {a.docs.filter(d => !d.na).map(d => (
+              <div key={d.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
                 {(() => { const I = DOC_ICON[d.key] || FileText; return <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border`}><I className="w-5 h-5" /></span>; })()}
-                <div className="flex-1"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.na ? 'No aplica a esta unidad (GLP)' : d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada · use Editar vehículo'}</p></div>
-                <Pill estado={d.estado}>{d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
+                <div className="flex-1 min-w-[150px]"><p className="font-semibold">{d.nombre}</p><p className="text-xs text-slate-600">{d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT} (según el cronograma de su placa)` : d.fecha ? 'Vence ' + fCorta(d.fecha) : 'Sin fecha registrada'}</p></div>
+                <Pill estado={d.estado}>{d.pendienteRT ? (d.estado === 'ambar' ? 'Le toca este año' : 'Pendiente') : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>
+                <button onClick={() => setRenovar(d)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Actualizar</button>
               </div>
             ))}
+            {a.docs.every(d => d.na) && <p className="p-3 text-sm text-slate-600">Ningún documento aplica todavía a esta unidad.</p>}
           </div>
         </section>
 
@@ -1116,6 +1147,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast }) {
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
       {modal === 'comb' && <CombForm v={v} a={a} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal === 'entrega' && <EntregaForm v={v} onClose={close} onSave={rec => { api.addRecord(rec, { conductor: rec.entregaA, telefono: rec.telefonoNuevo || '' }); close(); toast('Conductor actualizado: ' + rec.entregaA); }} />}
+      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
+      {verFoto && <FotoVehiculo v={v} esGer={esGer} online={online} onClose={() => setVerFoto(false)} onSaved={(path, viejo) => { api.editVehicle(v.placa, { foto: path }, path ? 'Foto del vehículo actualizada' : 'Foto del vehículo quitada'); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo]).catch(() => {}); toast(path ? 'Foto guardada' : 'Foto quitada'); }} />}
       {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={() => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); }} />}
     </div>
   );
@@ -1495,6 +1528,7 @@ function EntregaForm({ v, onClose, onSave }) {
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
     if (Number(km) < v.kmActual) return setErr(`El KM no puede ser menor a ${fmt(v.kmActual)}.`);
     if (!quien.trim()) return setErr('Indique el nuevo conductor.');
+    if (telError(tel)) return setErr(telError(tel));
     if (estado !== 'Bueno' && !notas.trim()) return setErr('Describa el estado físico.');
     onSave({ id: uid(), tipo: 'entrega', placa: v.placa, conductor: quien.trim(), conductorAnterior: v.conductor, entregaA: quien.trim(), telefonoNuevo: tel.trim(), fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: nivel, estadoFisico: estado, nota: notas, firma });
   };
@@ -1502,7 +1536,7 @@ function EntregaForm({ v, onClose, onSave }) {
     <Sheet title={`Cambio de conductor · ${v.placa}`} onClose={onClose} icon={ArrowLeftRight}>
       <p className="text-sm text-slate-600">Conductor actual: <b>{v.conductor}</b></p>
       <Field label="Nuevo conductor"><input value={quien} onChange={e => setQuien(e.target.value)} className={inputCls} placeholder="Nombre completo" /></Field>
-      <Field label="Celular del nuevo conductor (opcional)"><input inputMode="tel" value={tel} onChange={e => setTel(e.target.value)} className={inputCls} placeholder="51 9__ ___ ___" /></Field>
+      <Field label="Celular del nuevo conductor (opcional)"><PhoneInput value={tel} onChange={setTel} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="KM de entrega"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
         <FechaField value={fecha} onChange={setFecha} label="Fecha de entrega" />
@@ -1521,6 +1555,108 @@ function EntregaForm({ v, onClose, onSave }) {
   );
 }
 
+function Bandera({ iso }) {
+  const B = { PE: [['#D91023', 0, 0, 8, 16], ['#fff', 8, 0, 8, 16], ['#D91023', 16, 0, 8, 16]], VE: [['#FFCC00', 0, 0, 24, 5.34], ['#00247D', 0, 5.33, 24, 5.34], ['#CF142B', 0, 10.66, 24, 5.34]], CO: [['#FCD116', 0, 0, 24, 8], ['#003893', 0, 8, 24, 4], ['#CE1126', 0, 12, 24, 4]], EC: [['#FFDD00', 0, 0, 24, 8], ['#034EA2', 0, 8, 24, 4], ['#ED1C24', 0, 12, 24, 4]], CL: [['#fff', 0, 0, 24, 8], ['#D52B1E', 0, 8, 24, 8], ['#0039A6', 0, 0, 8, 8]], BO: [['#D52B1E', 0, 0, 24, 5.34], ['#F9E300', 0, 5.33, 24, 5.34], ['#007934', 0, 10.66, 24, 5.34]], AR: [['#74ACDF', 0, 0, 24, 5.34], ['#fff', 0, 5.33, 24, 5.34], ['#74ACDF', 0, 10.66, 24, 5.34]] }[iso];
+  if (!B) return <span className="w-6 h-4 rounded-sm bg-slate-300 inline-flex items-center justify-center text-[9px] font-bold text-slate-700 shrink-0" aria-hidden="true">+</span>;
+  return <svg viewBox="0 0 24 16" className="w-6 h-4 rounded-sm shrink-0 border border-black/15" aria-hidden="true">{B.map(([c, x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={c} />)}{iso === 'CL' && <circle cx="4" cy="4" r="1.6" fill="#fff" />}{iso === 'VE' && [6, 9, 12, 15, 18].map(x => <circle key={x} cx={x} cy={x === 12 ? 6.8 : 7.6} r=".7" fill="#fff" />)}{iso === 'AR' && <circle cx="12" cy="8" r="1.6" fill="#F6B40E" />}{iso === 'EC' && <circle cx="12" cy="8" r="1.8" fill="#8a6d1f" />}</svg>;
+}
+function PhoneInput({ value, onChange }) {
+  const ini = partirTel(value);
+  const [code, setCode] = useState(ini.code); const [num, setNum] = useState(ini.num);
+  const [abierto, setAbierto] = useState(false); const [otro, setOtro] = useState(!PAISES.some(p => p.code === ini.code));
+  const ref = useRef(null);
+  useEffect(() => { if (!abierto) return; const h = e => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false); }; document.addEventListener('pointerdown', h); return () => document.removeEventListener('pointerdown', h); }, [abierto]);
+  const p = otro ? null : PAISES.find(x => x.code === code);
+  const emitir = (c, n) => onChange(unirTel(c, n));
+  const max = p ? p.len[1] : 13;
+  return (
+    <div ref={ref} className="relative flex gap-2">
+      <button type="button" aria-haspopup="listbox" aria-expanded={abierto} aria-label={`Código de país: ${p ? p.nombre + ' ' + p.code : 'otro'}`} onClick={() => setAbierto(!abierto)} className="min-h-[52px] px-2.5 rounded-xl border-2 border-slate-300 bg-white inline-flex items-center gap-1.5 font-semibold shrink-0 focus:border-[#c9962b]">
+        <Bandera iso={p ? p.iso : ''} /><span className="tabular-nums">{p ? code : 'Otro'}</span><ChevronRight className="w-4 h-4 rotate-90 text-slate-500" />
+      </button>
+      {otro && <input aria-label="Código de país" value={code} onChange={e => { const c = '+' + e.target.value.replace(/\D/g, '').slice(0, 4); setCode(c); emitir(c, num); }} className={inputCls + ' w-20 shrink-0'} inputMode="tel" />}
+      <input aria-label="Número de celular" inputMode="tel" value={agrupar(num)} onChange={e => { const n = e.target.value.replace(/\D/g, '').slice(0, max); setNum(n); emitir(code, n); }} className={inputCls + ' flex-1 min-w-0 tabular-nums'} placeholder={code === '+51' && !otro ? '9__ ___ ___' : 'Número'} />
+      {abierto && <ul role="listbox" className="absolute z-30 top-full left-0 mt-1 w-60 max-w-[85vw] bg-white rounded-xl border-2 border-slate-200 shadow-xl py-1">
+        {PAISES.map(x => <li key={x.iso}><button type="button" role="option" aria-selected={!otro && x.code === code} onClick={() => { setCode(x.code); setOtro(false); setAbierto(false); const n = num.slice(0, x.len[1]); setNum(n); emitir(x.code, n); }} className={`w-full min-h-[44px] px-3 flex items-center gap-2 text-left ${!otro && x.code === code ? 'bg-amber-50 font-semibold' : ''}`}><Bandera iso={x.iso} /><span className="flex-1">{x.nombre}</span><span className="text-slate-500 tabular-nums">{x.code}</span></button></li>)}
+        <li><button type="button" role="option" aria-selected={otro} onClick={() => { setOtro(true); setCode('+'); setAbierto(false); emitir('+', num); }} className="w-full min-h-[44px] px-3 flex items-center gap-2 text-left border-t border-slate-200"><Bandera iso="" /><span className="flex-1">Otro país</span></button></li>
+      </ul>}
+    </div>
+  );
+}
+function RenovarDocForm({ v, d, onClose, onSave }) {
+  const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
+  const [fecha, setFecha] = useState(''); const [costo, setCosto] = useState(''); const [lugar, setLugar] = useState(''); const [foto, setFoto] = useState(null); const [err, setErr] = useState('');
+  const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
+  const submit = () => {
+    if (!fecha) return setErr('Indique la nueva fecha de vencimiento.');
+    if (actual && fecha <= actual) return setErr(`La nueva fecha debe ser posterior al vencimiento actual (${fCorta(actual + 'T12:00')}).`);
+    if (costo !== '' && !(Number(costo) >= 0)) return setErr('Costo inválido.');
+    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
+  };
+  return (
+    <Sheet title={`Actualizar ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
+      <p className="text-sm text-slate-600">Úselo cuando ya tenga el documento nuevo en mano. {actual ? <>Vencimiento actual: <b>{fCorta(actual + 'T12:00')}</b>.</> : 'Aún no tiene fecha registrada.'}</p>
+      <Field label="Nueva fecha de vencimiento"><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Costo (opcional)"><input inputMode="decimal" value={costo} onChange={e => setCosto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} placeholder="S/" /></Field>
+        <Field label="Dónde se tramitó (opcional)"><input value={lugar} onChange={e => setLugar(e.target.value)} className={inputCls} placeholder={d.key === 'soat' ? 'Aseguradora' : 'Centro / taller'} /></Field>
+      </div>
+      <PhotoInput label="Foto del documento (opcional)" value={foto} onChange={setFoto} />
+      <p className="text-xs text-slate-500">Queda en el historial del vehículo y, si pone un costo, se suma a sus gastos.</p>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar nueva fecha</Btn>
+    </Sheet>
+  );
+}
+const fotoUrls = {};
+function useFotoUrl(path) {
+  const [url, setUrl] = useState(path ? fotoUrls[path] || null : null);
+  useEffect(() => {
+    if (!path || !sb) { setUrl(null); return; }
+    if (fotoUrls[path]) { setUrl(fotoUrls[path]); return; }
+    let vivo = true;
+    sb.storage.from('vehiculos').createSignedUrl(path, 6 * 3600).then(({ data }) => { if (vivo && data && data.signedUrl) { fotoUrls[path] = data.signedUrl; setUrl(data.signedUrl); } }).catch(() => {});
+    return () => { vivo = false; };
+  }, [path]);
+  return url;
+}
+function comprimirBlob(file, max = 1280, q = 0.8) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => b ? res(b) : rej(new Error('blob')), 'image/jpeg', q); }; img.onerror = rej; img.src = fr.result; };
+    fr.onerror = rej; fr.readAsDataURL(file);
+  });
+}
+function FotoMini({ v, esGer, onClick }) {
+  const url = useFotoUrl(v.foto);
+  if (!v.foto && !esGer) return null;
+  return (
+    <button onClick={onClick} aria-label={v.foto ? 'Ver foto del vehículo' : 'Agregar foto del vehículo'} className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-xl overflow-hidden shrink-0 border-2 border-[#c9962b]/60 bg-zinc-900 flex items-center justify-center">
+      {v.foto ? (url ? <img src={url} alt={`Foto de ${v.placa}`} className="w-full h-full object-cover" /> : <Car className="w-7 h-7 text-zinc-500" />) : <span className="flex flex-col items-center text-[11px] text-zinc-300 leading-tight"><Camera className="w-6 h-6 text-[#e3b54a] mb-0.5" />Agregar foto</span>}
+    </button>
+  );
+}
+function FotoVehiculo({ v, esGer, online, onClose, onSaved }) {
+  const url = useFotoUrl(v.foto); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const subir = async file => {
+    if (!file) return; if (!online || !sb) return setErr('Necesita conexión a internet para subir la foto.');
+    setBusy(true); setErr('');
+    try { const blob = await comprimirBlob(file); const path = `${v.placa}/${Date.now()}.jpg`; const { error } = await sb.storage.from('vehiculos').upload(path, blob, { contentType: 'image/jpeg', upsert: false }); if (error) throw error; onSaved(path, v.foto || null); onClose(); }
+    catch (e) { setErr('No se pudo subir la foto. Intente de nuevo.'); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet title={`Foto de ${v.placa}`} onClose={onClose} icon={Camera}>
+      {v.foto ? (url ? <img src={url} alt={`Foto de ${v.placa}`} className="w-full max-h-[60vh] object-contain rounded-xl bg-slate-100" /> : <p className="text-slate-600">Cargando foto…</p>) : <p className="text-slate-600">Esta unidad aún no tiene foto. Sirve como referencia para reconocerla rápido.</p>}
+      {esGer && <label className={`min-h-[52px] rounded-xl border-2 border-dashed border-slate-400 flex items-center justify-center gap-2 font-semibold text-slate-700 cursor-pointer bg-slate-50 ${busy ? 'opacity-60' : ''}`}>
+        <Camera className="w-5 h-5" />{busy ? 'Subiendo…' : v.foto ? 'Cambiar foto' : 'Tomar o subir foto'}
+        <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={e => subir(e.target.files && e.target.files[0])} />
+      </label>}
+      {esGer && v.foto && <button onClick={() => { onSaved('', v.foto); onClose(); }} className="w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1"><Trash2 className="w-4 h-4" />Quitar foto</button>}
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+    </Sheet>
+  );
+}
+
 function EditForm({ v, onClose, onSave, onDelete }) {
   const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: String(c.frecuencia), ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
@@ -1532,6 +1668,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (!f.marca.trim() || !f.modelo.trim() || !f.conductor.trim()) return setErr('Marca, modelo y conductor son obligatorios.');
     if (f.km === '' || isNaN(kmN)) return setErr('KM inválido.');
     if (kmCambio && !motivo.trim()) return setErr('Indique el motivo de la corrección de KM.');
+    if (telError(f.telefono)) return setErr(telError(f.telefono));
     if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === '')) return setErr('Revise frecuencias y último KM de cada componente.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
     const docs = Object.fromEntries(DOC_KEYS.map(k => [k, f[k]]));
@@ -1563,12 +1700,12 @@ function EditForm({ v, onClose, onSave, onDelete }) {
         <Field label="Tarjeta de propiedad a nombre de"><input value={f.tarjeta} onChange={set('tarjeta')} className={inputCls} /></Field>
       </div>
       <Field label="Conductor asignado" hint="El cambio queda en el historial."><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
-      <Field label="Celular del conductor (WhatsApp)"><input inputMode="tel" value={f.telefono} onChange={set('telefono')} className={inputCls} placeholder="51 9__ ___ ___" /></Field>
+      <Field label="Celular del conductor (WhatsApp)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-2">Vencimiento de documentos</span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {DOCS.map(([k, n]) => <Field key={k} label={n}><div className="flex items-center gap-2"><input type="date" value={f[k] === 'NA' ? '' : f[k]} disabled={f[k] === 'NA'} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f[k] === 'NA'} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>)}
+          {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; const auto = pr && new Date().getFullYear() < pr && (!f[k] || f[k] === 'NA'); return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego cada año.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={f[k] === 'NA' ? '' : f[k]} disabled={f[k] === 'NA'} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={f[k] === 'NA'} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
         </div>
       </div>
       <div>
@@ -1604,6 +1741,7 @@ function AltaForm({ db, onClose, onSave }) {
     if (db.vehicles.some(v => v.placa === placa)) return setErr('Esa placa ya existe.');
     if (!f.marca || !f.modelo || !f.conductor) return setErr('Complete marca, modelo y conductor.');
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
+    if (telError(f.telefono)) return setErr(telError(f.telefono));
     const km = Number(f.km); const hoy = new Date().toISOString();
     onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, f[k]])),
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
@@ -1623,10 +1761,10 @@ function AltaForm({ db, onClose, onSave }) {
         <Field label="Tarjeta de propiedad a nombre de"><input value={f.tarjeta} onChange={set('tarjeta')} className={inputCls} /></Field>
       </div>
       <Field label="Conductor asignado"><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
-      <Field label="Celular del conductor (opcional)"><input inputMode="tel" value={f.telefono} onChange={set('telefono')} className={inputCls} placeholder="51 9__ ___ ___" /></Field>
+      <Field label="Celular del conductor (opcional)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
       <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {DOCS.map(([k, n]) => <Field key={k} label={n + ' vence'}><input type="date" value={f[k]} onChange={set(k)} className={inputCls} /></Field>)}
+        {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio }) : null; return <Field key={k} label={n + ' vence'} hint={pr && new Date().getFullYear() < pr ? `Puede dejarla vacía: no aplica hasta ${pr}.` : undefined}><input type="date" value={f[k]} onChange={set(k)} className={inputCls} /></Field>; })}
       </div>
       <p className="text-xs text-slate-500">El alta cuenta como primera revisión. Los 5 componentes se crean con sus frecuencias estándar desde el KM actual; ajústelos con Editar vehículo.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
