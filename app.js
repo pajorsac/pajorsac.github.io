@@ -114,6 +114,12 @@
         return `Un celular de ${p.nombre} debe tener ${p.len[0] === p.len[1] ? p.len[0] : p.len[0] + ' a ' + p.len[1]} dígitos.`; if (!p && (num.length < 6 || num.length > 13))
         return 'Revise el número de celular.'; return ''; };
     /* Revisión técnica (MTC): particular = primera al 4.º año de fabricación y luego anual; servicio (taxi, carga, etc.) = al 3.er año y luego cada 6 meses */
+    const TIEMPO_U = { meses: ['mes', 'meses'], dias: ['día', 'días'] };
+    const tiempoTxt = t => t && t.n > 0 ? `${t.n} ${TIEMPO_U[t.u] ? TIEMPO_U[t.u][t.n === 1 ? 0 : 1] : t.u}` : '';
+    const sumarTiempo = (fecha, t) => { const f = new Date(fecha); return t.u === 'dias' ? new Date(f.getFullYear(), f.getMonth(), f.getDate() + t.n) : new Date(f.getFullYear(), f.getMonth() + t.n, f.getDate()); };
+    const diasTxt = n => `${n} ${n === 1 ? 'día' : 'días'}`;
+    /* Texto corto de lo que falta para un mantenimiento: por km o por tiempo, lo que ocurra primero */
+    const compTxt = c => c.porTiempo ? (c.diasT < 0 ? `vencido hace ${diasTxt(-c.diasT)}` : c.diasT === 0 ? 'vence hoy' : `faltan ${diasTxt(c.diasT)}`) : c.restante == null ? 'sin control' : c.restante < 0 ? `vencido ${fmt(-c.restante)} km` : `faltan ${fmt(c.restante)} km`;
     const RT_REGLA = { particular: { anios: 4, txt: 'cada año' }, servicio: { anios: 3, txt: 'cada 6 meses' } };
     const reglaRT = uso => RT_REGLA[uso === 'servicio' ? 'servicio' : 'particular'];
     const rtNoAplica = (anio, uso) => { const pr = primeraRT({ anio, uso }); return pr && new Date().getFullYear() < pr ? pr : null; };
@@ -284,13 +290,23 @@
         const baseProm = lect.filter(x => ultima && x.t <= ultima.t - 14 * DAY).pop() || lect[0];
         const promDia = ultima && baseProm && ultima.t > baseProm.t ? (ultima.km - baseProm.km) / Math.max(1, (ultima.t - baseProm.t) / DAY) : 0;
         const diasSinLectura = ultima ? diasDesde(ultima.t) : null;
+        const hoy0 = startOfDay(now).getTime();
         const componentes = Object.entries(v.componentes || {}).map(([key, c]) => {
-            const proximo = c.ultimoKm + c.frecuencia;
-            const restante = proximo - v.kmActual;
-            const estado = restante < 0 ? 'rojo' : restante < 1000 ? 'ambar' : 'verde';
-            const dias = restante >= 0 && promDia > 0 ? Math.floor(restante / promDia) : null;
+            const kmF = Number(c.frecuencia) || 0;
+            const proximo = kmF ? c.ultimoKm + kmF : null;
+            const restante = kmF ? proximo - v.kmActual : null;
+            const estKm = restante == null ? null : restante < 0 ? 'rojo' : restante < Math.min(1000, kmF * 0.2) ? 'ambar' : 'verde';
+            const dias = restante != null && restante >= 0 && promDia > 0 ? Math.floor(restante / promDia) : null;
+            const t = c.tiempo && c.tiempo.n > 0 ? c.tiempo : null;
+            const proxFecha = t && c.ultimaFecha ? sumarTiempo(c.ultimaFecha, t) : null;
+            const diasT = proxFecha ? Math.round((startOfDay(proxFecha).getTime() - hoy0) / DAY) : null;
+            const estT = diasT == null ? null : diasT < 0 ? 'rojo' : diasT <= 15 ? 'ambar' : 'verde';
+            const diasKm = restante == null ? null : restante < 0 ? Math.floor(restante / Math.max(promDia, 1)) : dias != null ? dias : restante / LIMITE_DIA;
+            const porTiempo = estT != null && (estKm == null || RANK[estT] > RANK[estKm] || (RANK[estT] === RANK[estKm] && diasT <= diasKm));
+            const estado = estKm == null ? (estT || 'verde') : estT == null ? estKm : RANK[estT] > RANK[estKm] ? estT : estKm;
+            const urg = Math.min(diasKm == null ? 1e9 : diasKm, diasT == null ? 1e9 : diasT);
             const def = COMP_DEF.find(d => d.key === key);
-            return { key, ...c, proximo, restante, estado, dias, icon: def ? def.icon : Wrench };
+            return { key, ...c, frecuencia: kmF, tiempo: t, proximo, restante, estado, dias, proxFecha, diasT, porTiempo, urg, icon: def ? def.icon : Wrench };
         });
         const t0 = startOfDay(now).getTime();
         const docs = DOCS.map(([key, nombre, corto]) => {
@@ -342,7 +358,7 @@
             meses[mk].total += c;
         });
         const pendientes = recs.filter(r => r.tipo === 'mantenimiento' && r.estado === 'pendiente');
-        const peor = componentes.slice().sort((x, y) => x.restante - y.restante)[0] || null;
+        const peor = componentes.slice().sort((x, y) => x.urg - y.urg)[0] || null;
         const peorDoc = docs.slice().sort((x, y) => { var _a, _b; return RANK[y.estado] - RANK[x.estado] || (x.na ? 1e9 : (_a = x.dias) !== null && _a !== void 0 ? _a : -1e9) - (y.na ? 1e9 : (_b = y.dias) !== null && _b !== void 0 ? _b : -1e9); })[0];
         const estadoGeneral = ['rojo', 'ambar', 'verde'].find(e => [peor && peor.estado, peorDoc.estado, kmEstado, revEstado].includes(e));
         return { recs, ultima, promDia, diasSinLectura, revs, periodos, ultimaRev, ultimoPeriodo, enCurso, diasDesdeRev, tocaHoy, revEstado, kmEstado, componentes, docs, rend, alertaRend, gasto, meses, pendientes, peor, peorDoc, estadoGeneral, costoDe };
@@ -501,11 +517,11 @@
             p: { 6: p.enDia ? null : 'ambar', 12: p.exceso > 0 ? 'rojo' : 'verde', 14: p.exceso > 0 ? 'rojo' : 'verde' } })));
         per.forEach((_, i) => { const r = 5 + i; wsR.getCell(r, 11).value = { formula: `J${r}-I${r}`, result: per[i].p.km }; wsR.getCell(r, 12).value = { formula: `H${r}*${LIMITE_DIA}`, result: per[i].p.limite }; wsR.getCell(r, 13).value = { formula: `K${r}-L${r}`, result: per[i].p.exceso }; });
         const comp = [];
-        orden.forEach(({ v, a }) => a.componentes.slice().sort((x, y) => x.restante - y.restante).forEach(c => comp.push({ v, c })));
-        hoja('Mantenimiento', 'Estado de mantenimiento por pieza', 'Verde: óptimo · Ámbar: menos de 1,000 km · Rojo: vencido', [
+        orden.forEach(({ v, a }) => a.componentes.slice().sort((x, y) => x.urg - y.urg).forEach(c => comp.push({ v, c })));
+        hoja('Mantenimiento', 'Estado de mantenimiento por pieza', 'Verde: óptimo · Ámbar: menos de 1,000 km o 15 días · Rojo: vencido · Vence por KM o por tiempo, lo que ocurra primero', [
             { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Pieza', w: 22 }, { h: 'Frecuencia', w: 12, num: 1, fmt: F.km }, { h: 'Último cambio (KM)', w: 13, num: 1, fmt: F.num }, { h: 'Fecha último cambio', w: 13, fmt: F.fecha },
-            { h: 'Próximo cambio (KM)', w: 13, num: 1, fmt: F.num }, { h: 'KM actual', w: 12, num: 1, fmt: F.num }, { h: 'KM restantes', w: 12, num: 1, fmt: '#,##0;[Red]-#,##0' }, { h: 'Días estimados', w: 10, num: 1 }, { h: 'Estado', w: 11 },
-        ], comp.map(({ v, c }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, c.nombre, c.frecuencia, c.ultimoKm, c.ultimaFecha ? xd(startOfDay(c.ultimaFecha)) : null, c.proximo, v.kmActual, c.restante, c.dias, c.restante < 0 ? 'Vencido' : c.estado === 'ambar' ? 'Próximo' : 'Óptimo'], p: { 8: c.estado, 10: c.estado } })));
+            { h: 'Próximo cambio (KM)', w: 13, num: 1, fmt: F.num }, { h: 'KM actual', w: 12, num: 1, fmt: F.num }, { h: 'KM restantes', w: 12, num: 1, fmt: '#,##0;[Red]-#,##0' }, { h: 'Días estimados', w: 10, num: 1 }, { h: 'O cada (tiempo)', w: 13 }, { h: 'Vence por tiempo', w: 13, fmt: F.fecha }, { h: 'Días restantes (tiempo)', w: 12, num: 1 }, { h: 'Estado', w: 11 },
+        ], comp.map(({ v, c }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, c.nombre, c.frecuencia || null, c.ultimoKm, c.ultimaFecha ? xd(startOfDay(c.ultimaFecha)) : null, c.proximo, v.kmActual, c.restante, c.dias, tiempoTxt(c.tiempo), c.proxFecha ? xd(startOfDay(c.proxFecha)) : null, c.diasT, c.estado === 'rojo' ? 'Vencido' : c.estado === 'ambar' ? 'Próximo' : 'Óptimo'], p: { 8: c.porTiempo ? null : c.estado, 12: c.porTiempo ? c.estado : null, 13: c.estado } })));
         const docs = [];
         orden.forEach(({ v, a }) => a.docs.forEach(d => docs.push({ v, d })));
         hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha', [
@@ -1107,7 +1123,7 @@
         const PROBS = [
             ['rev', 'Revisión atrasada', CalendarCheck, a => a.revEstado === 'rojo', a => a.diasDesdeRev == null ? 1e9 : a.diasDesdeRev],
             ['km', 'Exceso de KM', Gauge, a => a.kmEstado === 'rojo', () => 0],
-            ['mant', 'Mantenimiento vencido', Wrench, a => a.componentes.some(c => c.estado === 'rojo'), a => Math.min(...a.componentes.map(c => c.restante))],
+            ['mant', 'Mantenimiento vencido', Wrench, a => a.componentes.some(c => c.estado === 'rojo'), a => Math.min(...a.componentes.map(c => c.urg))],
             ...DOCS.map(([k, , corto]) => [k, k === 'citv' ? 'Revisión técnica' : k === 'gas' ? 'Gas anual' : corto, DOC_ICON[k], a => { const d = docDe(a, k); return d && !d.na && d.estado !== 'verde'; }, a => { const d = docDe(a, k); return d.dias == null ? -1e9 : d.dias; }]),
         ];
         const probAct = PROBS.find(p => p[0] === prob);
@@ -1251,7 +1267,7 @@
                                         React.createElement("span", { className: COLORS[a.revEstado].text + ' font-semibold' },
                                             "Revisi\u00F3n: ",
                                             revTxt(a).toLowerCase()),
-                                        a.peor ? ` · ${a.peor.nombre}: ${a.peor.restante < 0 ? 'vencido ' + fmt(-a.peor.restante) : 'faltan ' + fmt(a.peor.restante)} km` : '',
+                                        a.peor ? ` · ${a.peor.nombre}: ${compTxt(a.peor)}` : '',
                                         a.peorDoc && a.peorDoc.estado !== 'verde' ? ` · ${a.peorDoc.corto}: ${a.peorDoc.dias == null ? 'sin fecha' : a.peorDoc.dias < 0 ? 'vencido' : a.peorDoc.dias + ' d'}` : '')),
                                 React.createElement(ChevronRight, { className: "w-6 h-6 text-slate-400" }))))))),
                 tab === 'presupuestos' && React.createElement(React.Fragment, null,
@@ -1395,8 +1411,8 @@
                     { k: 'atraso', titulo: 'Revisión atrasada (más de 7 días)', nivel: 'rojo', f: a => a.diasDesdeRev == null ? 'sin revisiones' : a.diasDesdeRev > 7 ? `${a.diasDesdeRev} días` : null },
                 ] },
             { t: 'Mantenimiento', icon: Wrench, items: [
-                    { k: 'mant', titulo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre} −${fmt(-x.restante)} km`).join(', ') : null; } },
-                    { k: 'prox', titulo: 'Mantenimiento próximo (< 1,000 km)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre} ${fmt(x.restante)} km`).join(', ') : null; } },
+                    { k: 'mant', titulo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; } },
+                    { k: 'prox', titulo: 'Mantenimiento próximo (< 1,000 km o 15 días)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; } },
                     { k: 'presup', titulo: 'Presupuestos por aprobar', nivel: 'ambar', f: a => a.pendientes.length ? a.pendientes.map(p => soles(p.costo)).join(', ') : null },
                 ] },
             { t: 'Documentos', icon: FileText, items: [
@@ -1479,8 +1495,7 @@
                             a.peor ? React.createElement(Cell, { estado: a.peor.estado },
                                 a.peor.nombre,
                                 ": ",
-                                a.peor.restante < 0 ? `−${fmt(-a.peor.restante)}` : fmt(a.peor.restante),
-                                " km") : React.createElement("td", { className: "px-2 py-2" }, "\u2014"),
+                                compTxt(a.peor)) : React.createElement("td", { className: "px-2 py-2" }, "\u2014"),
                             a.docs.map(d => React.createElement(Cell, { key: d.key, estado: d.estado }, d.pendienteRT ? '1.ª RT' : d.na ? 'No aplica' : d.dias == null ? 'Sin dato' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Hoy' : d.dias + ' d'))));
                     }))))));
     }
@@ -1596,7 +1611,7 @@
                             React.createElement("h3", { className: "font-display font-extrabold text-lg mb-2 flex items-center gap-2" },
                                 React.createElement(Wrench, { className: "w-5 h-5 text-[#a87a1c]" }),
                                 "Sem\u00E1foro mec\u00E1nico"),
-                            React.createElement("div", { className: "grid sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2" }, a.componentes.slice().sort((x, y) => x.restante - y.restante).map(c => {
+                            React.createElement("div", { className: "grid sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2" }, a.componentes.slice().sort((x, y) => x.urg - y.urg).map(c => {
                                 const col = COLORS[c.estado];
                                 const I = c.icon;
                                 return (React.createElement("div", { key: c.key, className: `rounded-2xl border-2 p-3 ${col.card}` },
@@ -1606,12 +1621,19 @@
                                         React.createElement("div", { className: "flex-1" },
                                             React.createElement("p", { className: "font-bold leading-tight" }, c.nombre),
                                             React.createElement("p", { className: "text-xs text-slate-600" },
-                                                "Cada ",
-                                                fmt(c.frecuencia),
-                                                " km")),
-                                        React.createElement("div", { className: "text-right" },
-                                            React.createElement("p", { className: `font-display font-extrabold text-lg nowrap ${col.text}` }, c.restante < 0 ? `Vencido ${fmt(-c.restante)} km` : `${fmt(c.restante)} km`),
-                                            React.createElement("p", { className: "text-xs text-slate-600 nowrap" }, c.restante < 0 ? 'cambiar ya' : c.dias != null ? `≈ ${c.dias} ${c.dias === 1 ? 'día' : 'días'}` : 'sin promedio'))),
+                                                [c.frecuencia ? `Cada ${fmt(c.frecuencia)} km` : '', c.tiempo ? (c.frecuencia ? 'o ' : 'Cada ') + tiempoTxt(c.tiempo) : ''].filter(Boolean).join(' '),
+                                                c.frecuencia && c.tiempo ? ' · lo que ocurra primero' : '')),
+                                        React.createElement("div", { className: "text-right" }, c.porTiempo
+                                            ? React.createElement(React.Fragment, null,
+                                                React.createElement("p", { className: `font-display font-extrabold text-lg nowrap ${col.text}` }, c.diasT < 0 ? `Vencido hace ${diasTxt(-c.diasT)}` : c.diasT === 0 ? 'Vence hoy' : diasTxt(c.diasT)),
+                                                React.createElement("p", { className: "text-xs text-slate-600 nowrap" },
+                                                    c.diasT < 0 ? 'cambiar ya · por tiempo' : 'por tiempo',
+                                                    c.restante != null ? ` · ${c.restante < 0 ? 'vencido ' + fmt(-c.restante) : fmt(c.restante)} km` : ''))
+                                            : React.createElement(React.Fragment, null,
+                                                React.createElement("p", { className: `font-display font-extrabold text-lg nowrap ${col.text}` }, c.restante < 0 ? `Vencido ${fmt(-c.restante)} km` : `${fmt(c.restante)} km`),
+                                                React.createElement("p", { className: "text-xs text-slate-600 nowrap" },
+                                                    c.restante < 0 ? 'cambiar ya' : c.dias != null ? `≈ ${diasTxt(c.dias)}` : 'sin promedio',
+                                                    c.diasT != null ? ` · ${c.diasT < 0 ? 'vencido por tiempo' : diasTxt(c.diasT) + ' por tiempo'}` : '')))),
                                     React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-2 text-xs text-slate-700" },
                                         React.createElement("p", null,
                                             "\u00DAltimo: ",
@@ -1622,9 +1644,7 @@
                                             c.ultimaFecha ? fCorta(c.ultimaFecha) : '—'),
                                         React.createElement("p", null,
                                             "Pr\u00F3ximo: ",
-                                            React.createElement("b", null,
-                                                fmt(c.proximo),
-                                                " km"),
+                                            React.createElement("b", null, [c.proximo != null ? fmt(c.proximo) + ' km' : '', c.proxFecha ? fCorta(c.proxFecha) : ''].filter(Boolean).join(' · ')),
                                             React.createElement("br", null),
                                             React.createElement(Pill, { estado: c.estado })))));
                             }))))),
@@ -1997,13 +2017,21 @@
         const [desc, setDesc] = useState('');
         const [docFecha, setDocFecha] = useState('');
         const [fecha, setFecha] = useState(toLocalInput(Date.now()));
-        const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? e.frecuencia : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
-        const [freq, setFreq] = useState(freqDe(pieza));
+        const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
+        const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
+        const [freq, setFreqRaw] = useState(freqDe(pieza));
+        const [tN, setTN] = useState(String(tDe(pieza).n || ''));
+        const [tU, setTU] = useState(tDe(pieza).u || 'meses');
+        const setFreq = (f, p) => { setFreqRaw(f); if (p !== undefined) {
+            const t = tDe(p);
+            setTN(String(t.n || ''));
+            setTU(t.u || 'meses');
+        } };
         const [err, setErr] = useState('');
         const existente = v.componentes && v.componentes[pieza];
         const esDoc = DOC_KEYS.includes(pieza);
         const piezaNombre = pieza === 'otro' ? (otro || 'Otro') : CATEGORIAS[cat].find(p => p[0] === pieza)[1];
-        const changeCat = c => { setCat(c); const p = CATEGORIAS[c][0][0]; setPieza(p); setFreq(freqDe(p)); };
+        const changeCat = c => { setCat(c); const p = CATEGORIAS[c][0][0]; setPieza(p); setFreq(freqDe(p), p); };
         const submit = () => {
             const kmN = Number(km);
             const t = new Date(fecha).getTime();
@@ -2022,7 +2050,7 @@
             if (costo === '' || isNaN(Number(costo)))
                 return setErr('Ingrese el costo en soles (0 si no tuvo costo).');
             const key = pieza === 'otro' ? 'custom_' + otro.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') : pieza;
-            onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: piezaNombre, piezaKey: esDoc ? null : key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: Number(costo), taller, foto, frecuencia: Number(freq) > 0 && !esDoc ? Number(freq) : null, docKey: esDoc ? pieza : null, docFecha: esDoc ? docFecha : null, descripcion: desc, estado: solicitar ? 'pendiente' : 'registrado' });
+            onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: piezaNombre, piezaKey: esDoc ? null : key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: Number(costo), taller, foto, frecuencia: Number(freq) > 0 && !esDoc ? Number(freq) : null, tiempo: Number(tN) > 0 && !esDoc ? { n: Number(tN), u: tU } : null, docKey: esDoc ? pieza : null, docFecha: esDoc ? docFecha : null, descripcion: desc, estado: solicitar ? 'pendiente' : 'registrado' });
         };
         return (React.createElement(Sheet, { title: `Mantenimiento · ${v.placa}`, onClose: onClose, icon: Wrench },
             React.createElement("div", null,
@@ -2031,7 +2059,7 @@
                     React.createElement(I, { className: `w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}` }),
                     c); }))),
             React.createElement(Field, { label: "Pieza / servicio" },
-                React.createElement("select", { value: pieza, onChange: e => { setPieza(e.target.value); setFreq(freqDe(e.target.value)); }, className: inputCls }, CATEGORIAS[cat].map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))),
+                React.createElement("select", { value: pieza, onChange: e => { setPieza(e.target.value); setFreq(freqDe(e.target.value), e.target.value); }, className: inputCls }, CATEGORIAS[cat].map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))),
             pieza === 'otro' && React.createElement(Field, { label: "Nombre de la pieza o servicio" },
                 React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls })),
             cat === 'Llantas' && (React.createElement("div", null,
@@ -2041,8 +2069,19 @@
             esDoc
                 ? React.createElement(Field, { label: "Nueva fecha de vencimiento" },
                     React.createElement("input", { type: "date", value: docFecha, onChange: e => setDocFecha(e.target.value), className: inputCls }))
-                : React.createElement(Field, { label: `Frecuencia de cambio para ${v.placa} (KM)`, hint: existente ? `Regla actual: cada ${fmt(existente.frecuencia)} km. Al guardar se reinicia el contador desde el KM del servicio.` : 'Deje vacío si no requiere control por kilometraje.' },
-                    React.createElement("input", { inputMode: "numeric", value: freq, onChange: e => setFreq(e.target.value.replace(/\D/g, '')), className: inputCls, placeholder: "14000" })),
+                : React.createElement("div", null,
+                    React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" },
+                        "Frecuencia para ",
+                        v.placa,
+                        " \u00B7 lo que ocurra primero"),
+                    React.createElement("div", { className: "grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2" },
+                        React.createElement("input", { "aria-label": "Cada cu\u00E1ntos km", inputMode: "numeric", value: freq, onChange: e => setFreq(e.target.value.replace(/\D/g, '')), className: inputCls, placeholder: "Ej. 5000" }),
+                        React.createElement("span", { className: "text-sm font-semibold text-slate-600" }, "km o"),
+                        React.createElement("input", { "aria-label": "Cada cu\u00E1nto tiempo", inputMode: "numeric", value: tN, onChange: e => setTN(e.target.value.replace(/\D/g, '').slice(0, 4)), className: inputCls, placeholder: "Ej. 6" }),
+                        React.createElement("select", { "aria-label": "Unidad de tiempo", value: tU, onChange: e => setTU(e.target.value), className: inputCls + ' w-auto' },
+                            React.createElement("option", { value: "meses" }, "meses"),
+                            React.createElement("option", { value: "dias" }, "d\u00EDas"))),
+                    React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, existente ? `Regla actual: ${[existente.frecuencia ? 'cada ' + fmt(existente.frecuencia) + ' km' : '', existente.tiempo ? tiempoTxt(existente.tiempo) : ''].filter(Boolean).join(' o ')}. Al guardar se reinicia el contador desde este servicio.` : 'Deje ambos vacíos si no requiere control. Puede usar solo km, solo tiempo o ambos.')),
             React.createElement("div", { className: "grid grid-cols-2 gap-3" },
                 React.createElement(Field, { label: "KM del servicio" },
                     React.createElement("input", { inputMode: "numeric", value: km, onChange: e => setKm(e.target.value.replace(/\D/g, '')), className: inputCls })),
@@ -2408,12 +2447,12 @@
     }
     function EditForm({ v, onClose, onSave, onDelete }) {
         const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
-        const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: String(c.frecuencia), ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
+        const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
         const [motivo, setMotivo] = useState('');
         const [err, setErr] = useState('');
         const [del, setDel] = useState(false);
         const set = k => e => setF({ ...f, [k]: e.target.value });
-        const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: val.replace(/\D/g, '') } : c));
+        const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
         const kmN = Number(f.km);
         const kmCambio = f.km !== String(v.kmActual);
         const submit = () => {
@@ -2426,9 +2465,9 @@
                 return setErr('Indique el motivo de la corrección de KM.');
             if (telError(f.telefono))
                 return setErr(telError(f.telefono));
-            if (comps.some(c => !(Number(c.frecuencia) > 0) || c.ultimoKm === ''))
-                return setErr('Revise frecuencias y último KM de cada componente.');
-            const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
+            if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === ''))
+                return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
+            const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
             const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]]));
             const patch = { uso: f.uso, marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
             const cambios = [];
@@ -2448,8 +2487,9 @@
                 cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
             DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k])
                 cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
-            comps.forEach(c => { const o = v.componentes[c.key]; if (Number(c.frecuencia) !== o.frecuencia)
-                cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia)} km`); if (Number(c.ultimoKm) !== o.ultimoKm)
+            comps.forEach(c => { const o = v.componentes[c.key]; if ((Number(c.frecuencia) || 0) !== (o.frecuencia || 0))
+                cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia || 0)} km`); const tViejo = o.tiempo ? `${o.tiempo.n}${o.tiempo.u}` : ''; const tNuevo = Number(c.tN) > 0 ? `${Number(c.tN)}${c.tU}` : ''; if (tViejo !== tNuevo)
+                cambios.push(`${c.nombre}: ${tNuevo ? 'o cada ' + tiempoTxt({ n: Number(c.tN), u: c.tU }) : 'sin control por tiempo'}`); if (Number(c.ultimoKm) !== o.ultimoKm)
                 cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
             if (patch.marca !== v.marca || patch.modelo !== v.modelo || String(patch.anio) !== String(v.anio))
                 cambios.push(`Vehículo: ${patch.marca} ${patch.modelo} ${patch.anio}`);
@@ -2499,14 +2539,21 @@
                 React.createElement("p", { className: "text-xs text-slate-500 mb-2" },
                     "Las frecuencias aplican solo a ",
                     v.placa,
-                    "."),
+                    ". Si pone km y tiempo, avisa con lo que ocurra primero."),
                 React.createElement("div", { className: "space-y-2" }, comps.map((c, i) => (React.createElement("div", { key: c.key, className: "rounded-xl border border-slate-200 p-2" },
                     React.createElement("p", { className: "font-semibold text-sm mb-1" }, c.nombre),
-                    React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                    React.createElement("div", { className: "grid grid-cols-2 sm:grid-cols-3 gap-2" },
                         React.createElement("label", { className: "text-xs text-slate-600" },
                             "Cada (km)",
-                            React.createElement("input", { inputMode: "numeric", value: c.frecuencia, onChange: e => setC(i, 'frecuencia', e.target.value), className: inputCls + ' mt-1' })),
+                            React.createElement("input", { inputMode: "numeric", value: c.frecuencia, onChange: e => setC(i, 'frecuencia', e.target.value), className: inputCls + ' mt-1', placeholder: "\u2014" })),
                         React.createElement("label", { className: "text-xs text-slate-600" },
+                            "o cada (tiempo)",
+                            React.createElement("span", { className: "flex gap-1 mt-1" },
+                                React.createElement("input", { inputMode: "numeric", value: c.tN, onChange: e => setC(i, 'tN', e.target.value), className: inputCls + ' min-w-0', placeholder: "\u2014" }),
+                                React.createElement("select", { value: c.tU, onChange: e => setC(i, 'tU', e.target.value), className: inputCls + ' w-auto px-2' },
+                                    React.createElement("option", { value: "meses" }, "meses"),
+                                    React.createElement("option", { value: "dias" }, "d\u00EDas")))),
+                        React.createElement("label", { className: "text-xs text-slate-600 col-span-2 sm:col-span-1" },
                             "\u00DAltimo cambio (km)",
                             React.createElement("input", { inputMode: "numeric", value: c.ultimoKm, onChange: e => setC(i, 'ultimoKm', e.target.value), className: inputCls + ' mt-1' })))))))),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
@@ -2669,8 +2716,8 @@
             if (v.placa !== r.placa)
                 return v;
             const nv = { ...v, componentes: { ...v.componentes }, docs: { ...v.docs } };
-            if (r.frecuencia && r.piezaKey)
-                nv.componentes[r.piezaKey] = { nombre: r.pieza, frecuencia: r.frecuencia, ultimoKm: r.km, ultimaFecha: r.fecha };
+            if ((r.frecuencia || (r.tiempo && r.tiempo.n > 0)) && r.piezaKey)
+                nv.componentes[r.piezaKey] = { nombre: r.pieza, frecuencia: r.frecuencia || 0, ...(r.tiempo && r.tiempo.n > 0 ? { tiempo: r.tiempo } : {}), ultimoKm: r.km, ultimaFecha: r.fecha };
             if (r.docKey && r.docFecha)
                 nv.docs[r.docKey] = r.docFecha;
             if (r.km > nv.kmActual)
