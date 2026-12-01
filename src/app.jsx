@@ -140,6 +140,9 @@ const CATEGORIAS = {
 const DOC_KEYS = DOCS.map(d => d[0]);
 const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
 const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
+const ENTIDADES = ['SAT', 'SUTRAN', 'ATU', 'Callao', 'Otra'];
+const ENTIDAD_INFO = { SAT: 'Lima (municipal)', SUTRAN: 'Carreteras', ATU: 'Transporte urbano', Callao: 'Municipalidad del Callao', Otra: 'Otra entidad' };
+const papPendiente = r => r.tipo === 'papeleta' && !r.anulado && (r.estadoPapeleta === 'Pendiente de pago' || r.estadoPapeleta === 'En descargo');
 const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
 const COLORS = {
   verde: { icon: 'text-emerald-600', card: 'border-emerald-300 bg-emerald-50', dot: 'bg-emerald-500', text: 'text-emerald-800', chip: 'bg-emerald-600 text-white', label: 'Óptimo' },
@@ -447,7 +450,7 @@ function detalle(r) {
   if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
-  if (r.tipo === 'papeleta') return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}${r.notificada ? ' · notificada ' + fCorta(r.notificada + 'T12:00') : ''}`;
+  if (r.tipo === 'papeleta') return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
   if (r.tipo === 'entrega') return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'alta') return `Alta con ${fmt(r.km)} km`;
@@ -1086,6 +1089,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
+        <PapeletasInicio db={db} onOpen={onOpen} />
+
         <EstadoFlota data={data} contratos={contratos} onOpen={onOpen} toast={toast} onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }} />
         </>}
         {tab === 'vehiculos' && <>
@@ -1192,6 +1197,39 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
   );
 }
 
+function PapeletasInicio({ db, onOpen }) {
+  const [ent, setEnt] = useState('todas'); const [n, setN] = useState(8);
+  const pend = db.records.filter(papPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  if (!pend.length) return null;
+  const grupos = [...ENTIDADES, 'Sin entidad'].map(e => { const l = pend.filter(r => (r.entidad || 'Sin entidad') === e); return { e, n: l.length, v: l.reduce((s, r) => s + (Number(r.monto) || 0), 0) }; }).filter(g => g.n);
+  const lista = pend.filter(r => ent === 'todas' || (r.entidad || 'Sin entidad') === ent);
+  const total = pend.reduce((s, r) => s + (Number(r.monto) || 0), 0);
+  const placas = new Set(pend.map(r => r.placa)).size;
+  return (
+    <section className="bg-white rounded-2xl border-2 border-red-200 p-4 space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Receipt className="w-6 h-6 text-red-700" />Papeletas pendientes</h2>
+        <p className="text-sm text-slate-700"><b>{pend.length}</b> en <b>{placas}</b> unidad{placas === 1 ? '' : 'es'} · <b className="text-red-700">{soles(total)}</b></p>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <button onClick={() => setEnt('todas')} className={`shrink-0 min-h-[44px] px-3 rounded-full text-sm font-semibold border-2 ${ent === 'todas' ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>Todas ({pend.length})</button>
+        {grupos.map(g => <button key={g.e} onClick={() => setEnt(g.e)} className={`shrink-0 min-h-[44px] px-3 rounded-full text-sm font-semibold border-2 ${ent === g.e ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{g.e} · {g.n} · {soles(g.v)}</button>)}
+      </div>
+      <div className="divide-y divide-slate-100">
+        {lista.slice(0, n).map(r => { const rp = r.responsable; return <button key={r.id} onClick={() => onOpen(r.placa)} className="w-full text-left py-2 flex items-start gap-3 min-h-[56px]">
+          <Plate placa={r.placa} />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm"><b>{r.entidad || 'Sin entidad'}</b> · {soles(r.monto)} · {fCorta(r.fecha)}{r.estadoPapeleta === 'En descargo' ? <span className="text-amber-700"> · en descargo</span> : ''}</p>
+            <p className="text-xs text-slate-600 truncate">{r.descripcion}</p>
+            <p className="text-xs">{rp ? <>Responsable: <b>{rp.nombre}</b>{rp.tipo === 'mecanico' ? ' (mecánico)' : ''}{rp.ex ? <span className="text-amber-700 font-semibold"> · ex conductor</span> : ''}</> : <span className="text-amber-700 font-semibold">Responsable sin verificar: {r.conductor || '—'}</span>}</p>
+          </div>
+        </button>; })}
+      </div>
+      {lista.length > n && <button onClick={() => setN(n + 20)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c]">Ver {Math.min(20, lista.length - n)} más</button>}
+    </section>
+  );
+}
+
 function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos }) {
   const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
   const [ordT, setOrdT] = useState('gravedad'); const [soloAl, setSoloAl] = useState(true);
@@ -1216,7 +1254,7 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos }) {
       docInd('d30', 'Vencen en 8 a 30 días', d => d.dias != null && d.dias > 7 && d.dias <= 30, 'ambar'),
     ] },
     { t: 'Otros', icon: ShieldAlert, items: [
-      { k: 'pap', titulo: 'Papeletas pendientes de pago', nivel: 'rojo', f: a => { const p = a.recs.filter(x => x.tipo === 'papeleta' && x.estadoPapeleta === 'Pendiente de pago'); return p.length ? soles(p.reduce((s, x) => s + x.monto, 0)) : null; } },
+      { k: 'pap', titulo: 'Papeletas pendientes', nivel: 'rojo', f: a => { const p = a.recs.filter(papPendiente); return p.length ? `${soles(p.reduce((s, x) => s + (Number(x.monto) || 0), 0))} · ${[...new Set(p.map(x => x.entidad || 'sin entidad'))].join(', ')}` : null; } },
       { k: 'rend', titulo: 'Caída de rendimiento de combustible', nivel: 'ambar', f: a => a.alertaRend ? `−${Math.round(a.alertaRend.caida * 100)}%` : null },
       ...(Array.isArray(contratos) ? (() => {
         const hoyC = fechaISO(new Date()); const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
@@ -1604,11 +1642,25 @@ function ConductoresTab({ v, db, esGer, onGuardar }) {
 }
 
 function QuienManejaba({ db, esGer, onOpen, api, toast }) {
-  const placas = db.vehicles.map(v => v.placa).sort();
-  const [placa, setPlaca] = useState(placas[0] || ''); const [cuando, setCuando] = useState(toLocalInput(Date.now()));
+  const [placa, setPlaca] = useState(''); const [cuando, setCuando] = useState(toLocalInput(Date.now()));
+  const [q, setQ] = useState(''); const [foco, setFoco] = useState(false); const [persona, setPersona] = useState(null);
   const t = new Date(cuando).getTime();
   const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
+  // índice para el buscador: placas (con conductor actual) y personas (con las unidades que manejaron)
+  const indice = useMemo(() => {
+    const per = new Map();
+    const add = (nombre, placa, sg) => { if (!nombre) return; const k = norm(nombre); const p = per.get(k) || { nombre, unidades: [] }; if (!p.unidades.some(u => u.placa === placa && u.sg === sg)) p.unidades.push({ placa, sg }); per.set(k, p); };
+    db.vehicles.forEach(v => { (segsDe[v.placa] || []).forEach(sg => add(sg.conductor, v.placa, sg)); if (v.conductor && !(segsDe[v.placa] || []).some(sg => norm(sg.conductor) === norm(v.conductor))) add(v.conductor, v.placa, null); });
+    return { placas: db.vehicles.map(v => ({ placa: v.placa, conductor: v.conductor })).sort((a, b) => a.placa.localeCompare(b.placa)), personas: [...per.values()] };
+  }, [db, segsDe]);
+  const qn = norm(q).replace(/[\s-]/g, '');
+  const sugerencias = !qn ? [] : [
+    ...indice.placas.filter(x => norm(x.placa).replace('-', '').includes(qn)).map(x => ({ k: 'v:' + x.placa, tipo: 'placa', titulo: x.placa, sub: x.conductor || 'sin conductor', placa: x.placa })),
+    ...indice.personas.filter(p => norm(p.nombre).replace(/\s/g, '').includes(qn) || norm(p.nombre).split(/\s+/).some(w => w.startsWith(norm(q).trim()))).map(p => ({ k: 'p:' + p.nombre, tipo: 'persona', titulo: p.nombre, sub: [...new Set(p.unidades.map(u => u.placa))].join(', '), persona: p })),
+  ].slice(0, 8);
+  const elegir = sg => { setFoco(false); if (sg.tipo === 'placa') { setPlaca(sg.placa); setPersona(null); setQ(sg.placa); } else { setPersona(sg.persona); setQ(sg.titulo); const u = sg.persona.unidades.slice().sort((a, b) => (b.sg ? b.sg.desde : 0) - (a.sg ? a.sg.desde : 0))[0]; setPlaca(u ? u.placa : ''); } };
   const r = placa && !isNaN(t) ? responsableEn(segsDe[placa] || [], t, db.records, placa) : null;
+  const placaTxt = placa ? ` en ${placa}` : '';
   // papeletas cuyo responsable no coincide con la vigencia, o sin responsable claro
   const revisar = useMemo(() => !esGer ? [] : db.records.filter(x => x.tipo === 'papeleta' && !x.anulado && !(x.responsable && x.responsable.tipo !== 'conductor')).map(x => {
     const rr = responsableEn(segsDe[x.placa] || [], new Date(x.fecha).getTime(), db.records, x.placa);
@@ -1620,11 +1672,27 @@ function QuienManejaba({ db, esGer, onOpen, api, toast }) {
   return (
     <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
       <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />¿Quién manejaba?</h2>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="text-xs font-semibold text-slate-600">Unidad<select value={placa} onChange={e => setPlaca(e.target.value)} className={inputCls + ' mt-1'}>{placas.map(p => <option key={p}>{p}</option>)}</select></label>
-        <label className="text-xs font-semibold text-slate-600">Fecha y hora<input type="datetime-local" value={cuando} onChange={e => setCuando(e.target.value)} className={inputCls + ' mt-1'} /></label>
+      <div className="relative">
+        <label className="text-xs font-semibold text-slate-600">Placa o conductor
+          <div className="relative mt-1"><Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={q} onChange={e => { setQ(e.target.value); setFoco(true); }} onFocus={() => setFoco(true)} onBlur={() => setTimeout(() => setFoco(false), 150)} onKeyDown={e => { if (e.key === 'Enter' && sugerencias[0]) { e.preventDefault(); elegir(sugerencias[0]); } }} className={inputCls + ' pl-10'} placeholder="Ej.: BNH o Jesús" autoComplete="off" role="combobox" aria-expanded={foco && sugerencias.length > 0} />
+          </div>
+        </label>
+        {foco && sugerencias.length > 0 && <div role="listbox" className="absolute z-20 left-0 right-0 mt-1 bg-white border-2 border-slate-300 rounded-xl shadow-lg overflow-hidden">
+          {sugerencias.map(sg => <button key={sg.k} type="button" role="option" onMouseDown={e => e.preventDefault()} onClick={() => elegir(sg)} className="w-full text-left px-3 py-2 min-h-[48px] hover:bg-slate-50 flex items-center gap-2 border-b border-slate-100 last:border-0">
+            {sg.tipo === 'placa' ? <Car className="w-4 h-4 text-[#a87a1c] shrink-0" /> : <Users className="w-4 h-4 text-[#a87a1c] shrink-0" />}
+            <span className="min-w-0"><span className="block font-semibold text-sm">{sg.titulo}</span><span className="block text-xs text-slate-500 truncate">{sg.tipo === 'placa' ? 'Conductor actual: ' + sg.sub : 'Unidades: ' + sg.sub}</span></span>
+          </button>)}
+        </div>}
+        {foco && qn && sugerencias.length === 0 && <p className="text-sm text-slate-500 mt-1">Sin coincidencias.</p>}
       </div>
+      <label className="block text-xs font-semibold text-slate-600">Fecha y hora<input type="datetime-local" value={cuando} onChange={e => setCuando(e.target.value)} className={inputCls + ' mt-1'} /></label>
+      {persona && <div className="rounded-xl border-2 border-slate-200 p-3 text-sm space-y-1">
+        <p className="font-semibold">{persona.nombre}: unidades que manejó</p>
+        {persona.unidades.map((u, i) => <button key={i} onClick={() => { setPlaca(u.placa); }} className={`w-full text-left rounded-lg px-2 py-1 min-h-[40px] ${u.placa === placa ? 'bg-[#fbf6e9]' : ''}`}><b>{u.placa}</b> · {u.sg ? `${segTxt(u.sg)} · ${segBase(u.sg)}` : 'conductor actual, sin periodo registrado'}</button>)}
+      </div>}
       {r && <div className={`rounded-xl border-2 p-3 ${r.estado === 'seguro' ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
+        <p className="text-xs text-slate-600">Quién manejaba{placaTxt} el {fLarga(t)}</p>
         {r.estado === 'seguro' ? <><p className="font-display font-extrabold text-lg">{r.seg.conductor}</p><p className="text-sm text-slate-700">{segTxt(r.seg)} · {segBase(r.seg)}</p></>
           : <p className="text-sm text-amber-950">{r.estado === 'dudoso' ? 'Ese día hubo cambio de conductor sin acta con hora: ' : 'Sin conductor registrado para ese momento. '}{r.candidatos.length ? 'Posibles: ' + r.candidatos.map(sg => `${sg.conductor} (${segTxt(sg)})`).join(' · ') : 'No hay contratos ni periodos para esta unidad.'}</p>}
         {r.mant && <p className="text-sm text-amber-800 mt-1">Ese día hubo mantenimiento ({r.mant.pieza}): pudo manejarla un mecánico.</p>}
@@ -2044,7 +2112,7 @@ function CombForm({ v, a, db, onClose, onSave }) {
   const rendPrev = a.rend.slice(-3); const prom = rendPrev.length ? rendPrev.reduce((s, x) => s + x.valor, 0) / rendPrev.length : null;
   const rendNuevo = ultima && Number(gal) > 0 && Number(km) > ultima.km ? (Number(km) - ultima.km) / Number(gal) : null;
   const caida = rendNuevo && prom ? (prom - rendNuevo) / prom : 0;
-  const [notif, setNotif] = useState(''); const [elec, setElec] = useState(''); const [otro, setOtro] = useState(''); const [cambiar, setCambiar] = useState(false);
+  const [entidad, setEntidad] = useState(''); const [numero, setNumero] = useState(''); const [elec, setElec] = useState(''); const [otro, setOtro] = useState(''); const [cambiar, setCambiar] = useState(false);
   const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
   const conResp = tab === 'pap' || tab === 'inc';
   const resp = conResp && !isNaN(t) ? responsableEn(segs, t, db.records, v.placa) : null;
@@ -2069,7 +2137,7 @@ function CombForm({ v, a, db, onClose, onSave }) {
       if (!(Number(gal) > 0) || !(Number(sol) > 0)) return setErr('Ingrese galones y monto en soles.');
       return onSave({ ...base(), tipo: 'combustible', km: Number(km), galones: Number(gal), soles: Number(sol), grifo, foto });
     }
-    if (tab === 'pap') { if (monto === '' || !desc.trim()) return setErr('Ingrese monto y descripción de la papeleta.'); return onSave({ ...base(), ...rsp, tipo: 'papeleta', monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto, ...(notif ? { notificada: notif } : {}) }); }
+    if (tab === 'pap') { if (!entidad) return setErr('Elija la entidad que puso la papeleta.'); if (monto === '' || !desc.trim()) return setErr('Ingrese monto y descripción de la papeleta.'); return onSave({ ...base(), ...rsp, tipo: 'papeleta', entidad, ...(numero.trim() ? { numero: numero.trim().toUpperCase() } : {}), monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto }); }
     if (!desc.trim()) return setErr('Describa el incidente.');
     onSave({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
   };
@@ -2094,6 +2162,10 @@ function CombForm({ v, a, db, onClose, onSave }) {
         </div>
       </>}
       {tab === 'pap' && <>
+        <div><span className="block text-sm font-semibold text-slate-700 mb-2">Entidad</span>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">{ENTIDADES.map(e => <button key={e} type="button" onClick={() => { setEntidad(e); setErr(''); }} className={`min-h-[56px] rounded-xl border-2 px-1 text-sm font-bold leading-tight ${entidad === e ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{e}<span className={`block text-[10px] font-normal ${entidad === e ? 'text-zinc-300' : 'text-slate-500'}`}>{ENTIDAD_INFO[e]}</span></button>)}</div>
+        </div>
+        <Field label="N.º de papeleta (opcional)"><input value={numero} onChange={e => setNumero(e.target.value)} className={inputCls} placeholder="Como figura en la papeleta" /></Field>
         <Field label="Monto de la papeleta (S/)"><input inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} /></Field>
         <Field label="Infracción / lugar"><textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} className={inputCls + ' py-2'} placeholder="Ej. Exceso de velocidad – Vía Expresa" /></Field>
         <Field label="Estado"><select value={estP} onChange={e => setEstP(e.target.value)} className={inputCls}>{['Pendiente de pago', 'Pagada', 'En descargo'].map(s => <option key={s}>{s}</option>)}</select></Field>
@@ -2104,7 +2176,6 @@ function CombForm({ v, a, db, onClose, onSave }) {
       </>}
       {tab === 'comb' ? <FechaField value={fecha} onChange={setFecha} /> : <Field label={tab === 'pap' ? 'Fecha y hora de la infracción' : 'Fecha y hora del incidente'} hint={tab === 'pap' ? 'La que figura en la papeleta como fecha de la infracción: con ella se sabe quién manejaba.' : 'Cuándo ocurrió: con ella se sabe quién manejaba.'}>
         <input type="datetime-local" value={fecha} max={toLocalInput(Date.now())} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>}
-      {tab === 'pap' && <Field label="Fecha de notificación (opcional)" hint="Cuando les llegó o la vieron en el SAT. Sirve para controlar plazos de pago."><input type="date" value={notif} max={dayKey(new Date())} onChange={e => setNotif(e.target.value)} className={inputCls} /></Field>}
       {resp && <div className="space-y-2">
         <span className="block text-sm font-semibold text-slate-700">Responsable</span>
         {auto && <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3">
