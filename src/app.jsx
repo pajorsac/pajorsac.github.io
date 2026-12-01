@@ -7,6 +7,7 @@ const ico = els => ({ className = 'w-5 h-5', style }) => (
 );
 const C = (cx, cy, r) => ['circle', { cx, cy, r }];
 const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
+const HardDrive = ico(['M22 12H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01']);
 const Lock = ico([R(3, 11, 18, 11), 'M7 11V7a5 5 0 0 1 10 0v4']);
 const WifiOff = ico(['M2 2l20 20', 'M8.5 16.5a5 5 0 0 1 7 0', 'M2 8.82a15 15 0 0 1 4.17-2.65', 'M10.66 5c4.01-.36 8.14.9 11.34 3.76', 'M16.85 11.25a10 10 0 0 1 2.22 1.68', 'M5 13a10 10 0 0 1 5.24-2.76', 'M12 20h.01']);
 const Car = ico(['M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2', C(7, 17, 2), 'M9 17h6', C(17, 17, 2)]);
@@ -733,6 +734,45 @@ function CambiarClave({ onClose, toast }) {
   );
 }
 
+/* ---------- Medidor de espacio (solo Gerencia) ---------- */
+const LIMITE_BD = 500 * 1048576, LIMITE_ARCH = 1024 * 1048576; // Plan gratuito de Supabase
+const tamTxt = b => b >= 1073741824 ? (b / 1073741824).toFixed(2).replace('.', ',') + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+function BarraUso({ titulo, usado, limite, detalle }) {
+  const pct = Math.min(100, usado / limite * 100);
+  const col = pct >= 90 ? 'bg-red-600' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-600';
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2"><p className="font-semibold">{titulo}</p><p className="text-sm"><b>{tamTxt(usado)}</b> <span className="text-slate-500">de {tamTxt(limite)}</span></p></div>
+      <div className="h-3 rounded-full bg-slate-200 overflow-hidden mt-1" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={titulo}><div className={`h-full ${col}`} style={{ width: `${Math.max(pct, 1)}%` }} /></div>
+      <p className="text-xs text-slate-600 mt-1">{pct < 1 ? 'Menos del 1 %' : `${Math.round(pct)} %`} usado{detalle ? ` · ${detalle}` : ''}</p>
+    </div>
+  );
+}
+function EspacioUso({ online }) {
+  const [u, setU] = useState(null); const [err, setErr] = useState('');
+  const cargar = async () => { setErr(''); const { data, error } = await sb.rpc('uso_espacio'); if (error) setErr('No se pudo consultar el espacio.'); else setU(data); };
+  useEffect(() => { if (online) cargar(); }, [online]);
+  const bk = (u && u.buckets) || {}; const fotos = bk.vehiculos || { n: 0, bytes: 0 }; const ctr = bk.contratos || { n: 0, bytes: 0 };
+  const arch = Object.values(bk).reduce((a, x) => a + Number(x.bytes || 0), 0);
+  const peor = u ? Math.max(u.db / LIMITE_BD, arch / LIMITE_ARCH) * 100 : 0;
+  return (
+    <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><HardDrive className="w-5 h-5 text-[#a87a1c]" />Espacio usado</h2>{u && <button onClick={cargar} className="min-h-[44px] px-2 text-sm font-semibold underline">Actualizar</button>}</div>
+      {!online && !u && <p className="text-sm text-slate-600">Necesita conexión a internet para consultar el espacio.</p>}
+      {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
+      {online && !u && !err && <p className="text-sm text-slate-500">Consultando…</p>}
+      {u && <>
+        <BarraUso titulo="Base de datos" usado={Number(u.db)} limite={LIMITE_BD} detalle={`sus registros ocupan ${tamTxt(Number(u.datos))}; el resto es espacio fijo del sistema`} />
+        <BarraUso titulo="Archivos" usado={arch} limite={LIMITE_ARCH} detalle={`${fotos.n} foto${fotos.n === 1 ? '' : 's'} (${tamTxt(Number(fotos.bytes))}) · ${ctr.n} archivo${ctr.n === 1 ? '' : 's'} de contratos (${tamTxt(Number(ctr.bytes))})`} />
+        {peor >= 90 ? <p className="text-sm rounded-lg bg-red-50 border border-red-200 text-red-800 p-2 font-semibold">El espacio está casi lleno. Conviene pasar a un plan de pago de Supabase antes de seguir subiendo fotos o contratos.</p>
+          : peor >= 70 ? <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-900 p-2 font-semibold">Ya se usó más del 70 %. Es momento de planificar: pasar a un plan de pago o archivar fotos antiguas (nunca contratos).</p>
+          : <p className="text-sm text-slate-600">Todo en orden. Le avisaremos aquí cuando se pase del 70 %.</p>}
+        <p className="text-xs text-slate-500">Límites del plan gratuito de Supabase. Consultado {new Date(u.fecha).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })}.</p>
+      </>}
+    </section>
+  );
+}
+
 function Usuarios({ acceso, toast }) {
   const [lista, setLista] = useState(null); const [form, setForm] = useState(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [quitar, setQuitar] = useState(null);
   const cargar = async () => { const { data, error } = await sb.from('usuarios_autorizados').select('*').order('rol').order('email'); if (!error) setLista(data); };
@@ -988,10 +1028,12 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
           <Btn variant="dark" className="w-full" onClick={excel} disabled={busy}><FileSpreadsheet className="w-5 h-5" />{busy ? 'Generando…' : 'Reporte Excel completo (.xlsx)'}</Btn>
           <p className="text-xs text-slate-600">Incluye 7 hojas: Resumen, Revisiones y límite, Mantenimiento, Documentos, Gasto mensual, Combustible e Historial. Encabezados fijos, filtros y colores de estado.</p>
           <button onClick={() => setModal({ csv: { nombre: `pajor_historial_${dayKey(Date.now())}.csv`, text: csvHistorial(db) } })} className="text-sm text-slate-700 underline min-h-[44px] inline-flex items-center gap-1"><Copy className="w-4 h-4" />Copiar historial como texto (CSV)</button>
-          <p className="text-xs text-slate-500">Los datos se guardan en la nube con respaldo diario. Sin señal, se guardan en el equipo y se envían solos al volver la conexión.</p>
+          <p className="text-xs text-slate-500">Los datos se guardan en la nube (Supabase). Sin señal, se guardan en el equipo y se envían solos al volver la conexión. Descargue el reporte Excel de vez en cuando como copia propia.</p>
         </section>
 
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
+
+        {esGer && <EspacioUso online={online} />}
 
           <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2">
             <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Lock className="w-5 h-5 text-[#a87a1c]" />Mi cuenta</h2>

@@ -4,6 +4,7 @@
     const ico = els => ({ className = 'w-5 h-5', style }) => (React.createElement("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", className: className, style: style, "aria-hidden": "true" }, els.map((e, i) => typeof e === 'string' ? React.createElement("path", { key: i, d: e }) : React.createElement(e[0], { key: i, ...e[1] }))));
     const C = (cx, cy, r) => ['circle', { cx, cy, r }];
     const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
+    const HardDrive = ico(['M22 12H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01']);
     const Lock = ico([R(3, 11, 18, 11), 'M7 11V7a5 5 0 0 1 10 0v4']);
     const WifiOff = ico(['M2 2l20 20', 'M8.5 16.5a5 5 0 0 1 7 0', 'M2 8.82a15 15 0 0 1 4.17-2.65', 'M10.66 5c4.01-.36 8.14.9 11.34 3.76', 'M16.85 11.25a10 10 0 0 1 2.22 1.68', 'M5 13a10 10 0 0 1 5.24-2.76', 'M12 20h.01']);
     const Car = ico(['M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2', C(7, 17, 2), 'M9 17h6', C(17, 17, 2)]);
@@ -951,6 +952,62 @@
                 React.createElement(Check, { className: "w-5 h-5" }),
                 busy ? 'Guardando…' : 'Guardar')));
     }
+    /* ---------- Medidor de espacio (solo Gerencia) ---------- */
+    const LIMITE_BD = 500 * 1048576, LIMITE_ARCH = 1024 * 1048576; // Plan gratuito de Supabase
+    const tamTxt = b => b >= 1073741824 ? (b / 1073741824).toFixed(2).replace('.', ',') + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    function BarraUso({ titulo, usado, limite, detalle }) {
+        const pct = Math.min(100, usado / limite * 100);
+        const col = pct >= 90 ? 'bg-red-600' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-600';
+        return (React.createElement("div", null,
+            React.createElement("div", { className: "flex items-baseline justify-between gap-2" },
+                React.createElement("p", { className: "font-semibold" }, titulo),
+                React.createElement("p", { className: "text-sm" },
+                    React.createElement("b", null, tamTxt(usado)),
+                    " ",
+                    React.createElement("span", { className: "text-slate-500" },
+                        "de ",
+                        tamTxt(limite)))),
+            React.createElement("div", { className: "h-3 rounded-full bg-slate-200 overflow-hidden mt-1", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(pct), "aria-label": titulo },
+                React.createElement("div", { className: `h-full ${col}`, style: { width: `${Math.max(pct, 1)}%` } })),
+            React.createElement("p", { className: "text-xs text-slate-600 mt-1" },
+                pct < 1 ? 'Menos del 1 %' : `${Math.round(pct)} %`,
+                " usado",
+                detalle ? ` · ${detalle}` : '')));
+    }
+    function EspacioUso({ online }) {
+        const [u, setU] = useState(null);
+        const [err, setErr] = useState('');
+        const cargar = async () => { setErr(''); const { data, error } = await sb.rpc('uso_espacio'); if (error)
+            setErr('No se pudo consultar el espacio.');
+        else
+            setU(data); };
+        useEffect(() => { if (online)
+            cargar(); }, [online]);
+        const bk = (u && u.buckets) || {};
+        const fotos = bk.vehiculos || { n: 0, bytes: 0 };
+        const ctr = bk.contratos || { n: 0, bytes: 0 };
+        const arch = Object.values(bk).reduce((a, x) => a + Number(x.bytes || 0), 0);
+        const peor = u ? Math.max(u.db / LIMITE_BD, arch / LIMITE_ARCH) * 100 : 0;
+        return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4" },
+            React.createElement("div", { className: "flex items-center justify-between gap-2" },
+                React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
+                    React.createElement(HardDrive, { className: "w-5 h-5 text-[#a87a1c]" }),
+                    "Espacio usado"),
+                u && React.createElement("button", { onClick: cargar, className: "min-h-[44px] px-2 text-sm font-semibold underline" }, "Actualizar")),
+            !online && !u && React.createElement("p", { className: "text-sm text-slate-600" }, "Necesita conexi\u00F3n a internet para consultar el espacio."),
+            err && React.createElement("p", { className: "text-sm text-red-700 font-semibold" }, err),
+            online && !u && !err && React.createElement("p", { className: "text-sm text-slate-500" }, "Consultando\u2026"),
+            u && React.createElement(React.Fragment, null,
+                React.createElement(BarraUso, { titulo: "Base de datos", usado: Number(u.db), limite: LIMITE_BD, detalle: `sus registros ocupan ${tamTxt(Number(u.datos))}; el resto es espacio fijo del sistema` }),
+                React.createElement(BarraUso, { titulo: "Archivos", usado: arch, limite: LIMITE_ARCH, detalle: `${fotos.n} foto${fotos.n === 1 ? '' : 's'} (${tamTxt(Number(fotos.bytes))}) · ${ctr.n} archivo${ctr.n === 1 ? '' : 's'} de contratos (${tamTxt(Number(ctr.bytes))})` }),
+                peor >= 90 ? React.createElement("p", { className: "text-sm rounded-lg bg-red-50 border border-red-200 text-red-800 p-2 font-semibold" }, "El espacio est\u00E1 casi lleno. Conviene pasar a un plan de pago de Supabase antes de seguir subiendo fotos o contratos.")
+                    : peor >= 70 ? React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-900 p-2 font-semibold" }, "Ya se us\u00F3 m\u00E1s del 70 %. Es momento de planificar: pasar a un plan de pago o archivar fotos antiguas (nunca contratos).")
+                        : React.createElement("p", { className: "text-sm text-slate-600" }, "Todo en orden. Le avisaremos aqu\u00ED cuando se pase del 70 %."),
+                React.createElement("p", { className: "text-xs text-slate-500" },
+                    "L\u00EDmites del plan gratuito de Supabase. Consultado ",
+                    new Date(u.fecha).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }),
+                    "."))));
+    }
     function Usuarios({ acceso, toast }) {
         const [lista, setLista] = useState(null);
         const [form, setForm] = useState(null);
@@ -1379,8 +1436,9 @@
                         React.createElement("button", { onClick: () => setModal({ csv: { nombre: `pajor_historial_${dayKey(Date.now())}.csv`, text: csvHistorial(db) } }), className: "text-sm text-slate-700 underline min-h-[44px] inline-flex items-center gap-1" },
                             React.createElement(Copy, { className: "w-4 h-4" }),
                             "Copiar historial como texto (CSV)"),
-                        React.createElement("p", { className: "text-xs text-slate-500" }, "Los datos se guardan en la nube con respaldo diario. Sin se\u00F1al, se guardan en el equipo y se env\u00EDan solos al volver la conexi\u00F3n.")),
+                        React.createElement("p", { className: "text-xs text-slate-500" }, "Los datos se guardan en la nube (Supabase). Sin se\u00F1al, se guardan en el equipo y se env\u00EDan solos al volver la conexi\u00F3n. Descargue el reporte Excel de vez en cuando como copia propia.")),
                     esGer && React.createElement(Usuarios, { acceso: acceso, toast: toast }),
+                    esGer && React.createElement(EspacioUso, { online: online }),
                     React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2" },
                         React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
                             React.createElement(Lock, { className: "w-5 h-5 text-[#a87a1c]" }),
