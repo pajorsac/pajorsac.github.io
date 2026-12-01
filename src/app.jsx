@@ -140,7 +140,7 @@ const CATEGORIAS = {
 const DOC_KEYS = DOCS.map(d => d[0]);
 const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
 const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
-const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Cambio de conductor', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
+const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
 const COLORS = {
   verde: { icon: 'text-emerald-600', card: 'border-emerald-300 bg-emerald-50', dot: 'bg-emerald-500', text: 'text-emerald-800', chip: 'bg-emerald-600 text-white', label: 'Óptimo' },
   ambar: { icon: 'text-amber-600', card: 'border-amber-300 bg-amber-50', dot: 'bg-amber-500', text: 'text-amber-900', chip: 'bg-amber-500 text-slate-950', label: 'Próximo' },
@@ -230,6 +230,18 @@ function validarLectura(placa, records, t, km) {
   if (prev) { const dias = Math.max(1, (t - prev.t) / DAY); const porDia = (km - prev.km) / dias; if (porDia > 500) aviso = `${fmt(km - prev.km)} km en ${dias < 1.5 ? '1 día' : Math.round(dias) + ' días'} (más de 500 km/día)`; }
   return { error: null, aviso, prev };
 }
+
+/* ---------- actas de entrega y devolución ---------- */
+// Contrato firmado con un conductor nuevo cuya entrega física aún no tiene acta.
+function actaPendienteDe(v, records) {
+  const mios = records.filter(r => r.placa === v.placa && !r.anulado);
+  const m = mios.filter(r => r.tipo === 'ajuste' && r.actaPendiente).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop();
+  if (!m || !v.conductor || norm(m.actaPendiente.conductor) !== norm(v.conductor)) return null;
+  if (mios.some(r => r.tipo === 'entrega' && r.modo !== 'devolucion' && r.contrato === m.actaPendiente.contrato)) return null;
+  return m.actaPendiente;
+}
+// Última acta de entrega a esta persona (para comparar al recibir la unidad).
+const ultimaEntregaA = (placa, records, nombre) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.modo !== 'devolucion' && norm(r.entregaA) === norm(nombre)).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
 
 /* ---------- anular registros (solo Gerencia) ---------- */
 const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
@@ -386,7 +398,7 @@ function detalle(r) {
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
   if (r.tipo === 'papeleta') return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}`;
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
-  if (r.tipo === 'entrega') return `${r.conductorAnterior || r.conductor} → ${r.entregaA} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
+  if (r.tipo === 'entrega') return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'alta') return `Alta con ${fmt(r.km)} km`;
   if (r.tipo === 'ajuste') return r.descripcion;
   return '';
@@ -689,7 +701,7 @@ function PhotoInput({ value, onChange, label = 'Foto' }) {
   );
 }
 
-function SignaturePad({ onChange, texto }) {
+function SignaturePad({ onChange, texto, label = 'Firma (opcional)' }) {
   const ref = useRef(null); const st = useRef({ drawing: false, moved: 0, ctx: null });
   const [has, setHas] = useState(false);
   const setup = () => {
@@ -705,7 +717,7 @@ function SignaturePad({ onChange, texto }) {
   const clear = () => { setup(); st.current.moved = 0; setHas(false); onChange(null); };
   return (
     <div>
-      <div className="flex items-center justify-between mb-1"><span className="text-sm font-semibold text-slate-700">Firma (opcional)</span>{has && <button type="button" onClick={clear} className="text-sm font-semibold text-[#a87a1c] min-h-[44px] px-2">Borrar firma</button>}</div>
+      <div className="flex items-center justify-between mb-1"><span className="text-sm font-semibold text-slate-700">{label}</span>{has && <button type="button" onClick={clear} className="text-sm font-semibold text-[#a87a1c] min-h-[44px] px-2">Borrar firma</button>}</div>
       <div className="relative rounded-xl border-2 border-slate-400 bg-white">
         <canvas ref={ref} className="sig w-full h-36 block rounded-xl" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
         {!has && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 font-medium">Firme aquí con el dedo</span>}
@@ -1255,6 +1267,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const esGer = acceso && acceso.rol === 'gerencia';
   const v = db.vehicles.find(x => x.placa === placa);
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
+  const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
   const [modal, setModal] = useState(null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
@@ -1278,11 +1291,12 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       </header>
 
       <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5">
+        {pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" /><p className="flex-1 min-w-[200px] text-amber-950 text-sm">Contrato <b>{pendActa.contrato}</b> firmado con <b>{pendActa.conductor}</b>: falta el <b>acta de entrega</b> (KM, combustible, estado y firma de recibido).</p><button onClick={() => setModal({ entrega: { modo: 'entrega' } })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Hacer acta de entrega</button></div>}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <ActionBtn icon={CalendarCheck} title="Revisión / KM" sub={revTxt(a)} onClick={() => setModal('lectura')} hot={a.revEstado !== 'verde'} />
           <ActionBtn icon={Wrench} title="Mantenimiento" sub="Taller y repuestos" onClick={() => setModal('mant')} />
           <ActionBtn icon={Fuel} title="Combustible / Papeletas" sub="Incidencias" onClick={() => setModal('comb')} />
-          <ActionBtn icon={ArrowLeftRight} title="Cambio de conductor" sub="Acta de entrega" onClick={() => setModal('entrega')} />
+          <ActionBtn icon={ArrowLeftRight} title="Entrega o devolución" sub="Acta de la unidad" onClick={() => setModal({ entrega: {} })} hot={!!pendActa} />
         </section>
         <div className="flex flex-wrap gap-2">
           {esGer && <button onClick={() => setModal('editar')} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Settings2 className="w-4 h-4" />Editar vehículo</button>}
@@ -1349,7 +1363,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </div>
         </div>}
         {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} />}
-        {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} />}
+        {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} onActa={ini => setModal({ entrega: ini })} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
 
@@ -1360,7 +1374,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
       {modal === 'comb' && <CombForm v={v} a={a} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
-      {modal === 'entrega' && <EntregaForm v={v} onClose={close} onSave={rec => { api.addRecord(rec, { conductor: rec.entregaA, telefono: rec.telefonoNuevo || '' }); close(); toast('Conductor actualizado: ' + rec.entregaA); }} />}
+      {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => { api.addRecord(rec, patch); close(); toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Acta guardada · conductor: ' + rec.entregaA); }} />}
       {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
@@ -1511,7 +1525,7 @@ function HistItem({ r, esGer, onAnular, onCorregir }) {
       <button onClick={() => extra && setOpen(!open)} className="w-full text-left p-3 flex gap-3 items-start min-h-[56px]">
         <I className={`w-5 h-5 mt-0.5 shrink-0 ${r.anulado ? 'text-red-600' : 'text-[#a87a1c]'}`} />
         <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className={`font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}`}>{r.tipo === 'mantenimiento' ? r.pieza : TIPO_LABEL[r.tipo]}</p>{r.anulado && <span className="nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800">Anulado</span>}{est && <Pill estado={est[0]}>{est[1]}</Pill>}{extra && <span className="text-xs text-[#a87a1c]">{open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle'}</span>}</div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className={`font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}`}>{r.tipo === 'mantenimiento' ? r.pieza : r.tipo === 'entrega' && r.modo === 'devolucion' ? 'Devolución de la unidad' : TIPO_LABEL[r.tipo]}</p>{r.anulado && <span className="nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800">Anulado</span>}{est && <Pill estado={est[0]}>{est[1]}</Pill>}{extra && <span className="text-xs text-[#a87a1c]">{open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle'}</span>}</div>
           <p className={`text-sm ${r.anulado ? 'line-through text-slate-500' : 'text-slate-700'}`}>{detalle(r)}</p>
           <p className="text-xs text-slate-500">{fLarga(r.fecha)}{r.conductor ? ' · ' + r.conductor : ''}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p>
           {r.anulado && <p className="text-xs text-red-800 mt-1">Anulado por {aUsuario(r.anulado.por)} el {fLarga(r.anulado.en)} · <b>{r.anulado.motivo}</b>{r.anulado.reemplazo ? ' · se registró el dato corregido' : ''}</p>}
@@ -1890,38 +1904,86 @@ function CombForm({ v, a, onClose, onSave }) {
   );
 }
 
-function EntregaForm({ v, onClose, onSave }) {
-  const [km, setKm] = useState(String(v.kmActual)); const [quien, setQuien] = useState(''); const [tel, setTel] = useState(''); const [nivel, setNivel] = useState('1/2');
+function EntregaForm({ v, records, esGer, inicial, onClose, onSave }) {
+  const ini = inicial || {};
+  const pend = actaPendienteDe(v, records);
+  const [modo, setModo] = useState(ini.modo || (pend ? 'entrega' : null));
+  const quienDevuelve = ini.conductor || v.conductor;
+  const [sinCt, setSinCt] = useState(false); const [motivoSin, setMotivoSin] = useState('');
+  const [quien, setQuien] = useState(''); const [tel, setTel] = useState('');
+  const [km, setKm] = useState(String(ini.km != null ? ini.km : v.kmActual)); const [nivel, setNivel] = useState('1/2');
   const [estado, setEstado] = useState('Bueno'); const [notas, setNotas] = useState(''); const [firma, setFirma] = useState(null); const [err, setErr] = useState('');
-  const [fecha, setFecha] = useState(toLocalInput(Date.now()));
+  const [fecha, setFecha] = useState(ini.fecha ? toLocalInput(new Date(ini.fecha + 'T12:00').getTime()) : toLocalInput(Date.now()));
+  const previa = modo === 'devolucion' ? ultimaEntregaA(v.placa, records, quienDevuelve) : null;
+  const nombreNuevo = pend ? pend.conductor : quien.trim();
   const submit = () => {
     const t = new Date(fecha).getTime();
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
-    if (Number(km) < v.kmActual) return setErr(`El KM no puede ser menor a ${fmt(v.kmActual)}.`);
-    if (!quien.trim()) return setErr('Indique el nuevo conductor.');
-    if (telError(tel)) return setErr(telError(tel));
+    if (!km || isNaN(Number(km))) return setErr('Indique el KM.');
+    if (modo === 'entrega' && Number(km) < v.kmActual) return setErr(`El KM no puede ser menor a ${fmt(v.kmActual)}.`);
+    if (modo === 'entrega' && !pend) {
+      if (motivoSin.trim().length < 4) return setErr('Explique por qué no hay contrato en la app.');
+      if (!quien.trim()) return setErr('Indique el nuevo conductor.');
+      if (telError(tel)) return setErr(telError(tel));
+    }
     if (estado !== 'Bueno' && !notas.trim()) return setErr('Describa el estado físico.');
-    onSave({ id: uid(), tipo: 'entrega', placa: v.placa, conductor: quien.trim(), conductorAnterior: v.conductor, entregaA: quien.trim(), telefonoNuevo: tel.trim(), fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: nivel, estadoFisico: estado, nota: notas, firma });
+    if (!firma) return setErr(modo === 'entrega' ? 'Falta la firma de quien recibe la unidad.' : 'Falta la firma de quien devuelve la unidad.');
+    const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: nivel, estadoFisico: estado, nota: notas.trim(), firma };
+    if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
+      { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() });
+    else onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) },
+      !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null);
   };
+  const Elegir = ({ k, titulo, sub, off }) => <button type="button" disabled={off} onClick={() => { setModo(k); setErr(''); }} className="w-full min-h-[72px] rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-left disabled:opacity-40"><span className="block font-display font-extrabold text-lg">{titulo}</span><span className="block text-sm text-slate-600">{sub}</span></button>;
+  const titulo = modo === 'devolucion' ? `Devolución de la unidad · ${v.placa}` : modo === 'entrega' ? `Acta de entrega · ${v.placa}` : `Entrega o devolución · ${v.placa}`;
   return (
-    <Sheet title={`Cambio de conductor · ${v.placa}`} onClose={onClose} icon={ArrowLeftRight}>
-      <p className="text-sm text-slate-600">Conductor actual: <b>{v.conductor}</b></p>
-      <Field label="Nuevo conductor"><input value={quien} onChange={e => setQuien(e.target.value)} className={inputCls} placeholder="Nombre completo" /></Field>
-      <Field label="Celular del nuevo conductor (opcional)"><PhoneInput value={tel} onChange={setTel} /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="KM de entrega"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
-        <FechaField value={fecha} onChange={setFecha} label="Fecha de entrega" />
-      </div>
-      <div><span className="block text-sm font-semibold text-slate-700 mb-2">Nivel de combustible</span>
-        <div className="grid grid-cols-5 gap-1">{['E', '1/4', '1/2', '3/4', 'F'].map(n => <button key={n} type="button" onClick={() => setNivel(n)} className={`min-h-[52px] rounded-xl font-bold border-2 ${nivel === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{n}</button>)}</div>
-      </div>
-      <div><span className="block text-sm font-semibold text-slate-700 mb-2">Estado físico</span>
-        <div className="grid grid-cols-3 gap-2">{[['Bueno', 'bg-emerald-600 border-emerald-600'], ['Regular', 'bg-amber-500 border-amber-500'], ['Con daños', 'bg-red-600 border-red-600']].map(([n, c]) => <button key={n} type="button" onClick={() => setEstado(n)} className={`min-h-[52px] rounded-xl font-bold border-2 ${estado === n ? c + ' text-white' : 'bg-white border-slate-300'}`}>{n}</button>)}</div>
-      </div>
-      <Field label={estado === 'Bueno' ? 'Observaciones (opcional)' : 'Describa rayones, golpes o faltantes'}><textarea value={notas} onChange={e => setNotas(e.target.value)} rows={2} className={inputCls + ' py-2'} /></Field>
-      <SignaturePad onChange={setFirma} texto="Recibo la unidad en el estado descrito." />
-      {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Registrar cambio de conductor</Btn>
+    <Sheet title={titulo} onClose={onClose} icon={ArrowLeftRight}>
+      {!modo && <div className="space-y-3">
+        <p className="text-sm text-slate-600">Conductor actual: <b>{v.conductor || 'sin conductor'}</b></p>
+        <Elegir k="entrega" titulo="Entregar la unidad a un nuevo conductor" sub="Acta con KM, combustible, estado y firma de quien la recibe" />
+        <Elegir k="devolucion" titulo="Recibir la unidad (devolución)" sub={v.conductor ? `${v.conductor} devuelve la unidad` : 'La unidad no tiene conductor asignado'} off={!v.conductor} />
+      </div>}
+
+      {modo === 'entrega' && !pend && !sinCt && <div className="space-y-3">
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950">
+          <p className="font-semibold">No hay un contrato nuevo firmado para esta unidad.</p>
+          <p className="text-sm mt-1">Cada conductor debe tener su contrato. Primero Gerencia firma el contrato del nuevo conductor en la pestaña <b>Contrato</b>; después esta acta aparece aquí lista, con el nombre y el celular ya puestos.</p>
+        </div>
+        {esGer && <button type="button" onClick={() => setSinCt(true)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline">Registrar la entrega sin contrato en la app (solo Gerencia)</button>}
+        <Btn variant="ghost" className="w-full" onClick={onClose}>Entendido</Btn>
+      </div>}
+
+      {modo && (modo === 'devolucion' || pend || sinCt) && <>
+        {modo === 'entrega' && pend && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm">
+          <p className="text-emerald-900">Contrato firmado <b>{pend.contrato}</b></p>
+          <p className="font-display font-extrabold text-lg">{pend.conductor}</p>
+          <p className="text-slate-700">{pend.telefono ? 'Cel. ' + pend.telefono + ' · ' : ''}{pend.conductorAnterior ? 'antes: ' + pend.conductorAnterior : 'la unidad estaba sin conductor'}</p>
+        </div>}
+        {modo === 'entrega' && !pend && <>
+          <Field label="Motivo (obligatorio)" hint="Ej.: contrato firmado en papel, se registrará después."><input value={motivoSin} onChange={e => { setMotivoSin(e.target.value); setErr(''); }} className={inputCls} /></Field>
+          <Field label="Nuevo conductor"><input value={quien} onChange={e => setQuien(e.target.value)} className={inputCls} placeholder="Nombre completo" /></Field>
+          <Field label="Celular del nuevo conductor (opcional)"><PhoneInput value={tel} onChange={setTel} /></Field>
+        </>}
+        {modo === 'devolucion' && <div className="rounded-xl bg-slate-50 border-2 border-slate-200 p-3 text-sm">
+          <p className="text-slate-600">Devuelve la unidad</p><p className="font-display font-extrabold text-lg">{quienDevuelve}</p>
+          {previa ? <p className="text-slate-700 mt-1">Cuando la recibió ({fCorta(previa.fecha)}): <b>{fmt(previa.km)} km</b> · tanque <b>{previa.combustibleNivel}</b> · estado <b>{previa.estadoFisico}</b>{previa.nota ? ' · ' + previa.nota : ''}. Compare con lo que ve ahora.</p> : <p className="text-slate-500 mt-1">No hay acta de entrega anterior de este conductor para comparar.</p>}
+        </div>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={modo === 'entrega' ? 'KM de entrega' : 'KM al devolver'}><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
+          <FechaField value={fecha} onChange={setFecha} label={modo === 'entrega' ? 'Fecha de entrega' : 'Fecha de devolución'} />
+        </div>
+        <div><span className="block text-sm font-semibold text-slate-700 mb-2">Nivel de combustible</span>
+          <div className="grid grid-cols-5 gap-1">{['E', '1/4', '1/2', '3/4', 'F'].map(n => <button key={n} type="button" onClick={() => setNivel(n)} className={`min-h-[52px] rounded-xl font-bold border-2 ${nivel === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{n}</button>)}</div>
+        </div>
+        <div><span className="block text-sm font-semibold text-slate-700 mb-2">Estado físico</span>
+          <div className="grid grid-cols-3 gap-2">{[['Bueno', 'bg-emerald-600 border-emerald-600'], ['Regular', 'bg-amber-500 border-amber-500'], ['Con daños', 'bg-red-600 border-red-600']].map(([n, c]) => <button key={n} type="button" onClick={() => setEstado(n)} className={`min-h-[52px] rounded-xl font-semibold border-2 ${estado === n ? c + ' text-white' : 'bg-white border-slate-300'}`}>{n}</button>)}</div>
+        </div>
+        <Field label={estado === 'Bueno' ? 'Observaciones (opcional)' : 'Describa rayones, golpes o faltantes'}><textarea value={notas} onChange={e => setNotas(e.target.value)} rows={2} className={inputCls + ' py-2'} /></Field>
+        <SignaturePad label={modo === 'entrega' ? 'Firma de quien recibe' : 'Firma de quien devuelve'} onChange={setFirma} texto={modo === 'entrega' ? `Yo, ${nombreNuevo || '(nuevo conductor)'}, recibo la unidad ${v.placa} en el estado descrito.` : `Yo, ${quienDevuelve}, devuelvo la unidad ${v.placa} en el estado descrito.`} />
+        {err && <p className="text-red-700 font-semibold">{err}</p>}
+        <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />{modo === 'entrega' ? 'Guardar acta de entrega' : 'Guardar devolución'}</Btn>
+        {!pend && !inicial && <button type="button" onClick={() => { setModo(null); setSinCt(false); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold text-slate-600">← Volver</button>}
+      </>}
     </Sheet>
   );
 }
@@ -2406,7 +2468,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast }) {
 }
 
 /* ---------- Pestaña Contrato del vehículo ---------- */
-function ContratoTab({ v, api, online, toast, contratos, recargar }) {
+function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa }) {
   const [ficha, setFicha] = useState(false); const [flujo, setFlujo] = useState(null); const [terminar, setTerminar] = useState(null);
   const f = fichaVacia(v); const faltan = fichaFaltan(v, f);
   const hoy = fechaISO(new Date());
@@ -2440,6 +2502,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar }) {
           {(f.archivos || []).length > 0 && <div className="pt-1"><p className="text-xs text-slate-500 mb-1">Contrato original de la unidad</p>{f.archivos.map(x => <button key={x.p} onClick={() => verArchivoContrato(x.p, toast)} className="block text-sm underline min-h-[36px] text-left">{x.nombre}</button>)}</div>}
         </section>
         <section className="space-y-3">
+          {vigente && vigente.inicio <= hoy && norm(vigente.conductor) !== norm(v.conductor) && <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900"><b>No coincide:</b> la unidad figura con «{v.conductor || 'sin conductor'}», pero el contrato vigente es de <b>{vigente.conductor}</b>. Si {vigente.conductor.split(' ')[0]} ya devolvió la unidad, use «El conductor deja la unidad» para terminar el contrato.</div>}
           {vigente ? (
             <div className={`rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}`}>
               <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-600">Contrato vigente</p><p className="font-display font-extrabold text-lg">{vigente.conductor}</p><p className="text-sm text-slate-700">{fCorta(vigente.inicio + 'T12:00')} → {fCorta(vigente.fin + 'T12:00')} · {vigente.codigo}</p></div><Pill estado={diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde'}>{vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`}</Pill></div>
@@ -2458,15 +2521,18 @@ function ContratoTab({ v, api, online, toast, contratos, recargar }) {
           {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
         </section>
       </div>
-      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} onClose={() => setTerminar(null)} onDone={(t, sinCond) => { const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); const ctT = terminar; setTerminar(null); toast('Contrato terminado'); subirDrive('termino', { id: ctT.id }).catch(() => {}).finally(recargar); }} />}
+      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} onClose={() => setTerminar(null)} onDone={(t, sinCond) => { const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); const ctT = terminar; setTerminar(null); toast('Contrato terminado'); subirDrive('termino', { id: ctT.id }).catch(() => {}).finally(recargar);
+        const yaDevolvio = (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ctT.conductor) && dayKey(r.fecha) >= ctT.inicio);
+        if (onActa && !yaDevolvio) onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true }); }} />}
       {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
-      {flujo && <FlujoContrato v={v} api={api} toast={toast} renov={flujo.renov} id={flujo.id} contratos={mios} onClose={() => { setFlujo(null); recargar(); }} />}
+      {flujo && <FlujoContrato v={v} api={api} toast={toast} renov={flujo.renov} id={flujo.id} contratos={mios} onClose={() => { setFlujo(null); recargar(); }} onActa={onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null} />}
     </div>
   );
 }
 
 /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
-function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
+function FlujoContrato({ v, api, toast, renov, id, contratos, onClose, onActa }) {
+  const [nuevoCond, setNuevoCond] = useState(false);
   const f = fichaVacia(v);
   const base = renov && renov.datos ? renov.datos.c : null;
   const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
@@ -2530,7 +2596,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
       if (cc.nombre !== String(v.conductor || '').toUpperCase()) patch.conductor = cc.nombre;
       if (cc.cel && cc.cel !== v.telefono) patch.telefono = cc.cel;
       if (Number(cc.dia) !== v.diaRevision) patch.diaRevision = Number(cc.dia);
-      if (Object.keys(patch).length) api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`);
+      if (Object.keys(patch).length) api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`, undefined,
+        patch.conductor ? { actaPendiente: { contrato: data.codigo, conductor: cc.nombre, telefono: cc.cel || '', conductorAnterior: v.conductor || '' } } : undefined);
+      setNuevoCond(!!patch.conductor);
     } catch (e) { setErr(e.message === 'hash' ? 'El texto del contrato cambió desde que firmó el arrendador. No se puede firmar.' : 'No se pudo completar la firma. Revise la conexión e intente de nuevo.'); } finally { setBusy(''); }
   };
   const cerrar = () => { if ((paso === 'arrendador' && firmaA) || (paso === 'conductor' && (firmaC || huella))) { if (!window.confirm('¿Salir? Se perderá la firma que aún no guardó. El borrador queda guardado.')) return; } onClose(); };
@@ -2604,7 +2672,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">Contrato firmado</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
         {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
         {row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
-        <Btn variant="ghost" className="w-full" onClick={onClose}>Terminar</Btn>
+        {nuevoCond && onActa && <div className="rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-2"><p className="font-semibold">Siguiente paso: acta de entrega</p><p className="text-sm text-slate-700">Registre con qué KM, combustible y estado recibe {row.datos.c.nombre.split(' ')[0]} la unidad, con su firma. Si la entrega es otro día, el aviso quedará en la ficha del vehículo y también lo puede hacer el personal.</p><Btn className="w-full" onClick={onActa}><ArrowLeftRight className="w-5 h-5" />Hacer el acta de entrega ahora</Btn></div>}
+        <Btn variant="ghost" className="w-full" onClick={onClose}>{nuevoCond ? 'La entrega es otro día' : 'Terminar'}</Btn>
       </div>}
     </Pantalla>
   );
@@ -2807,7 +2876,7 @@ function App() {
     }),
     setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
     addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
-    editVehicle: (placa, patch, desc, kmRec) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}) })] : d.records })),
+    editVehicle: (placa, patch, desc, kmRec, extra) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}), ...(extra || {}) })] : d.records })),
     deleteVehicle: placa => commit(d => ({ ...d, vehicles: d.vehicles.filter(v => v.placa !== placa) })),
     salir: async () => { if (outbox.length && !window.__pjSalir) { window.__pjSalir = true; toast(`Hay ${outbox.length} cambio(s) sin enviar. Conéctese a internet antes de salir, o toque Salir otra vez.`); setTimeout(() => { window.__pjSalir = false; }, 6000); return; } outbox = []; saveOutbox(); cacheDel(CACHE_KEY); cacheDel(ACCESO_KEY); setDb(null); setAcceso(null); await sb.auth.signOut(); },
     clave: () => setClave(true),

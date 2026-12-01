@@ -153,7 +153,7 @@
     const DOC_KEYS = DOCS.map(d => d[0]);
     const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
     const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
-    const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Cambio de conductor', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
+    const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
     const COLORS = {
         verde: { icon: 'text-emerald-600', card: 'border-emerald-300 bg-emerald-50', dot: 'bg-emerald-500', text: 'text-emerald-800', chip: 'bg-emerald-600 text-white', label: 'Óptimo' },
         ambar: { icon: 'text-amber-600', card: 'border-amber-300 bg-amber-50', dot: 'bg-amber-500', text: 'text-amber-900', chip: 'bg-amber-500 text-slate-950', label: 'Próximo' },
@@ -262,6 +262,19 @@
         }
         return { error: null, aviso, prev };
     }
+    /* ---------- actas de entrega y devolución ---------- */
+    // Contrato firmado con un conductor nuevo cuya entrega física aún no tiene acta.
+    function actaPendienteDe(v, records) {
+        const mios = records.filter(r => r.placa === v.placa && !r.anulado);
+        const m = mios.filter(r => r.tipo === 'ajuste' && r.actaPendiente).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop();
+        if (!m || !v.conductor || norm(m.actaPendiente.conductor) !== norm(v.conductor))
+            return null;
+        if (mios.some(r => r.tipo === 'entrega' && r.modo !== 'devolucion' && r.contrato === m.actaPendiente.contrato))
+            return null;
+        return m.actaPendiente;
+    }
+    // Última acta de entrega a esta persona (para comparar al recibir la unidad).
+    const ultimaEntregaA = (placa, records, nombre) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.modo !== 'devolucion' && norm(r.entregaA) === norm(nombre)).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
     /* ---------- anular registros (solo Gerencia) ---------- */
     const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
     const conPlan = r => !!(r.piezaKey && (r.frecuencia || (r.tiempo && r.tiempo.n > 0)));
@@ -467,7 +480,7 @@
         if (r.tipo === 'incidente')
             return `${r.tipoIncidente} · ${r.descripcion}`;
         if (r.tipo === 'entrega')
-            return `${r.conductorAnterior || r.conductor} → ${r.entregaA} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
+            return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
         if (r.tipo === 'alta')
             return `Alta con ${fmt(r.km)} km`;
         if (r.tipo === 'ajuste')
@@ -868,7 +881,7 @@
                     }
                     catch (err) { } setBusy(false); } })))));
     }
-    function SignaturePad({ onChange, texto }) {
+    function SignaturePad({ onChange, texto, label = 'Firma (opcional)' }) {
         const ref = useRef(null);
         const st = useRef({ drawing: false, moved: 0, ctx: null });
         const [has, setHas] = useState(false);
@@ -904,7 +917,7 @@
         const clear = () => { setup(); st.current.moved = 0; setHas(false); onChange(null); };
         return (React.createElement("div", null,
             React.createElement("div", { className: "flex items-center justify-between mb-1" },
-                React.createElement("span", { className: "text-sm font-semibold text-slate-700" }, "Firma (opcional)"),
+                React.createElement("span", { className: "text-sm font-semibold text-slate-700" }, label),
                 has && React.createElement("button", { type: "button", onClick: clear, className: "text-sm font-semibold text-[#a87a1c] min-h-[44px] px-2" }, "Borrar firma")),
             React.createElement("div", { className: "relative rounded-xl border-2 border-slate-400 bg-white" },
                 React.createElement("canvas", { ref: ref, className: "sig w-full h-36 block rounded-xl", onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLeave: up, onPointerCancel: up }),
@@ -1709,6 +1722,7 @@
         const esGer = acceso && acceso.rol === 'gerencia';
         const v = db.vehicles.find(x => x.placa === placa);
         const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
+        const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
         const [modal, setModal] = useState(null);
         const [renovar, setRenovar] = useState(null);
         const [verFoto, setVerFoto] = useState(null);
@@ -1750,11 +1764,22 @@
                             React.createElement("p", { className: "text-xs text-zinc-400" }, "KM actual"),
                             React.createElement("p", { className: "font-display font-extrabold text-2xl nowrap" }, fmt(v.kmActual)))))),
             React.createElement("main", { className: "max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5" },
+                pendActa && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3" },
+                    React.createElement(AlertTriangle, { className: "w-6 h-6 text-amber-600 shrink-0" }),
+                    React.createElement("p", { className: "flex-1 min-w-[200px] text-amber-950 text-sm" },
+                        "Contrato ",
+                        React.createElement("b", null, pendActa.contrato),
+                        " firmado con ",
+                        React.createElement("b", null, pendActa.conductor),
+                        ": falta el ",
+                        React.createElement("b", null, "acta de entrega"),
+                        " (KM, combustible, estado y firma de recibido)."),
+                    React.createElement("button", { onClick: () => setModal({ entrega: { modo: 'entrega' } }), className: "min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, "Hacer acta de entrega")),
                 React.createElement("section", { className: "grid grid-cols-2 sm:grid-cols-4 gap-2" },
                     React.createElement(ActionBtn, { icon: CalendarCheck, title: "Revisi\u00F3n / KM", sub: revTxt(a), onClick: () => setModal('lectura'), hot: a.revEstado !== 'verde' }),
                     React.createElement(ActionBtn, { icon: Wrench, title: "Mantenimiento", sub: "Taller y repuestos", onClick: () => setModal('mant') }),
                     React.createElement(ActionBtn, { icon: Fuel, title: "Combustible / Papeletas", sub: "Incidencias", onClick: () => setModal('comb') }),
-                    React.createElement(ActionBtn, { icon: ArrowLeftRight, title: "Cambio de conductor", sub: "Acta de entrega", onClick: () => setModal('entrega') })),
+                    React.createElement(ActionBtn, { icon: ArrowLeftRight, title: "Entrega o devoluci\u00F3n", sub: "Acta de la unidad", onClick: () => setModal({ entrega: {} }), hot: !!pendActa })),
                 React.createElement("div", { className: "flex flex-wrap gap-2" },
                     esGer && React.createElement("button", { onClick: () => setModal('editar'), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                         React.createElement(Settings2, { className: "w-4 h-4" }),
@@ -1850,7 +1875,7 @@
                                             React.createElement(Pill, { estado: c.estado })))));
                             }))))),
                 vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }) }),
-                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }) }),
+                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, onActa: ini => setModal({ entrega: ini }) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
                     React.createElement(PeriodosChart, { periodos: a.periodos }),
                     React.createElement("div", { ref: gastosRef },
@@ -1858,7 +1883,7 @@
             modal === 'lectura' && React.createElement(LecturaForm, { v: v, db: db, onClose: close, onSave: rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); } }),
             modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); } }),
             modal === 'comb' && React.createElement(CombForm, { v: v, a: a, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
-            modal === 'entrega' && React.createElement(EntregaForm, { v: v, onClose: close, onSave: rec => { api.addRecord(rec, { conductor: rec.entregaA, telefono: rec.telefonoNuevo || '' }); close(); toast('Conductor actualizado: ' + rec.entregaA); } }),
+            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, inicial: modal.entrega.modo ? modal.entrega : null, onClose: close, onSave: (rec, patch) => { api.addRecord(rec, patch); close(); toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Acta guardada · conductor: ' + rec.entregaA); } }),
             renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
             verFoto && React.createElement(VisorFotos, { v: v, vista: verFoto, esGer: esGer, online: online, onClose: () => setVerFoto(null), onCambio: (vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj)
                     fotos[vista] = obj;
@@ -2082,7 +2107,7 @@
                 React.createElement(I, { className: `w-5 h-5 mt-0.5 shrink-0 ${r.anulado ? 'text-red-600' : 'text-[#a87a1c]'}` }),
                 React.createElement("div", { className: "flex-1 min-w-0" },
                     React.createElement("div", { className: "flex flex-wrap items-center gap-x-2 gap-y-1" },
-                        React.createElement("p", { className: `font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}` }, r.tipo === 'mantenimiento' ? r.pieza : TIPO_LABEL[r.tipo]),
+                        React.createElement("p", { className: `font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}` }, r.tipo === 'mantenimiento' ? r.pieza : r.tipo === 'entrega' && r.modo === 'devolucion' ? 'Devolución de la unidad' : TIPO_LABEL[r.tipo]),
                         r.anulado && React.createElement("span", { className: "nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800" }, "Anulado"),
                         est && React.createElement(Pill, { estado: est[0] }, est[1]),
                         extra && React.createElement("span", { className: "text-xs text-[#a87a1c]" }, open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle')),
@@ -2645,55 +2670,120 @@
                 React.createElement(Check, { className: "w-5 h-5" }),
                 "Guardar")));
     }
-    function EntregaForm({ v, onClose, onSave }) {
-        const [km, setKm] = useState(String(v.kmActual));
+    function EntregaForm({ v, records, esGer, inicial, onClose, onSave }) {
+        const ini = inicial || {};
+        const pend = actaPendienteDe(v, records);
+        const [modo, setModo] = useState(ini.modo || (pend ? 'entrega' : null));
+        const quienDevuelve = ini.conductor || v.conductor;
+        const [sinCt, setSinCt] = useState(false);
+        const [motivoSin, setMotivoSin] = useState('');
         const [quien, setQuien] = useState('');
         const [tel, setTel] = useState('');
+        const [km, setKm] = useState(String(ini.km != null ? ini.km : v.kmActual));
         const [nivel, setNivel] = useState('1/2');
         const [estado, setEstado] = useState('Bueno');
         const [notas, setNotas] = useState('');
         const [firma, setFirma] = useState(null);
         const [err, setErr] = useState('');
-        const [fecha, setFecha] = useState(toLocalInput(Date.now()));
+        const [fecha, setFecha] = useState(ini.fecha ? toLocalInput(new Date(ini.fecha + 'T12:00').getTime()) : toLocalInput(Date.now()));
+        const previa = modo === 'devolucion' ? ultimaEntregaA(v.placa, records, quienDevuelve) : null;
+        const nombreNuevo = pend ? pend.conductor : quien.trim();
         const submit = () => {
             const t = new Date(fecha).getTime();
             if (isNaN(t) || t > Date.now() + 5 * 60000)
                 return setErr('Fecha inválida.');
-            if (Number(km) < v.kmActual)
+            if (!km || isNaN(Number(km)))
+                return setErr('Indique el KM.');
+            if (modo === 'entrega' && Number(km) < v.kmActual)
                 return setErr(`El KM no puede ser menor a ${fmt(v.kmActual)}.`);
-            if (!quien.trim())
-                return setErr('Indique el nuevo conductor.');
-            if (telError(tel))
-                return setErr(telError(tel));
+            if (modo === 'entrega' && !pend) {
+                if (motivoSin.trim().length < 4)
+                    return setErr('Explique por qué no hay contrato en la app.');
+                if (!quien.trim())
+                    return setErr('Indique el nuevo conductor.');
+                if (telError(tel))
+                    return setErr(telError(tel));
+            }
             if (estado !== 'Bueno' && !notas.trim())
                 return setErr('Describa el estado físico.');
-            onSave({ id: uid(), tipo: 'entrega', placa: v.placa, conductor: quien.trim(), conductorAnterior: v.conductor, entregaA: quien.trim(), telefonoNuevo: tel.trim(), fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: nivel, estadoFisico: estado, nota: notas, firma });
+            if (!firma)
+                return setErr(modo === 'entrega' ? 'Falta la firma de quien recibe la unidad.' : 'Falta la firma de quien devuelve la unidad.');
+            const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: nivel, estadoFisico: estado, nota: notas.trim(), firma };
+            if (modo === 'entrega')
+                onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) }, { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() });
+            else
+                onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) }, !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null);
         };
-        return (React.createElement(Sheet, { title: `Cambio de conductor · ${v.placa}`, onClose: onClose, icon: ArrowLeftRight },
-            React.createElement("p", { className: "text-sm text-slate-600" },
-                "Conductor actual: ",
-                React.createElement("b", null, v.conductor)),
-            React.createElement(Field, { label: "Nuevo conductor" },
-                React.createElement("input", { value: quien, onChange: e => setQuien(e.target.value), className: inputCls, placeholder: "Nombre completo" })),
-            React.createElement(Field, { label: "Celular del nuevo conductor (opcional)" },
-                React.createElement(PhoneInput, { value: tel, onChange: setTel })),
-            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
-                React.createElement(Field, { label: "KM de entrega" },
-                    React.createElement("input", { inputMode: "numeric", value: km, onChange: e => setKm(e.target.value.replace(/\D/g, '')), className: inputCls })),
-                React.createElement(FechaField, { value: fecha, onChange: setFecha, label: "Fecha de entrega" })),
-            React.createElement("div", null,
-                React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Nivel de combustible"),
-                React.createElement("div", { className: "grid grid-cols-5 gap-1" }, ['E', '1/4', '1/2', '3/4', 'F'].map(n => React.createElement("button", { key: n, type: "button", onClick: () => setNivel(n), className: `min-h-[52px] rounded-xl font-bold border-2 ${nivel === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, n)))),
-            React.createElement("div", null,
-                React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Estado f\u00EDsico"),
-                React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['Bueno', 'bg-emerald-600 border-emerald-600'], ['Regular', 'bg-amber-500 border-amber-500'], ['Con daños', 'bg-red-600 border-red-600']].map(([n, c]) => React.createElement("button", { key: n, type: "button", onClick: () => setEstado(n), className: `min-h-[52px] rounded-xl font-bold border-2 ${estado === n ? c + ' text-white' : 'bg-white border-slate-300'}` }, n)))),
-            React.createElement(Field, { label: estado === 'Bueno' ? 'Observaciones (opcional)' : 'Describa rayones, golpes o faltantes' },
-                React.createElement("textarea", { value: notas, onChange: e => setNotas(e.target.value), rows: 2, className: inputCls + ' py-2' })),
-            React.createElement(SignaturePad, { onChange: setFirma, texto: "Recibo la unidad en el estado descrito." }),
-            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
-            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
-                React.createElement(Check, { className: "w-5 h-5" }),
-                "Registrar cambio de conductor")));
+        const Elegir = ({ k, titulo, sub, off }) => React.createElement("button", { type: "button", disabled: off, onClick: () => { setModo(k); setErr(''); }, className: "w-full min-h-[72px] rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-left disabled:opacity-40" },
+            React.createElement("span", { className: "block font-display font-extrabold text-lg" }, titulo),
+            React.createElement("span", { className: "block text-sm text-slate-600" }, sub));
+        const titulo = modo === 'devolucion' ? `Devolución de la unidad · ${v.placa}` : modo === 'entrega' ? `Acta de entrega · ${v.placa}` : `Entrega o devolución · ${v.placa}`;
+        return (React.createElement(Sheet, { title: titulo, onClose: onClose, icon: ArrowLeftRight },
+            !modo && React.createElement("div", { className: "space-y-3" },
+                React.createElement("p", { className: "text-sm text-slate-600" },
+                    "Conductor actual: ",
+                    React.createElement("b", null, v.conductor || 'sin conductor')),
+                React.createElement(Elegir, { k: "entrega", titulo: "Entregar la unidad a un nuevo conductor", sub: "Acta con KM, combustible, estado y firma de quien la recibe" }),
+                React.createElement(Elegir, { k: "devolucion", titulo: "Recibir la unidad (devoluci\u00F3n)", sub: v.conductor ? `${v.conductor} devuelve la unidad` : 'La unidad no tiene conductor asignado', off: !v.conductor })),
+            modo === 'entrega' && !pend && !sinCt && React.createElement("div", { className: "space-y-3" },
+                React.createElement("div", { className: "rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950" },
+                    React.createElement("p", { className: "font-semibold" }, "No hay un contrato nuevo firmado para esta unidad."),
+                    React.createElement("p", { className: "text-sm mt-1" },
+                        "Cada conductor debe tener su contrato. Primero Gerencia firma el contrato del nuevo conductor en la pesta\u00F1a ",
+                        React.createElement("b", null, "Contrato"),
+                        "; despu\u00E9s esta acta aparece aqu\u00ED lista, con el nombre y el celular ya puestos.")),
+                esGer && React.createElement("button", { type: "button", onClick: () => setSinCt(true), className: "w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline" }, "Registrar la entrega sin contrato en la app (solo Gerencia)"),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, "Entendido")),
+            modo && (modo === 'devolucion' || pend || sinCt) && React.createElement(React.Fragment, null,
+                modo === 'entrega' && pend && React.createElement("div", { className: "rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm" },
+                    React.createElement("p", { className: "text-emerald-900" },
+                        "Contrato firmado ",
+                        React.createElement("b", null, pend.contrato)),
+                    React.createElement("p", { className: "font-display font-extrabold text-lg" }, pend.conductor),
+                    React.createElement("p", { className: "text-slate-700" },
+                        pend.telefono ? 'Cel. ' + pend.telefono + ' · ' : '',
+                        pend.conductorAnterior ? 'antes: ' + pend.conductorAnterior : 'la unidad estaba sin conductor')),
+                modo === 'entrega' && !pend && React.createElement(React.Fragment, null,
+                    React.createElement(Field, { label: "Motivo (obligatorio)", hint: "Ej.: contrato firmado en papel, se registrar\u00E1 despu\u00E9s." },
+                        React.createElement("input", { value: motivoSin, onChange: e => { setMotivoSin(e.target.value); setErr(''); }, className: inputCls })),
+                    React.createElement(Field, { label: "Nuevo conductor" },
+                        React.createElement("input", { value: quien, onChange: e => setQuien(e.target.value), className: inputCls, placeholder: "Nombre completo" })),
+                    React.createElement(Field, { label: "Celular del nuevo conductor (opcional)" },
+                        React.createElement(PhoneInput, { value: tel, onChange: setTel }))),
+                modo === 'devolucion' && React.createElement("div", { className: "rounded-xl bg-slate-50 border-2 border-slate-200 p-3 text-sm" },
+                    React.createElement("p", { className: "text-slate-600" }, "Devuelve la unidad"),
+                    React.createElement("p", { className: "font-display font-extrabold text-lg" }, quienDevuelve),
+                    previa ? React.createElement("p", { className: "text-slate-700 mt-1" },
+                        "Cuando la recibi\u00F3 (",
+                        fCorta(previa.fecha),
+                        "): ",
+                        React.createElement("b", null,
+                            fmt(previa.km),
+                            " km"),
+                        " \u00B7 tanque ",
+                        React.createElement("b", null, previa.combustibleNivel),
+                        " \u00B7 estado ",
+                        React.createElement("b", null, previa.estadoFisico),
+                        previa.nota ? ' · ' + previa.nota : '',
+                        ". Compare con lo que ve ahora.") : React.createElement("p", { className: "text-slate-500 mt-1" }, "No hay acta de entrega anterior de este conductor para comparar.")),
+                React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                    React.createElement(Field, { label: modo === 'entrega' ? 'KM de entrega' : 'KM al devolver' },
+                        React.createElement("input", { inputMode: "numeric", value: km, onChange: e => setKm(e.target.value.replace(/\D/g, '')), className: inputCls })),
+                    React.createElement(FechaField, { value: fecha, onChange: setFecha, label: modo === 'entrega' ? 'Fecha de entrega' : 'Fecha de devolución' })),
+                React.createElement("div", null,
+                    React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Nivel de combustible"),
+                    React.createElement("div", { className: "grid grid-cols-5 gap-1" }, ['E', '1/4', '1/2', '3/4', 'F'].map(n => React.createElement("button", { key: n, type: "button", onClick: () => setNivel(n), className: `min-h-[52px] rounded-xl font-bold border-2 ${nivel === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, n)))),
+                React.createElement("div", null,
+                    React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Estado f\u00EDsico"),
+                    React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['Bueno', 'bg-emerald-600 border-emerald-600'], ['Regular', 'bg-amber-500 border-amber-500'], ['Con daños', 'bg-red-600 border-red-600']].map(([n, c]) => React.createElement("button", { key: n, type: "button", onClick: () => setEstado(n), className: `min-h-[52px] rounded-xl font-semibold border-2 ${estado === n ? c + ' text-white' : 'bg-white border-slate-300'}` }, n)))),
+                React.createElement(Field, { label: estado === 'Bueno' ? 'Observaciones (opcional)' : 'Describa rayones, golpes o faltantes' },
+                    React.createElement("textarea", { value: notas, onChange: e => setNotas(e.target.value), rows: 2, className: inputCls + ' py-2' })),
+                React.createElement(SignaturePad, { label: modo === 'entrega' ? 'Firma de quien recibe' : 'Firma de quien devuelve', onChange: setFirma, texto: modo === 'entrega' ? `Yo, ${nombreNuevo || '(nuevo conductor)'}, recibo la unidad ${v.placa} en el estado descrito.` : `Yo, ${quienDevuelve}, devuelvo la unidad ${v.placa} en el estado descrito.` }),
+                err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+                React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                    React.createElement(Check, { className: "w-5 h-5" }),
+                    modo === 'entrega' ? 'Guardar acta de entrega' : 'Guardar devolución'),
+                !pend && !inicial && React.createElement("button", { type: "button", onClick: () => { setModo(null); setSinCt(false); setErr(''); }, className: "w-full min-h-[44px] text-sm font-semibold text-slate-600" }, "\u2190 Volver"))));
     }
     function Bandera({ iso }) {
         const B = { PE: [['#D91023', 0, 0, 8, 16], ['#fff', 8, 0, 8, 16], ['#D91023', 16, 0, 8, 16]], VE: [['#FFCC00', 0, 0, 24, 5.34], ['#00247D', 0, 5.33, 24, 5.34], ['#CF142B', 0, 10.66, 24, 5.34]], CO: [['#FCD116', 0, 0, 24, 8], ['#003893', 0, 8, 24, 4], ['#CE1126', 0, 12, 24, 4]], EC: [['#FFDD00', 0, 0, 24, 8], ['#034EA2', 0, 8, 24, 4], ['#ED1C24', 0, 12, 24, 4]], CL: [['#fff', 0, 0, 24, 8], ['#D52B1E', 0, 8, 24, 8], ['#0039A6', 0, 0, 8, 8]], BO: [['#D52B1E', 0, 0, 24, 5.34], ['#F9E300', 0, 5.33, 24, 5.34], ['#007934', 0, 10.66, 24, 5.34]], AR: [['#74ACDF', 0, 0, 24, 5.34], ['#fff', 0, 5.33, 24, 5.34], ['#74ACDF', 0, 10.66, 24, 5.34]] }[iso];
@@ -3412,7 +3502,7 @@
             React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Terminar contrato')));
     }
     /* ---------- Pestaña Contrato del vehículo ---------- */
-    function ContratoTab({ v, api, online, toast, contratos, recargar }) {
+    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
@@ -3513,6 +3603,15 @@
                         React.createElement("p", { className: "text-xs text-slate-500 mb-1" }, "Contrato original de la unidad"),
                         f.archivos.map(x => React.createElement("button", { key: x.p, onClick: () => verArchivoContrato(x.p, toast), className: "block text-sm underline min-h-[36px] text-left" }, x.nombre)))),
                 React.createElement("section", { className: "space-y-3" },
+                    vigente && vigente.inicio <= hoy && norm(vigente.conductor) !== norm(v.conductor) && React.createElement("div", { className: "rounded-2xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900" },
+                        React.createElement("b", null, "No coincide:"),
+                        " la unidad figura con \u00AB",
+                        v.conductor || 'sin conductor',
+                        "\u00BB, pero el contrato vigente es de ",
+                        React.createElement("b", null, vigente.conductor),
+                        ". Si ",
+                        vigente.conductor.split(' ')[0],
+                        " ya devolvi\u00F3 la unidad, use \u00ABEl conductor deja la unidad\u00BB para terminar el contrato."),
                     vigente ? (React.createElement("div", { className: `rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}` },
                         React.createElement("div", { className: "flex items-start justify-between gap-2" },
                             React.createElement("div", null,
@@ -3573,16 +3672,29 @@
                             c.pdf_path ? React.createElement(React.Fragment, null,
                                 React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
                                 React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
-            terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => { const patch = {}; if (t.km > v.kmActual)
-                    patch.kmActual = t.km; if (sinCond) {
-                    patch.conductor = '';
-                    patch.telefono = '';
-                } api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined); const ctT = terminar; setTerminar(null); toast('Contrato terminado'); subirDrive('termino', { id: ctT.id }).catch(() => { }).finally(recargar); } }),
+            terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => {
+                    const patch = {};
+                    if (t.km > v.kmActual)
+                        patch.kmActual = t.km;
+                    if (sinCond) {
+                        patch.conductor = '';
+                        patch.telefono = '';
+                    }
+                    api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+                    const ctT = terminar;
+                    setTerminar(null);
+                    toast('Contrato terminado');
+                    subirDrive('termino', { id: ctT.id }).catch(() => { }).finally(recargar);
+                    const yaDevolvio = (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ctT.conductor) && dayKey(r.fecha) >= ctT.inicio);
+                    if (onActa && !yaDevolvio)
+                        onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true });
+                } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
-            flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, onClose: () => { setFlujo(null); recargar(); } })));
+            flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
     }
     /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
-    function FlujoContrato({ v, api, toast, renov, id, contratos, onClose }) {
+    function FlujoContrato({ v, api, toast, renov, id, contratos, onClose, onActa }) {
+        const [nuevoCond, setNuevoCond] = useState(false);
         const f = fichaVacia(v);
         const base = renov && renov.datos ? renov.datos.c : null;
         const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
@@ -3747,7 +3859,8 @@
                 if (Number(cc.dia) !== v.diaRevision)
                     patch.diaRevision = Number(cc.dia);
                 if (Object.keys(patch).length)
-                    api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`);
+                    api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`, undefined, patch.conductor ? { actaPendiente: { contrato: data.codigo, conductor: cc.nombre, telefono: cc.cel || '', conductorAnterior: v.conductor || '' } } : undefined);
+                setNuevoCond(!!patch.conductor);
             }
             catch (e) {
                 setErr(e.message === 'hash' ? 'El texto del contrato cambió desde que firmó el arrendador. No se puede firmar.' : 'No se pudo completar la firma. Revise la conexión e intente de nuevo.');
@@ -3900,7 +4013,16 @@
                     "No se guard\u00F3 en Drive (",
                     row.driveError,
                     "). Puede reintentar desde la pesta\u00F1a Contrato con \"Subir a Drive\".") : null,
-                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, "Terminar"))));
+                nuevoCond && onActa && React.createElement("div", { className: "rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-2" },
+                    React.createElement("p", { className: "font-semibold" }, "Siguiente paso: acta de entrega"),
+                    React.createElement("p", { className: "text-sm text-slate-700" },
+                        "Registre con qu\u00E9 KM, combustible y estado recibe ",
+                        row.datos.c.nombre.split(' ')[0],
+                        " la unidad, con su firma. Si la entrega es otro d\u00EDa, el aviso quedar\u00E1 en la ficha del veh\u00EDculo y tambi\u00E9n lo puede hacer el personal."),
+                    React.createElement(Btn, { className: "w-full", onClick: onActa },
+                        React.createElement(ArrowLeftRight, { className: "w-5 h-5" }),
+                        "Hacer el acta de entrega ahora")),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, nuevoCond ? 'La entrega es otro día' : 'Terminar'))));
     }
     function EditForm({ v, onClose, onSave, onDelete }) {
         const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
@@ -4206,7 +4328,7 @@
             }),
             setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
             addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
-            editVehicle: (placa, patch, desc, kmRec) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}) })] : d.records })),
+            editVehicle: (placa, patch, desc, kmRec, extra) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}), ...(extra || {}) })] : d.records })),
             deleteVehicle: placa => commit(d => ({ ...d, vehicles: d.vehicles.filter(v => v.placa !== placa) })),
             salir: async () => { if (outbox.length && !window.__pjSalir) {
                 window.__pjSalir = true;
