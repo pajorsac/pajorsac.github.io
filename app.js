@@ -153,7 +153,7 @@
     const DOC_KEYS = DOCS.map(d => d[0]);
     const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
     const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
-    const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
+    const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
     const COLORS = {
         verde: { icon: 'text-emerald-600', card: 'border-emerald-300 bg-emerald-50', dot: 'bg-emerald-500', text: 'text-emerald-800', chip: 'bg-emerald-600 text-white', label: 'Óptimo' },
         ambar: { icon: 'text-amber-600', card: 'border-amber-300 bg-amber-50', dot: 'bg-amber-500', text: 'text-amber-900', chip: 'bg-amber-500 text-slate-950', label: 'Próximo' },
@@ -275,6 +275,83 @@
     }
     // Última acta de entrega a esta persona (para comparar al recibir la unidad).
     const ultimaEntregaA = (placa, records, nombre) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.modo !== 'devolucion' && norm(r.entregaA) === norm(nombre)).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
+    /* ---------- vigencia de conductores (quién manejaba cada unidad) ---------- */
+    const DIA_MS = 86400000;
+    const iniDia = iso => new Date(iso + 'T00:00:00-05:00').getTime(); // hora de Lima
+    const finDia = iso => iniDia(iso) + DIA_MS - 1;
+    const diaLima = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10);
+    // Une contratos (renovaciones sin hueco = un solo periodo), periodos manuales y la hora de las actas.
+    function lineaConductores(placa, periodos, records) {
+        const recs = records.filter(r => r.placa === placa && !r.anulado);
+        const segs = [];
+        (periodos || []).filter(p => p.placa === placa).map(p => ({ persona: p.persona, conductor: p.conductor, desde: iniDia(p.inicio), hasta: finDia(p.terminado_fecha || p.fin), contratos: [p.codigo], fuente: 'contrato' }))
+            .sort((a, b) => a.desde - b.desde).forEach(sg => {
+            const prev = segs[segs.length - 1];
+            if (prev && (prev.persona === sg.persona || norm(prev.conductor) === norm(sg.conductor)) && sg.desde <= prev.hasta + DIA_MS + 1) {
+                prev.hasta = Math.max(prev.hasta, sg.hasta);
+                prev.contratos.push(...sg.contratos);
+            }
+            else
+                segs.push(sg);
+        });
+        recs.filter(r => r.tipo === 'asignacion' && r.desde).forEach(r => {
+            const sg = { persona: 'n:' + norm(r.conductor), conductor: r.conductor, desde: iniDia(r.desde), hasta: r.hasta ? finDia(r.hasta) : null, contratos: [], fuente: 'manual', nota: r.nota, id: r.id };
+            const mismo = segs.find(x => norm(x.conductor) === norm(sg.conductor) && sg.desde <= x.hasta + DIA_MS + 1 && (sg.hasta == null || sg.hasta >= x.desde - DIA_MS - 1));
+            if (mismo) {
+                mismo.desde = Math.min(mismo.desde, sg.desde);
+                if (sg.hasta != null)
+                    mismo.hasta = Math.max(mismo.hasta, sg.hasta);
+                mismo.manual = true;
+            }
+            else
+                segs.push(sg);
+        });
+        segs.sort((a, b) => a.desde - b.desde);
+        // las actas fijan la hora exacta del cambio
+        const actas = recs.filter(r => r.tipo === 'entrega').map(r => ({ r, t: new Date(r.fecha).getTime() }));
+        segs.forEach(sg => {
+            const ent = actas.filter(a => a.r.modo !== 'devolucion' && norm(a.r.entregaA) === norm(sg.conductor) && Math.abs(a.t - sg.desde) <= 3 * DIA_MS).sort((a, b) => a.t - b.t)[0];
+            if (ent) {
+                sg.desde = ent.t;
+                sg.horaIni = true;
+                sg.actaIni = ent.r;
+            }
+        });
+        // periodo sin fecha de fin: llega hasta que empieza el siguiente (ese día queda en duda si no hay acta con hora)
+        segs.forEach((sg, i) => { if (sg.hasta == null) {
+            const sig = segs.slice(i + 1).find(x => x.desde > sg.desde);
+            sg.hasta = !sig ? Infinity : sig.horaIni ? sig.desde - 1 : finDia(diaLima(sig.desde));
+            if (sig && sig.horaIni)
+                sg.horaFin = true;
+            sg.abierto = true;
+        } });
+        segs.forEach(sg => {
+            const dev = actas.filter(a => a.r.modo === 'devolucion' && norm(a.r.conductor) === norm(sg.conductor) && a.t >= sg.desde && a.t <= (sg.hasta === Infinity ? Date.now() : sg.hasta) + 3 * DIA_MS).sort((a, b) => a.t - b.t)[0];
+            if (dev) {
+                sg.hasta = dev.t;
+                sg.horaFin = true;
+                sg.actaFin = dev.r;
+            }
+        });
+        return segs;
+    }
+    // ¿Quién manejaba en el instante t? estado: seguro | dudoso (día de cambio sin hora) | sin (nadie asignado)
+    function responsableEn(segs, t, records, placa) {
+        const dia = diaLima(t);
+        const tocan = segs.filter(s => diaLima(s.desde) <= dia && (s.hasta === Infinity || diaLima(s.hasta) >= dia));
+        const dentro = segs.filter(s => t >= s.desde && t <= s.hasta);
+        const sinHora = tocan.filter(s => (diaLima(s.desde) === dia && !s.horaIni) || (s.hasta !== Infinity && diaLima(s.hasta) === dia && !s.horaFin));
+        const mant = (records || []).find(r => r.placa === placa && !r.anulado && r.tipo === 'mantenimiento' && diaLima(new Date(r.fecha).getTime()) === dia) || null;
+        const personas = [...new Map(tocan.map(s => [norm(s.conductor), s])).values()];
+        if (dentro.length === 1 && !(personas.length > 1 && sinHora.length))
+            return { estado: 'seguro', seg: dentro[0], candidatos: personas, mant };
+        if (personas.length > 1 || (dentro.length === 0 && personas.length))
+            return { estado: 'dudoso', seg: null, candidatos: personas, mant };
+        const antes = segs.filter(s => s.hasta < t).pop() || null, despues = segs.find(s => s.desde > t) || null;
+        return { estado: 'sin', seg: null, candidatos: [antes, despues].filter(Boolean), mant };
+    }
+    const segTxt = sg => `${fCorta(sg.desde)}${sg.horaIni ? ' ' + hhmm(sg.desde) : ''} → ${sg.hasta === Infinity ? 'a la fecha' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}`;
+    const segBase = sg => sg.contratos.length ? 'contrato ' + sg.contratos.join(' + ') : 'periodo registrado a mano';
     /* ---------- anular registros (solo Gerencia) ---------- */
     const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
     const conPlan = r => !!(r.piezaKey && (r.frecuencia || (r.tiempo && r.tiempo.n > 0)));
@@ -476,13 +553,15 @@
         if (r.tipo === 'combustible')
             return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
         if (r.tipo === 'papeleta')
-            return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}`;
+            return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}${r.notificada ? ' · notificada ' + fCorta(r.notificada + 'T12:00') : ''}`;
         if (r.tipo === 'incidente')
             return `${r.tipoIncidente} · ${r.descripcion}`;
         if (r.tipo === 'entrega')
             return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
         if (r.tipo === 'alta')
             return `Alta con ${fmt(r.km)} km`;
+        if (r.tipo === 'asignacion')
+            return `${r.conductor} · desde ${fCorta(r.desde + 'T12:00')}${r.hasta ? ' hasta ' + fCorta(r.hasta + 'T12:00') : ' (sin fecha de fin)'}${r.nota ? ' · ' + r.nota : ''}`;
         if (r.tipo === 'ajuste')
             return r.descripcion;
         return '';
@@ -784,7 +863,7 @@
                     records.push(r);
             }
         });
-        return { vehicles, records };
+        return { ...d, vehicles, records };
     }
     async function cargarTodo() {
         const vs = await sb.from('vehiculos').select('*').eq('activo', true).order('placa');
@@ -799,7 +878,14 @@
             if (r.data.length < 1000)
                 break;
         }
-        return { vehicles: vs.data.map(vFromDb), records: recs.map(rFromDb) };
+        let periodos = [];
+        try {
+            const pr = await sb.rpc('periodos_contratos');
+            if (!pr.error && pr.data)
+                periodos = pr.data;
+        }
+        catch (e) { }
+        return { vehicles: vs.data.map(vFromDb), records: recs.map(rFromDb), periodos };
     }
     function useSync() {
         const [s, setS] = useState({ pend: outbox.length, flushing });
@@ -1528,6 +1614,7 @@
                             React.createElement(Copy, { className: "w-4 h-4" }),
                             "Copiar historial como texto (CSV)"),
                         React.createElement("p", { className: "text-xs text-slate-500" }, "Los datos se guardan en la nube (Supabase). Sin se\u00F1al, se guardan en el equipo y se env\u00EDan solos al volver la conexi\u00F3n. Descargue el reporte Excel de vez en cuando como copia propia.")),
+                    React.createElement(QuienManejaba, { db: db, esGer: esGer, onOpen: onOpen, api: api, toast: toast }),
                     esGer && React.createElement(Usuarios, { acceso: acceso, toast: toast }),
                     esGer && React.createElement(EspacioUso, { online: online }),
                     React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2" },
@@ -1797,7 +1884,7 @@
                         React.createElement(MessageCircle, { className: "w-4 h-4" }),
                         "Conductor")),
                 React.createElement("div", { className: "pt-1" },
-                    React.createElement("div", { className: `grid ${esGer ? 'grid-cols-4' : 'grid-cols-3'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`, role: "tablist" }, [['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => React.createElement("button", { key: k, role: "tab", "aria-selected": vtab === k, onClick: () => cambiarVtab(k), className: `min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}` },
+                    React.createElement("div", { className: `grid ${esGer ? 'grid-cols-4' : 'grid-cols-3'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`, role: "tablist" }, [['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => React.createElement("button", { key: k, role: "tab", "aria-selected": vtab === k, onClick: () => cambiarVtab(k), className: `min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}` },
                         React.createElement(I, { className: "w-4 h-4 shrink-0" }),
                         React.createElement("span", { className: "truncate" }, l))))),
                 vtab === 'resumen' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
@@ -1874,7 +1961,8 @@
                                             React.createElement("br", null),
                                             React.createElement(Pill, { estado: c.estado })))));
                             }))))),
-                vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }) }),
+                vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }) }),
+                vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); } }),
                 vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, onActa: ini => setModal({ entrega: ini }) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
                     React.createElement(PeriodosChart, { periodos: a.periodos }),
@@ -1882,7 +1970,7 @@
                         React.createElement(GastoMensual, { meses: a.meses })))),
             modal === 'lectura' && React.createElement(LecturaForm, { v: v, db: db, onClose: close, onSave: rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); } }),
             modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); } }),
-            modal === 'comb' && React.createElement(CombForm, { v: v, a: a, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
+            modal === 'comb' && React.createElement(CombForm, { v: v, a: a, db: db, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
             modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, inicial: modal.entrega.modo ? modal.entrega : null, onClose: close, onSave: (rec, patch) => { api.addRecord(rec, patch); close(); toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Acta guardada · conductor: ' + rec.entregaA); } }),
             renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
             verFoto && React.createElement(VisorFotos, { v: v, vista: verFoto, esGer: esGer, online: online, onClose: () => setVerFoto(null), onCambio: (vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj)
@@ -1890,6 +1978,7 @@
                 else
                     delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb)
                     sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => { }); toast(obj ? 'Foto guardada' : 'Foto quitada'); } }),
+            modal && modal.responsable && React.createElement(ResponsableForm, { v: v, db: db, rec: modal.responsable, onClose: close, onSave: (resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); } }),
             modal && modal.anular && React.createElement(AnularForm, { v: v, db: db, rec: modal.anular, onClose: close, onSave: (motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); } }),
             modal && modal.corregir && React.createElement(CorregirKmForm, { v: v, db: db, rec: modal.corregir, onClose: close, onSave: (nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); } }),
             modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: () => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); } })));
@@ -2040,12 +2129,12 @@
                             React.createElement("td", { className: "text-right pl-2 font-bold nowrap" }, soles(m.total))));
                     })))))));
     }
-    function Historial({ a, esGer, onAnular, onCorregir }) {
+    function Historial({ a, esGer, onAnular, onCorregir, onResponsable }) {
         const [tipo, setTipo] = useState('todo');
         const [pieza, setPieza] = useState('');
         const [desde, setDesde] = useState('');
         const [hasta, setHasta] = useState('');
-        const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta'].includes(r.tipo)] };
+        const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta', 'asignacion'].includes(r.tipo)] };
         const piezas = [...new Set(a.recs.filter(r => r.tipo === 'mantenimiento').map(r => r.pieza))].sort();
         const lista = a.hist.filter(TIPOS[tipo][1]).filter(r => !pieza || r.pieza === pieza).filter(r => !desde || dayKey(r.fecha) >= desde).filter(r => !hasta || dayKey(r.fecha) <= hasta).slice().reverse();
         const validos = lista.filter(r => !r.anulado);
@@ -2089,13 +2178,243 @@
                 hayFiltro && React.createElement("button", { onClick: () => { setTipo('todo'); setPieza(''); setDesde(''); setHasta(''); }, className: "text-[#a87a1c] font-semibold min-h-[44px] px-2" }, "Limpiar filtros")),
             React.createElement("div", { className: "space-y-2" },
                 lista.length === 0 && React.createElement("p", { className: "text-slate-500 text-center py-6" }, "Sin registros con estos filtros."),
-                lista.slice(0, n).map(r => React.createElement(HistItem, { key: r.id, r: r, esGer: esGer, onAnular: onAnular, onCorregir: onCorregir })),
+                lista.slice(0, n).map(r => React.createElement(HistItem, { key: r.id, r: r, esGer: esGer, onAnular: onAnular, onCorregir: onCorregir, onResponsable: onResponsable })),
                 lista.length > n && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setN(n + 40) },
                     "Ver ",
                     Math.min(40, lista.length - n),
                     " m\u00E1s"))));
     }
-    function HistItem({ r, esGer, onAnular, onCorregir }) {
+    function ConductoresTab({ v, db, esGer, onGuardar }) {
+        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+        const ahora = Date.now();
+        const cubre = segs.find(s => ahora >= s.desde && ahora <= s.hasta);
+        const sinPeriodo = v.conductor && !(cubre && norm(cubre.conductor) === norm(v.conductor));
+        const [form, setForm] = useState(null);
+        const paps = db.records.filter(r => r.placa === v.placa && !r.anulado && r.tipo === 'papeleta');
+        const papsDe = sg => paps.filter(r => norm(r.conductor) === norm(sg.conductor) && new Date(r.fecha).getTime() >= sg.desde && new Date(r.fecha).getTime() <= sg.hasta);
+        return (React.createElement("section", { className: "space-y-3" },
+            React.createElement("div", { className: "flex flex-wrap items-center justify-between gap-2" },
+                React.createElement("h3", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
+                    React.createElement(Users, { className: "w-5 h-5 text-[#a87a1c]" }),
+                    "Qui\u00E9n manej\u00F3 esta unidad"),
+                esGer && React.createElement("button", { onClick: () => setForm({}), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
+                    React.createElement(Plus, { className: "w-4 h-4" }),
+                    "Agregar periodo anterior")),
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Se arma con los contratos (las renovaciones sin d\u00EDas de por medio cuentan como un solo periodo), los periodos registrados a mano y la hora de las actas de entrega y devoluci\u00F3n. Con esto la app sabe a qui\u00E9n asignar cada papeleta."),
+            sinPeriodo && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950" },
+                React.createElement("p", null,
+                    React.createElement("b", null, v.conductor),
+                    " figura como conductor actual, pero no tiene contrato en la app ni periodo registrado. Sus papeletas no se podr\u00E1n asignar solas."),
+                esGer ? React.createElement("button", { onClick: () => setForm({ conductor: v.conductor }), className: "mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold" }, "Indicar desde cu\u00E1ndo maneja") : React.createElement("p", { className: "mt-1" }, "Gerencia debe registrar su contrato o desde cu\u00E1ndo maneja.")),
+            segs.length === 0 && !sinPeriodo && React.createElement("p", { className: "text-slate-500 text-center py-6" }, "Sin conductores registrados para esta unidad."),
+            React.createElement("div", { className: "space-y-2" }, segs.slice().reverse().map((sg, i) => {
+                const pp = papsDe(sg);
+                const pend = pp.filter(r => r.estadoPapeleta === 'Pendiente de pago');
+                const vig = ahora >= sg.desde && ahora <= sg.hasta;
+                return React.createElement("div", { key: i, className: `rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}` },
+                    React.createElement("div", { className: "flex flex-wrap items-center gap-2" },
+                        React.createElement("p", { className: "font-semibold flex-1 min-w-[160px]" }, sg.conductor),
+                        vig && React.createElement(Pill, { estado: "verde" }, "Maneja ahora")),
+                    React.createElement("p", { className: "text-sm text-slate-700" }, segTxt(sg)),
+                    React.createElement("p", { className: "text-xs text-slate-500" },
+                        segBase(sg),
+                        sg.manual && sg.contratos.length ? ' + periodo anterior registrado a mano' : '',
+                        sg.actaIni ? ' · acta de entrega' : '',
+                        sg.actaFin ? ' · acta de devolución' : '',
+                        sg.nota ? ' · ' + sg.nota : ''),
+                    pp.length > 0 && React.createElement("p", { className: "text-sm mt-1" },
+                        pp.length,
+                        " papeleta",
+                        pp.length === 1 ? '' : 's',
+                        pend.length ? React.createElement(React.Fragment, null,
+                            " \u00B7 ",
+                            React.createElement("b", { className: "text-red-700" },
+                                pend.length,
+                                " pendiente",
+                                pend.length === 1 ? '' : 's',
+                                " (",
+                                soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0)),
+                                ")")) : ' · todas pagadas o en descargo'));
+            })),
+            form && React.createElement(PeriodoForm, { v: v, segs: segs, inicial: form, onClose: () => setForm(null), onSave: rec => { onGuardar(rec); setForm(null); } })));
+    }
+    function QuienManejaba({ db, esGer, onOpen, api, toast }) {
+        const placas = db.vehicles.map(v => v.placa).sort();
+        const [placa, setPlaca] = useState(placas[0] || '');
+        const [cuando, setCuando] = useState(toLocalInput(Date.now()));
+        const t = new Date(cuando).getTime();
+        const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
+        const r = placa && !isNaN(t) ? responsableEn(segsDe[placa] || [], t, db.records, placa) : null;
+        // papeletas cuyo responsable no coincide con la vigencia, o sin responsable claro
+        const revisar = useMemo(() => !esGer ? [] : db.records.filter(x => x.tipo === 'papeleta' && !x.anulado && !(x.responsable && x.responsable.tipo !== 'conductor')).map(x => {
+            const rr = responsableEn(segsDe[x.placa] || [], new Date(x.fecha).getTime(), db.records, x.placa);
+            if (rr.estado !== 'seguro' || norm(rr.seg.conductor) === norm(x.conductor))
+                return null;
+            return { x, rr };
+        }).filter(Boolean).sort((a, b) => new Date(b.x.fecha) - new Date(a.x.fecha)), [db, esGer, segsDe]);
+        const sinPeriodo = esGer ? db.vehicles.filter(v => { const sg = (segsDe[v.placa] || []).find(s => Date.now() >= s.desde && Date.now() <= s.hasta); return v.conductor && !(sg && norm(sg.conductor) === norm(v.conductor)); }) : [];
+        const [verTodo, setVerTodo] = useState(false);
+        return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
+            React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
+                React.createElement(Users, { className: "w-5 h-5 text-[#a87a1c]" }),
+                "\u00BFQui\u00E9n manejaba?"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                React.createElement("label", { className: "text-xs font-semibold text-slate-600" },
+                    "Unidad",
+                    React.createElement("select", { value: placa, onChange: e => setPlaca(e.target.value), className: inputCls + ' mt-1' }, placas.map(p => React.createElement("option", { key: p }, p)))),
+                React.createElement("label", { className: "text-xs font-semibold text-slate-600" },
+                    "Fecha y hora",
+                    React.createElement("input", { type: "datetime-local", value: cuando, onChange: e => setCuando(e.target.value), className: inputCls + ' mt-1' }))),
+            r && React.createElement("div", { className: `rounded-xl border-2 p-3 ${r.estado === 'seguro' ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}` },
+                r.estado === 'seguro' ? React.createElement(React.Fragment, null,
+                    React.createElement("p", { className: "font-display font-extrabold text-lg" }, r.seg.conductor),
+                    React.createElement("p", { className: "text-sm text-slate-700" },
+                        segTxt(r.seg),
+                        " \u00B7 ",
+                        segBase(r.seg)))
+                    : React.createElement("p", { className: "text-sm text-amber-950" },
+                        r.estado === 'dudoso' ? 'Ese día hubo cambio de conductor sin acta con hora: ' : 'Sin conductor registrado para ese momento. ',
+                        r.candidatos.length ? 'Posibles: ' + r.candidatos.map(sg => `${sg.conductor} (${segTxt(sg)})`).join(' · ') : 'No hay contratos ni periodos para esta unidad.'),
+                r.mant && React.createElement("p", { className: "text-sm text-amber-800 mt-1" },
+                    "Ese d\u00EDa hubo mantenimiento (",
+                    r.mant.pieza,
+                    "): pudo manejarla un mec\u00E1nico."),
+                React.createElement("button", { onClick: () => onOpen(placa), className: "text-sm font-semibold text-[#a87a1c] underline min-h-[40px]" },
+                    "Ver conductores de ",
+                    placa)),
+            esGer && sinPeriodo.length > 0 && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950" },
+                React.createElement("b", null, sinPeriodo.length),
+                " unidad",
+                sinPeriodo.length === 1 ? '' : 'es',
+                " con conductor actual sin contrato ni periodo registrado: ",
+                sinPeriodo.slice(0, 8).map(v => v.placa).join(', '),
+                sinPeriodo.length > 8 ? '…' : '',
+                ". Reg\u00EDstrelo en la pesta\u00F1a Conductores de cada unidad."),
+            esGer && revisar.length > 0 && React.createElement("div", { className: "space-y-2" },
+                React.createElement("h3", { className: "font-semibold" },
+                    "Papeletas por revisar (",
+                    revisar.length,
+                    ")"),
+                React.createElement("p", { className: "text-xs text-slate-500" }, "El conductor registrado no coincide con quien manejaba seg\u00FAn contratos y periodos."),
+                (verTodo ? revisar : revisar.slice(0, 6)).map(({ x, rr }) => React.createElement("div", { key: x.id, className: "rounded-xl border border-slate-200 p-2 text-sm" },
+                    React.createElement("button", { onClick: () => onOpen(x.placa), className: "text-left w-full" },
+                        React.createElement("b", null, x.placa),
+                        " \u00B7 ",
+                        fLarga(x.fecha),
+                        " \u00B7 ",
+                        soles(x.monto),
+                        React.createElement("br", null),
+                        React.createElement("span", { className: "text-slate-600" },
+                            "Registrada a: ",
+                            x.conductor || '—',
+                            " \u00B7 seg\u00FAn vigencia: ",
+                            React.createElement("b", null, rr.seg.conductor),
+                            " (",
+                            segBase(rr.seg),
+                            ")")),
+                    React.createElement("button", { onClick: () => { api.setResponsable(x, { nombre: rr.seg.conductor, tipo: 'conductor', base: segBase(rr.seg), ...(rr.seg.hasta !== Infinity && rr.seg.hasta < Date.now() ? { ex: true } : {}) }, 'Corregido según la vigencia de conductores'); toast('Papeleta asignada a ' + rr.seg.conductor); }, className: "mt-1 min-h-[40px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-xs" },
+                        "Asignar a ",
+                        rr.seg.conductor.split(' ')[0]))),
+                revisar.length > 6 && !verTodo && React.createElement("button", { onClick: () => setVerTodo(true), className: "text-sm font-semibold text-[#a87a1c] underline min-h-[40px]" },
+                    "Ver las ",
+                    revisar.length))));
+    }
+    function ResponsableForm({ v, db, rec, onClose, onSave }) {
+        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+        const r = responsableEn(segs, new Date(rec.fecha).getTime(), db.records, v.placa);
+        const pool = [...(r.seg ? [r.seg] : []), ...r.candidatos].filter((sg, i, l) => l.findIndex(x => norm(x.conductor) === norm(sg.conductor)) === i);
+        const ops = [...pool.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', base: segBase(sg), sub: `${segTxt(sg)} · ${segBase(sg)}`, ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
+            { k: 'mecanico', nombre: '', tipo: 'mecanico', base: 'elegido a mano', sub: 'Mecánico, personal de la empresa u otra persona' }, { k: 'empresa', nombre: 'Pajor SAC (empresa)', tipo: 'empresa', base: 'elegido a mano', sub: 'La asume la empresa' }];
+        const [elec, setElec] = useState('');
+        const [otro, setOtro] = useState('');
+        const [motivo, setMotivo] = useState('');
+        const [err, setErr] = useState('');
+        const submit = () => {
+            const o = ops.find(x => x.k === elec);
+            if (!o)
+                return setErr('Elija el responsable.');
+            const nombre = o.k === 'mecanico' ? otro.trim() : o.nombre;
+            if (!nombre)
+                return setErr('Escriba el nombre.');
+            if (norm(nombre) === norm(rec.conductor))
+                return setErr('Ya está asignada a esa persona.');
+            if (motivo.trim().length < 4)
+                return setErr('Escriba el motivo del cambio.');
+            onSave({ nombre, tipo: o.tipo, base: o.base, ...(o.ex ? { ex: true } : {}) }, motivo.trim());
+        };
+        return (React.createElement(Sheet, { title: `Responsable · ${v.placa}`, onClose: onClose, icon: Users },
+            React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 text-sm" },
+                React.createElement("p", { className: "font-semibold" },
+                    TIPO_LABEL[rec.tipo],
+                    " del ",
+                    fLarga(rec.fecha)),
+                React.createElement("p", { className: "text-slate-700" }, detalle(rec)),
+                React.createElement("p", { className: "text-slate-600 mt-1" },
+                    "Asignada ahora a: ",
+                    React.createElement("b", null, rec.conductor || '—'))),
+            r.estado === 'seguro' ? React.createElement("p", { className: "text-sm bg-emerald-50 border border-emerald-300 rounded-lg p-2" },
+                "Seg\u00FAn contratos y periodos, manejaba ",
+                React.createElement("b", null, r.seg.conductor),
+                ".") : React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-lg p-2" }, r.estado === 'dudoso' ? 'Ese día hubo cambio de conductor sin acta con hora.' : 'Para esa fecha no hay conductor con contrato o periodo registrado.'),
+            r.mant && React.createElement("p", { className: "text-sm text-amber-800" },
+                "Ese d\u00EDa hubo mantenimiento (",
+                r.mant.pieza,
+                ")."),
+            ops.map(o => React.createElement("button", { key: o.k, type: "button", onClick: () => { setElec(o.k); setErr(''); }, className: `w-full min-h-[52px] rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold ${elec === o.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` },
+                o.k === 'mecanico' ? 'Mecánico u otra persona' : o.nombre,
+                React.createElement("span", { className: `block text-xs font-normal ${elec === o.k ? 'text-zinc-300' : 'text-slate-500'}` },
+                    o.sub,
+                    o.ex ? ' · ya no maneja esta unidad' : ''))),
+            elec === 'mecanico' && React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls, placeholder: "Nombre de quien manejaba" }),
+            React.createElement(Field, { label: "Motivo del cambio (obligatorio)" },
+                React.createElement("input", { value: motivo, onChange: e => { setMotivo(e.target.value); setErr(''); }, className: inputCls, placeholder: "Ej.: la manejaba el mec\u00E1nico ese d\u00EDa" })),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                React.createElement(Check, { className: "w-5 h-5" }),
+                "Guardar responsable")));
+    }
+    function PeriodoForm({ v, segs, inicial, onClose, onSave }) {
+        const [conductor, setConductor] = useState(inicial.conductor || '');
+        const [desde, setDesde] = useState('');
+        const [hasta, setHasta] = useState('');
+        const [nota, setNota] = useState('');
+        const [err, setErr] = useState('');
+        const hoy = dayKey(new Date());
+        const submit = () => {
+            if (!conductor.trim())
+                return setErr('Escriba el nombre del conductor.');
+            if (!desde)
+                return setErr('Indique desde cuándo manejó (aunque sea aproximado).');
+            if (desde > hoy || (hasta && hasta > hoy))
+                return setErr('Las fechas no pueden ser futuras.');
+            if (hasta && hasta < desde)
+                return setErr('La fecha final no puede ser anterior a la inicial.');
+            if (nota.trim().length < 4)
+                return setErr('Escriba de dónde sale el dato (ej.: contrato en papel, recuerdo de Gerencia).');
+            const a0 = iniDia(desde), a1 = hasta ? finDia(hasta) : Date.now();
+            const cruce = segs.find(sg => norm(sg.conductor) !== norm(conductor) && a0 <= sg.hasta && a1 >= sg.desde && !sg.abierto);
+            if (cruce)
+                return setErr(`Se cruza con ${cruce.conductor} (${segTxt(cruce)}). Ajuste las fechas.`);
+            onSave({ id: uid(), tipo: 'asignacion', placa: v.placa, conductor: conductor.trim(), fecha: new Date(a0).toISOString(), desde, hasta: hasta || null, nota: nota.trim() });
+        };
+        return (React.createElement(Sheet, { title: `Periodo de conductor · ${v.placa}`, onClose: onClose, icon: Users },
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Para quien manej\u00F3 antes de tener contrato en la app. Si no sabe la fecha exacta, ponga la m\u00E1s aproximada y expl\u00EDquelo en la nota."),
+            React.createElement(Field, { label: "Conductor" },
+                React.createElement("input", { value: conductor, onChange: e => setConductor(e.target.value), className: inputCls, placeholder: "Nombre completo" })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Desde" },
+                    React.createElement("input", { type: "date", value: desde, max: hoy, onChange: e => { setDesde(e.target.value); setErr(''); }, className: inputCls })),
+                React.createElement(Field, { label: "Hasta (vac\u00EDo = sigue)" },
+                    React.createElement("input", { type: "date", value: hasta, max: hoy, onChange: e => { setHasta(e.target.value); setErr(''); }, className: inputCls }))),
+            React.createElement(Field, { label: "Nota (obligatoria)", hint: "De d\u00F3nde sale el dato." },
+                React.createElement("input", { value: nota, onChange: e => { setNota(e.target.value); setErr(''); }, className: inputCls, placeholder: "Ej.: contrato en papel de enero 2026" })),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                React.createElement(Check, { className: "w-5 h-5" }),
+                "Guardar periodo"),
+            React.createElement("p", { className: "text-xs text-slate-500" }, "Si se equivoca, an\u00FAlelo desde el Historial y reg\u00EDstrelo de nuevo.")));
+    }
+    function HistItem({ r, esGer, onAnular, onCorregir, onResponsable }) {
         const [open, setOpen] = useState(false);
         const icons = { lectura: Gauge, mantenimiento: Wrench, combustible: Fuel, papeleta: Receipt, incidente: AlertTriangle, entrega: ArrowLeftRight, alta: Car, ajuste: Settings2 };
         const I = r.anulado ? Ban : icons[r.tipo] || FileText;
@@ -2133,6 +2452,9 @@
                     r.tipo === 'lectura' && onCorregir && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onCorregir(r) },
                         React.createElement(Gauge, { className: "w-5 h-5" }),
                         "Corregir KM"),
+                    (r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onResponsable(r) },
+                        React.createElement(Users, { className: "w-5 h-5" }),
+                        "Cambiar responsable"),
                     React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px] text-red-700", onClick: () => onAnular(r) },
                         React.createElement(Ban, { className: "w-5 h-5" }),
                         "Anular registro"))))));
@@ -2586,7 +2908,7 @@
                 React.createElement(Check, { className: "w-5 h-5" }),
                 "Guardar mantenimiento"))));
     }
-    function CombForm({ v, a, onClose, onSave }) {
+    function CombForm({ v, a, db, onClose, onSave }) {
         const [tab, setTab] = useState('comb');
         const [err, setErr] = useState('');
         const [fecha, setFecha] = useState(toLocalInput(Date.now()));
@@ -2606,11 +2928,32 @@
         const prom = rendPrev.length ? rendPrev.reduce((s, x) => s + x.valor, 0) / rendPrev.length : null;
         const rendNuevo = ultima && Number(gal) > 0 && Number(km) > ultima.km ? (Number(km) - ultima.km) / Number(gal) : null;
         const caida = rendNuevo && prom ? (prom - rendNuevo) / prom : 0;
+        const [notif, setNotif] = useState('');
+        const [elec, setElec] = useState('');
+        const [otro, setOtro] = useState('');
+        const [cambiar, setCambiar] = useState(false);
+        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+        const conResp = tab === 'pap' || tab === 'inc';
+        const resp = conResp && !isNaN(t) ? responsableEn(segs, t, db.records, v.placa) : null;
+        useEffect(() => { setElec(''); setCambiar(false); }, [fecha, tab]);
+        const opciones = !resp ? [] : [...resp.candidatos.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', sub: `${segTxt(sg)} · ${segBase(sg)}`, base: segBase(sg), ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
+            ...(v.conductor && !resp.candidatos.some(sg => norm(sg.conductor) === norm(v.conductor)) ? [{ k: 'actual', nombre: v.conductor, tipo: 'conductor', sub: 'Conductor actual · sin contrato ni periodo registrado para esa fecha', base: 'conductor actual sin periodo' }] : []),
+            { k: 'mecanico', nombre: '', tipo: 'mecanico', sub: 'Mecánico, personal de la empresa u otra persona', base: 'elegido a mano' },
+            { k: 'empresa', nombre: 'Pajor SAC (empresa)', tipo: 'empresa', sub: 'La asume la empresa', base: 'elegido a mano' }];
+        const auto = resp && resp.estado === 'seguro' && !cambiar ? { nombre: resp.seg.conductor, tipo: 'conductor', base: segBase(resp.seg), ex: resp.seg.hasta !== Infinity && resp.seg.hasta < Date.now() } : null;
+        const elegido = auto || (elec === 'mecanico' ? { nombre: otro.trim(), tipo: 'mecanico', base: 'elegido a mano' } : opciones.find(o => o.k === elec) || null);
         const base = () => ({ id: uid(), placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString() });
         const submit = () => {
             setErr('');
             if (isNaN(t) || t > Date.now() + 5 * 60000)
                 return setErr('Fecha inválida.');
+            if (conResp) {
+                if (!elegido)
+                    return setErr('Elija quién es el responsable.');
+                if (elegido.tipo === 'mecanico' && !elegido.nombre)
+                    return setErr('Escriba el nombre de quien manejaba.');
+            }
+            const rsp = conResp ? { conductor: elegido.nombre, responsable: { nombre: elegido.nombre, tipo: elegido.tipo, base: auto ? elegido.base : `${elegido.base}${resp.estado !== 'seguro' ? ' (' + (resp.estado === 'dudoso' ? 'día de cambio' : 'sin conductor asignado') + ')' : ''}`, ...(elegido.ex ? { ex: true } : {}) } } : {};
             if (tab === 'comb') {
                 if (!Number(km) || (ultima && Number(km) < ultima.km))
                     return setErr('KM inválido: debe ser mayor a la carga anterior.');
@@ -2621,11 +2964,11 @@
             if (tab === 'pap') {
                 if (monto === '' || !desc.trim())
                     return setErr('Ingrese monto y descripción de la papeleta.');
-                return onSave({ ...base(), tipo: 'papeleta', monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto });
+                return onSave({ ...base(), ...rsp, tipo: 'papeleta', monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto, ...(notif ? { notificada: notif } : {}) });
             }
             if (!desc.trim())
                 return setErr('Describa el incidente.');
-            onSave({ ...base(), tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
+            onSave({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
         };
         return (React.createElement(Sheet, { title: `Combustible e incidencias · ${v.placa}`, onClose: onClose, icon: Fuel },
             React.createElement("div", { className: "grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl" }, [['comb', 'Combustible'], ['pap', 'Papeleta'], ['inc', 'Incidente']].map(([k, l]) => React.createElement("button", { key: k, onClick: () => { setTab(k); setErr(''); setDesc(''); }, className: `min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}` }, l))),
@@ -2663,7 +3006,39 @@
                     React.createElement("select", { value: tipoInc, onChange: e => setTipoInc(e.target.value), className: inputCls }, ['Choque leve', 'Pinchazo', 'Falla mecánica en ruta', 'Robo / asalto', 'Intervención policial', 'Otro'].map(s => React.createElement("option", { key: s }, s)))),
                 React.createElement(Field, { label: "Descripci\u00F3n" },
                     React.createElement("textarea", { value: desc, onChange: e => setDesc(e.target.value), rows: 3, className: inputCls + ' py-2' }))),
-            React.createElement(FechaField, { value: fecha, onChange: setFecha }),
+            tab === 'comb' ? React.createElement(FechaField, { value: fecha, onChange: setFecha }) : React.createElement(Field, { label: tab === 'pap' ? 'Fecha y hora de la infracción' : 'Fecha y hora del incidente', hint: tab === 'pap' ? 'La que figura en la papeleta como fecha de la infracción: con ella se sabe quién manejaba.' : 'Cuándo ocurrió: con ella se sabe quién manejaba.' },
+                React.createElement("input", { type: "datetime-local", value: fecha, max: toLocalInput(Date.now()), onChange: e => setFecha(e.target.value), className: inputCls })),
+            tab === 'pap' && React.createElement(Field, { label: "Fecha de notificaci\u00F3n (opcional)", hint: "Cuando les lleg\u00F3 o la vieron en el SAT. Sirve para controlar plazos de pago." },
+                React.createElement("input", { type: "date", value: notif, max: dayKey(new Date()), onChange: e => setNotif(e.target.value), className: inputCls })),
+            resp && React.createElement("div", { className: "space-y-2" },
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "Responsable"),
+                auto && React.createElement("div", { className: "rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3" },
+                    React.createElement("p", { className: "font-display font-extrabold text-lg" }, auto.nombre),
+                    React.createElement("p", { className: "text-sm text-slate-700" },
+                        "Manejaba la unidad: ",
+                        segTxt(resp.seg),
+                        " \u00B7 ",
+                        segBase(resp.seg)),
+                    auto.ex && React.createElement("p", { className: "text-sm text-amber-800 font-semibold mt-1" },
+                        "Ya no maneja esta unidad (hasta ",
+                        fCorta(resp.seg.hasta),
+                        "). Revise su garant\u00EDa o c\u00F3brele aparte."),
+                    resp.mant && React.createElement("p", { className: "text-sm text-amber-800 mt-1" },
+                        "Ese d\u00EDa la unidad tuvo mantenimiento (",
+                        resp.mant.pieza,
+                        resp.mant.taller ? ', ' + resp.mant.taller : '',
+                        "). Si la manejaba un mec\u00E1nico, cambie el responsable."),
+                    React.createElement("button", { type: "button", onClick: () => setCambiar(true), className: "text-sm font-semibold text-[#a87a1c] underline min-h-[40px]" }, "Cambiar responsable")),
+                !auto && React.createElement(React.Fragment, null,
+                    resp.estado !== 'seguro' && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900" },
+                        resp.estado === 'dudoso' ? 'Ese día hubo cambio de conductor y no hay acta con la hora. Elija quién manejaba.' : 'Para esa fecha no hay un conductor con contrato o periodo registrado. Elija quién manejaba.',
+                        resp.mant ? ` Ese día también hubo mantenimiento (${resp.mant.pieza}).` : ''),
+                    opciones.map(o => React.createElement("button", { key: o.k, type: "button", onClick: () => setElec(o.k), className: `w-full min-h-[52px] rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold ${elec === o.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` },
+                        o.k === 'mecanico' ? 'Mecánico u otra persona' : o.nombre,
+                        React.createElement("span", { className: `block text-xs font-normal ${elec === o.k ? 'text-zinc-300' : 'text-slate-500'}` },
+                            o.sub,
+                            o.ex ? ' · ya no maneja esta unidad' : ''))),
+                    elec === 'mecanico' && React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls, placeholder: "Nombre de quien manejaba" }))),
             React.createElement(PhotoInput, { label: tab === 'comb' ? 'Foto del voucher (opcional)' : 'Foto (opcional)', value: foto, onChange: setFoto }),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
@@ -4316,6 +4691,7 @@
             addLecturas: recs => commit(d => ({ ...d, records: [...d.records, ...recs.map(firma)], vehicles: bumpKm(d.vehicles, recs) })),
             addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
             addMant: rec => commit(d => { const v = d.vehicles.find(x => x.placa === rec.placa); const aplica = rec.estado !== 'pendiente'; const r2 = aplica && v ? { ...rec, previo: fotoPrevia(v, rec) } : rec; return { ...d, records: [...d.records, firma(r2)], vehicles: aplica ? applyMant(d.vehicles, rec) : d.vehicles }; }),
+            setResponsable: (rec, resp, motivo) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, conductor: resp.nombre, responsable: resp, cambiosResponsable: [...(r.cambiosResponsable || []), { antes: r.conductor || '', despues: resp.nombre, motivo, por: yo, en: new Date().toISOString() }] } : r) })),
             anularRegistro: (rec, motivo, elec = {}) => commit(d => {
                 const actual = d.records.find(r => r.id === rec.id);
                 if (!actual || actual.anulado)

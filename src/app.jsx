@@ -140,7 +140,7 @@ const CATEGORIAS = {
 const DOC_KEYS = DOCS.map(d => d[0]);
 const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
 const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
-const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos' };
+const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
 const COLORS = {
   verde: { icon: 'text-emerald-600', card: 'border-emerald-300 bg-emerald-50', dot: 'bg-emerald-500', text: 'text-emerald-800', chip: 'bg-emerald-600 text-white', label: 'Óptimo' },
   ambar: { icon: 'text-amber-600', card: 'border-amber-300 bg-amber-50', dot: 'bg-amber-500', text: 'text-amber-900', chip: 'bg-amber-500 text-slate-950', label: 'Próximo' },
@@ -242,6 +242,57 @@ function actaPendienteDe(v, records) {
 }
 // Última acta de entrega a esta persona (para comparar al recibir la unidad).
 const ultimaEntregaA = (placa, records, nombre) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.modo !== 'devolucion' && norm(r.entregaA) === norm(nombre)).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
+
+/* ---------- vigencia de conductores (quién manejaba cada unidad) ---------- */
+const DIA_MS = 86400000;
+const iniDia = iso => new Date(iso + 'T00:00:00-05:00').getTime(); // hora de Lima
+const finDia = iso => iniDia(iso) + DIA_MS - 1;
+const diaLima = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10);
+// Une contratos (renovaciones sin hueco = un solo periodo), periodos manuales y la hora de las actas.
+function lineaConductores(placa, periodos, records) {
+  const recs = records.filter(r => r.placa === placa && !r.anulado);
+  const segs = [];
+  (periodos || []).filter(p => p.placa === placa).map(p => ({ persona: p.persona, conductor: p.conductor, desde: iniDia(p.inicio), hasta: finDia(p.terminado_fecha || p.fin), contratos: [p.codigo], fuente: 'contrato' }))
+    .sort((a, b) => a.desde - b.desde).forEach(sg => {
+      const prev = segs[segs.length - 1];
+      if (prev && (prev.persona === sg.persona || norm(prev.conductor) === norm(sg.conductor)) && sg.desde <= prev.hasta + DIA_MS + 1) { prev.hasta = Math.max(prev.hasta, sg.hasta); prev.contratos.push(...sg.contratos); }
+      else segs.push(sg);
+    });
+  recs.filter(r => r.tipo === 'asignacion' && r.desde).forEach(r => {
+    const sg = { persona: 'n:' + norm(r.conductor), conductor: r.conductor, desde: iniDia(r.desde), hasta: r.hasta ? finDia(r.hasta) : null, contratos: [], fuente: 'manual', nota: r.nota, id: r.id };
+    const mismo = segs.find(x => norm(x.conductor) === norm(sg.conductor) && sg.desde <= x.hasta + DIA_MS + 1 && (sg.hasta == null || sg.hasta >= x.desde - DIA_MS - 1));
+    if (mismo) { mismo.desde = Math.min(mismo.desde, sg.desde); if (sg.hasta != null) mismo.hasta = Math.max(mismo.hasta, sg.hasta); mismo.manual = true; } else segs.push(sg);
+  });
+  segs.sort((a, b) => a.desde - b.desde);
+  // las actas fijan la hora exacta del cambio
+  const actas = recs.filter(r => r.tipo === 'entrega').map(r => ({ r, t: new Date(r.fecha).getTime() }));
+  segs.forEach(sg => {
+    const ent = actas.filter(a => a.r.modo !== 'devolucion' && norm(a.r.entregaA) === norm(sg.conductor) && Math.abs(a.t - sg.desde) <= 3 * DIA_MS).sort((a, b) => a.t - b.t)[0];
+    if (ent) { sg.desde = ent.t; sg.horaIni = true; sg.actaIni = ent.r; }
+  });
+  // periodo sin fecha de fin: llega hasta que empieza el siguiente (ese día queda en duda si no hay acta con hora)
+  segs.forEach((sg, i) => { if (sg.hasta == null) { const sig = segs.slice(i + 1).find(x => x.desde > sg.desde); sg.hasta = !sig ? Infinity : sig.horaIni ? sig.desde - 1 : finDia(diaLima(sig.desde)); if (sig && sig.horaIni) sg.horaFin = true; sg.abierto = true; } });
+  segs.forEach(sg => {
+    const dev = actas.filter(a => a.r.modo === 'devolucion' && norm(a.r.conductor) === norm(sg.conductor) && a.t >= sg.desde && a.t <= (sg.hasta === Infinity ? Date.now() : sg.hasta) + 3 * DIA_MS).sort((a, b) => a.t - b.t)[0];
+    if (dev) { sg.hasta = dev.t; sg.horaFin = true; sg.actaFin = dev.r; }
+  });
+  return segs;
+}
+// ¿Quién manejaba en el instante t? estado: seguro | dudoso (día de cambio sin hora) | sin (nadie asignado)
+function responsableEn(segs, t, records, placa) {
+  const dia = diaLima(t);
+  const tocan = segs.filter(s => diaLima(s.desde) <= dia && (s.hasta === Infinity || diaLima(s.hasta) >= dia));
+  const dentro = segs.filter(s => t >= s.desde && t <= s.hasta);
+  const sinHora = tocan.filter(s => (diaLima(s.desde) === dia && !s.horaIni) || (s.hasta !== Infinity && diaLima(s.hasta) === dia && !s.horaFin));
+  const mant = (records || []).find(r => r.placa === placa && !r.anulado && r.tipo === 'mantenimiento' && diaLima(new Date(r.fecha).getTime()) === dia) || null;
+  const personas = [...new Map(tocan.map(s => [norm(s.conductor), s])).values()];
+  if (dentro.length === 1 && !(personas.length > 1 && sinHora.length)) return { estado: 'seguro', seg: dentro[0], candidatos: personas, mant };
+  if (personas.length > 1 || (dentro.length === 0 && personas.length)) return { estado: 'dudoso', seg: null, candidatos: personas, mant };
+  const antes = segs.filter(s => s.hasta < t).pop() || null, despues = segs.find(s => s.desde > t) || null;
+  return { estado: 'sin', seg: null, candidatos: [antes, despues].filter(Boolean), mant };
+}
+const segTxt = sg => `${fCorta(sg.desde)}${sg.horaIni ? ' ' + hhmm(sg.desde) : ''} → ${sg.hasta === Infinity ? 'a la fecha' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}`;
+const segBase = sg => sg.contratos.length ? 'contrato ' + sg.contratos.join(' + ') : 'periodo registrado a mano';
 
 /* ---------- anular registros (solo Gerencia) ---------- */
 const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
@@ -396,10 +447,11 @@ function detalle(r) {
   if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
-  if (r.tipo === 'papeleta') return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}`;
+  if (r.tipo === 'papeleta') return `${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}${r.notificada ? ' · notificada ' + fCorta(r.notificada + 'T12:00') : ''}`;
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
   if (r.tipo === 'entrega') return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'alta') return `Alta con ${fmt(r.km)} km`;
+  if (r.tipo === 'asignacion') return `${r.conductor} · desde ${fCorta(r.desde + 'T12:00')}${r.hasta ? ' hasta ' + fCorta(r.hasta + 'T12:00') : ' (sin fecha de fin)'}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'ajuste') return r.descripcion;
   return '';
 }
@@ -612,7 +664,7 @@ function aplicarPendientes(d) {
     else if (op.t === 'vdel') vehicles = vehicles.filter(x => x.placa !== op.placa);
     else { const r = rFromDb({ ...op.row, registrado_por: '' }); const i = records.findIndex(x => x.id === r.id); if (i >= 0) records[i] = { ...r, registradoPor: records[i].registradoPor }; else records.push(r); }
   });
-  return { vehicles, records };
+  return { ...d, vehicles, records };
 }
 async function cargarTodo() {
   const vs = await sb.from('vehiculos').select('*').eq('activo', true).order('placa');
@@ -623,7 +675,9 @@ async function cargarTodo() {
     if (r.error) throw r.error;
     recs = recs.concat(r.data); if (r.data.length < 1000) break;
   }
-  return { vehicles: vs.data.map(vFromDb), records: recs.map(rFromDb) };
+  let periodos = [];
+  try { const pr = await sb.rpc('periodos_contratos'); if (!pr.error && pr.data) periodos = pr.data; } catch (e) {}
+  return { vehicles: vs.data.map(vFromDb), records: recs.map(rFromDb), periodos };
 }
 function useSync() {
   const [s, setS] = useState({ pend: outbox.length, flushing });
@@ -1110,6 +1164,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
           <p className="text-xs text-slate-500">Los datos se guardan en la nube (Supabase). Sin señal, se guardan en el equipo y se envían solos al volver la conexión. Descargue el reporte Excel de vez en cuando como copia propia.</p>
         </section>
 
+        <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
+
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
 
         {esGer && <EspacioUso online={online} />}
@@ -1308,7 +1364,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
         <div className="pt-1">
           <div className={`grid ${esGer ? 'grid-cols-4' : 'grid-cols-3'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
-            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="truncate">{l}</span></button>)}
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`min-h-[48px] rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="truncate">{l}</span></button>)}
           </div>
         </div>
 
@@ -1362,7 +1418,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </section>
         </div>
         </div>}
-        {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} />}
+        {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} onResponsable={r => setModal({ responsable: r })} />}
+        {vtab === 'conductores' && <ConductoresTab v={v} db={db} esGer={esGer} onGuardar={rec => { api.addRecord(rec); toast('Periodo guardado'); }} />}
         {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} onActa={ini => setModal({ entrega: ini })} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
@@ -1373,10 +1430,11 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
-      {modal === 'comb' && <CombForm v={v} a={a} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
+      {modal === 'comb' && <CombForm v={v} a={a} db={db} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => { api.addRecord(rec, patch); close(); toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Acta guardada · conductor: ' + rec.entregaA); }} />}
       {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
+      {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
       {modal && modal.corregir && <CorregirKmForm v={v} db={db} rec={modal.corregir} onClose={close} onSave={(nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); }} />}
       {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={() => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); }} />}
@@ -1480,9 +1538,9 @@ function GastoMensual({ meses }) {
   );
 }
 
-function Historial({ a, esGer, onAnular, onCorregir }) {
+function Historial({ a, esGer, onAnular, onCorregir, onResponsable }) {
   const [tipo, setTipo] = useState('todo'); const [pieza, setPieza] = useState(''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState('');
-  const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta'].includes(r.tipo)] };
+  const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta', 'asignacion'].includes(r.tipo)] };
   const piezas = [...new Set(a.recs.filter(r => r.tipo === 'mantenimiento').map(r => r.pieza))].sort();
   const lista = a.hist.filter(TIPOS[tipo][1]).filter(r => !pieza || r.pieza === pieza).filter(r => !desde || dayKey(r.fecha) >= desde).filter(r => !hasta || dayKey(r.fecha) <= hasta).slice().reverse();
   const validos = lista.filter(r => !r.anulado); const nAnul = lista.length - validos.length;
@@ -1506,14 +1564,145 @@ function Historial({ a, esGer, onAnular, onCorregir }) {
       </div>
       <div className="space-y-2">
         {lista.length === 0 && <p className="text-slate-500 text-center py-6">Sin registros con estos filtros.</p>}
-        {lista.slice(0, n).map(r => <HistItem key={r.id} r={r} esGer={esGer} onAnular={onAnular} onCorregir={onCorregir} />)}
+        {lista.slice(0, n).map(r => <HistItem key={r.id} r={r} esGer={esGer} onAnular={onAnular} onCorregir={onCorregir} onResponsable={onResponsable} />)}
         {lista.length > n && <Btn variant="ghost" className="w-full" onClick={() => setN(n + 40)}>Ver {Math.min(40, lista.length - n)} más</Btn>}
       </div>
     </section>
   );
 }
 
-function HistItem({ r, esGer, onAnular, onCorregir }) {
+function ConductoresTab({ v, db, esGer, onGuardar }) {
+  const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+  const ahora = Date.now();
+  const cubre = segs.find(s => ahora >= s.desde && ahora <= s.hasta);
+  const sinPeriodo = v.conductor && !(cubre && norm(cubre.conductor) === norm(v.conductor));
+  const [form, setForm] = useState(null);
+  const paps = db.records.filter(r => r.placa === v.placa && !r.anulado && r.tipo === 'papeleta');
+  const papsDe = sg => paps.filter(r => norm(r.conductor) === norm(sg.conductor) && new Date(r.fecha).getTime() >= sg.desde && new Date(r.fecha).getTime() <= sg.hasta);
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Quién manejó esta unidad</h3>
+        {esGer && <button onClick={() => setForm({})} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar periodo anterior</button>}
+      </div>
+      <p className="text-sm text-slate-600">Se arma con los contratos (las renovaciones sin días de por medio cuentan como un solo periodo), los periodos registrados a mano y la hora de las actas de entrega y devolución. Con esto la app sabe a quién asignar cada papeleta.</p>
+      {sinPeriodo && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
+        <p><b>{v.conductor}</b> figura como conductor actual, pero no tiene contrato en la app ni periodo registrado. Sus papeletas no se podrán asignar solas.</p>
+        {esGer ? <button onClick={() => setForm({ conductor: v.conductor })} className="mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold">Indicar desde cuándo maneja</button> : <p className="mt-1">Gerencia debe registrar su contrato o desde cuándo maneja.</p>}
+      </div>}
+      {segs.length === 0 && !sinPeriodo && <p className="text-slate-500 text-center py-6">Sin conductores registrados para esta unidad.</p>}
+      <div className="space-y-2">{segs.slice().reverse().map((sg, i) => { const pp = papsDe(sg); const pend = pp.filter(r => r.estadoPapeleta === 'Pendiente de pago'); const vig = ahora >= sg.desde && ahora <= sg.hasta;
+        return <div key={i} className={`rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+          <div className="flex flex-wrap items-center gap-2"><p className="font-semibold flex-1 min-w-[160px]">{sg.conductor}</p>{vig && <Pill estado="verde">Maneja ahora</Pill>}</div>
+          <p className="text-sm text-slate-700">{segTxt(sg)}</p>
+          <p className="text-xs text-slate-500">{segBase(sg)}{sg.manual && sg.contratos.length ? ' + periodo anterior registrado a mano' : ''}{sg.actaIni ? ' · acta de entrega' : ''}{sg.actaFin ? ' · acta de devolución' : ''}{sg.nota ? ' · ' + sg.nota : ''}</p>
+          {pp.length > 0 && <p className="text-sm mt-1">{pp.length} papeleta{pp.length === 1 ? '' : 's'}{pend.length ? <> · <b className="text-red-700">{pend.length} pendiente{pend.length === 1 ? '' : 's'} ({soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</b></> : ' · todas pagadas o en descargo'}</p>}
+        </div>; })}</div>
+      {form && <PeriodoForm v={v} segs={segs} inicial={form} onClose={() => setForm(null)} onSave={rec => { onGuardar(rec); setForm(null); }} />}
+    </section>
+  );
+}
+
+function QuienManejaba({ db, esGer, onOpen, api, toast }) {
+  const placas = db.vehicles.map(v => v.placa).sort();
+  const [placa, setPlaca] = useState(placas[0] || ''); const [cuando, setCuando] = useState(toLocalInput(Date.now()));
+  const t = new Date(cuando).getTime();
+  const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
+  const r = placa && !isNaN(t) ? responsableEn(segsDe[placa] || [], t, db.records, placa) : null;
+  // papeletas cuyo responsable no coincide con la vigencia, o sin responsable claro
+  const revisar = useMemo(() => !esGer ? [] : db.records.filter(x => x.tipo === 'papeleta' && !x.anulado && !(x.responsable && x.responsable.tipo !== 'conductor')).map(x => {
+    const rr = responsableEn(segsDe[x.placa] || [], new Date(x.fecha).getTime(), db.records, x.placa);
+    if (rr.estado !== 'seguro' || norm(rr.seg.conductor) === norm(x.conductor)) return null;
+    return { x, rr };
+  }).filter(Boolean).sort((a, b) => new Date(b.x.fecha) - new Date(a.x.fecha)), [db, esGer, segsDe]);
+  const sinPeriodo = esGer ? db.vehicles.filter(v => { const sg = (segsDe[v.placa] || []).find(s => Date.now() >= s.desde && Date.now() <= s.hasta); return v.conductor && !(sg && norm(sg.conductor) === norm(v.conductor)); }) : [];
+  const [verTodo, setVerTodo] = useState(false);
+  return (
+    <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />¿Quién manejaba?</h2>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-xs font-semibold text-slate-600">Unidad<select value={placa} onChange={e => setPlaca(e.target.value)} className={inputCls + ' mt-1'}>{placas.map(p => <option key={p}>{p}</option>)}</select></label>
+        <label className="text-xs font-semibold text-slate-600">Fecha y hora<input type="datetime-local" value={cuando} onChange={e => setCuando(e.target.value)} className={inputCls + ' mt-1'} /></label>
+      </div>
+      {r && <div className={`rounded-xl border-2 p-3 ${r.estado === 'seguro' ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
+        {r.estado === 'seguro' ? <><p className="font-display font-extrabold text-lg">{r.seg.conductor}</p><p className="text-sm text-slate-700">{segTxt(r.seg)} · {segBase(r.seg)}</p></>
+          : <p className="text-sm text-amber-950">{r.estado === 'dudoso' ? 'Ese día hubo cambio de conductor sin acta con hora: ' : 'Sin conductor registrado para ese momento. '}{r.candidatos.length ? 'Posibles: ' + r.candidatos.map(sg => `${sg.conductor} (${segTxt(sg)})`).join(' · ') : 'No hay contratos ni periodos para esta unidad.'}</p>}
+        {r.mant && <p className="text-sm text-amber-800 mt-1">Ese día hubo mantenimiento ({r.mant.pieza}): pudo manejarla un mecánico.</p>}
+        <button onClick={() => onOpen(placa)} className="text-sm font-semibold text-[#a87a1c] underline min-h-[40px]">Ver conductores de {placa}</button>
+      </div>}
+      {esGer && sinPeriodo.length > 0 && <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950"><b>{sinPeriodo.length}</b> unidad{sinPeriodo.length === 1 ? '' : 'es'} con conductor actual sin contrato ni periodo registrado: {sinPeriodo.slice(0, 8).map(v => v.placa).join(', ')}{sinPeriodo.length > 8 ? '…' : ''}. Regístrelo en la pestaña Conductores de cada unidad.</p>}
+      {esGer && revisar.length > 0 && <div className="space-y-2">
+        <h3 className="font-semibold">Papeletas por revisar ({revisar.length})</h3>
+        <p className="text-xs text-slate-500">El conductor registrado no coincide con quien manejaba según contratos y periodos.</p>
+        {(verTodo ? revisar : revisar.slice(0, 6)).map(({ x, rr }) => <div key={x.id} className="rounded-xl border border-slate-200 p-2 text-sm">
+          <button onClick={() => onOpen(x.placa)} className="text-left w-full"><b>{x.placa}</b> · {fLarga(x.fecha)} · {soles(x.monto)}<br /><span className="text-slate-600">Registrada a: {x.conductor || '—'} · según vigencia: <b>{rr.seg.conductor}</b> ({segBase(rr.seg)})</span></button>
+          <button onClick={() => { api.setResponsable(x, { nombre: rr.seg.conductor, tipo: 'conductor', base: segBase(rr.seg), ...(rr.seg.hasta !== Infinity && rr.seg.hasta < Date.now() ? { ex: true } : {}) }, 'Corregido según la vigencia de conductores'); toast('Papeleta asignada a ' + rr.seg.conductor); }} className="mt-1 min-h-[40px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-xs">Asignar a {rr.seg.conductor.split(' ')[0]}</button>
+        </div>)}
+        {revisar.length > 6 && !verTodo && <button onClick={() => setVerTodo(true)} className="text-sm font-semibold text-[#a87a1c] underline min-h-[40px]">Ver las {revisar.length}</button>}
+      </div>}
+    </section>
+  );
+}
+
+function ResponsableForm({ v, db, rec, onClose, onSave }) {
+  const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+  const r = responsableEn(segs, new Date(rec.fecha).getTime(), db.records, v.placa);
+  const pool = [...(r.seg ? [r.seg] : []), ...r.candidatos].filter((sg, i, l) => l.findIndex(x => norm(x.conductor) === norm(sg.conductor)) === i);
+  const ops = [...pool.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', base: segBase(sg), sub: `${segTxt(sg)} · ${segBase(sg)}`, ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
+    { k: 'mecanico', nombre: '', tipo: 'mecanico', base: 'elegido a mano', sub: 'Mecánico, personal de la empresa u otra persona' }, { k: 'empresa', nombre: 'Pajor SAC (empresa)', tipo: 'empresa', base: 'elegido a mano', sub: 'La asume la empresa' }];
+  const [elec, setElec] = useState(''); const [otro, setOtro] = useState(''); const [motivo, setMotivo] = useState(''); const [err, setErr] = useState('');
+  const submit = () => {
+    const o = ops.find(x => x.k === elec); if (!o) return setErr('Elija el responsable.');
+    const nombre = o.k === 'mecanico' ? otro.trim() : o.nombre; if (!nombre) return setErr('Escriba el nombre.');
+    if (norm(nombre) === norm(rec.conductor)) return setErr('Ya está asignada a esa persona.');
+    if (motivo.trim().length < 4) return setErr('Escriba el motivo del cambio.');
+    onSave({ nombre, tipo: o.tipo, base: o.base, ...(o.ex ? { ex: true } : {}) }, motivo.trim());
+  };
+  return (
+    <Sheet title={`Responsable · ${v.placa}`} onClose={onClose} icon={Users}>
+      <div className="rounded-xl border-2 border-slate-200 p-3 text-sm"><p className="font-semibold">{TIPO_LABEL[rec.tipo]} del {fLarga(rec.fecha)}</p><p className="text-slate-700">{detalle(rec)}</p><p className="text-slate-600 mt-1">Asignada ahora a: <b>{rec.conductor || '—'}</b></p></div>
+      {r.estado === 'seguro' ? <p className="text-sm bg-emerald-50 border border-emerald-300 rounded-lg p-2">Según contratos y periodos, manejaba <b>{r.seg.conductor}</b>.</p> : <p className="text-sm bg-amber-50 border border-amber-300 rounded-lg p-2">{r.estado === 'dudoso' ? 'Ese día hubo cambio de conductor sin acta con hora.' : 'Para esa fecha no hay conductor con contrato o periodo registrado.'}</p>}
+      {r.mant && <p className="text-sm text-amber-800">Ese día hubo mantenimiento ({r.mant.pieza}).</p>}
+      {ops.map(o => <button key={o.k} type="button" onClick={() => { setElec(o.k); setErr(''); }} className={`w-full min-h-[52px] rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold ${elec === o.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{o.k === 'mecanico' ? 'Mecánico u otra persona' : o.nombre}<span className={`block text-xs font-normal ${elec === o.k ? 'text-zinc-300' : 'text-slate-500'}`}>{o.sub}{o.ex ? ' · ya no maneja esta unidad' : ''}</span></button>)}
+      {elec === 'mecanico' && <input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} placeholder="Nombre de quien manejaba" />}
+      <Field label="Motivo del cambio (obligatorio)"><input value={motivo} onChange={e => { setMotivo(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: la manejaba el mecánico ese día" /></Field>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar responsable</Btn>
+    </Sheet>
+  );
+}
+
+function PeriodoForm({ v, segs, inicial, onClose, onSave }) {
+  const [conductor, setConductor] = useState(inicial.conductor || ''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState(''); const [nota, setNota] = useState(''); const [err, setErr] = useState('');
+  const hoy = dayKey(new Date());
+  const submit = () => {
+    if (!conductor.trim()) return setErr('Escriba el nombre del conductor.');
+    if (!desde) return setErr('Indique desde cuándo manejó (aunque sea aproximado).');
+    if (desde > hoy || (hasta && hasta > hoy)) return setErr('Las fechas no pueden ser futuras.');
+    if (hasta && hasta < desde) return setErr('La fecha final no puede ser anterior a la inicial.');
+    if (nota.trim().length < 4) return setErr('Escriba de dónde sale el dato (ej.: contrato en papel, recuerdo de Gerencia).');
+    const a0 = iniDia(desde), a1 = hasta ? finDia(hasta) : Date.now();
+    const cruce = segs.find(sg => norm(sg.conductor) !== norm(conductor) && a0 <= sg.hasta && a1 >= sg.desde && !sg.abierto);
+    if (cruce) return setErr(`Se cruza con ${cruce.conductor} (${segTxt(cruce)}). Ajuste las fechas.`);
+    onSave({ id: uid(), tipo: 'asignacion', placa: v.placa, conductor: conductor.trim(), fecha: new Date(a0).toISOString(), desde, hasta: hasta || null, nota: nota.trim() });
+  };
+  return (
+    <Sheet title={`Periodo de conductor · ${v.placa}`} onClose={onClose} icon={Users}>
+      <p className="text-sm text-slate-600">Para quien manejó antes de tener contrato en la app. Si no sabe la fecha exacta, ponga la más aproximada y explíquelo en la nota.</p>
+      <Field label="Conductor"><input value={conductor} onChange={e => setConductor(e.target.value)} className={inputCls} placeholder="Nombre completo" /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Desde"><input type="date" value={desde} max={hoy} onChange={e => { setDesde(e.target.value); setErr(''); }} className={inputCls} /></Field>
+        <Field label="Hasta (vacío = sigue)"><input type="date" value={hasta} max={hoy} onChange={e => { setHasta(e.target.value); setErr(''); }} className={inputCls} /></Field>
+      </div>
+      <Field label="Nota (obligatoria)" hint="De dónde sale el dato."><input value={nota} onChange={e => { setNota(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: contrato en papel de enero 2026" /></Field>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar periodo</Btn>
+      <p className="text-xs text-slate-500">Si se equivoca, anúlelo desde el Historial y regístrelo de nuevo.</p>
+    </Sheet>
+  );
+}
+
+function HistItem({ r, esGer, onAnular, onCorregir, onResponsable }) {
   const [open, setOpen] = useState(false);
   const icons = { lectura: Gauge, mantenimiento: Wrench, combustible: Fuel, papeleta: Receipt, incidente: AlertTriangle, entrega: ArrowLeftRight, alta: Car, ajuste: Settings2 };
   const I = r.anulado ? Ban : icons[r.tipo] || FileText;
@@ -1537,6 +1726,7 @@ function HistItem({ r, esGer, onAnular, onCorregir }) {
           {(r.foto || r.firma) && <div className="flex gap-2">{r.foto && <img src={r.foto} alt="Foto" className="w-28 h-28 object-cover rounded-lg border" />}{r.firma && <img src={r.firma} alt="Firma" className="h-28 rounded-lg border bg-white" />}</div>}
           {puedeGer && <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
             {r.tipo === 'lectura' && onCorregir && <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onCorregir(r)}><Gauge className="w-5 h-5" />Corregir KM</Btn>}
+            {(r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onResponsable(r)}><Users className="w-5 h-5" />Cambiar responsable</Btn>}
             <Btn variant="ghost" className="flex-1 min-w-[150px] text-red-700" onClick={() => onAnular(r)}><Ban className="w-5 h-5" />Anular registro</Btn>
           </div>}
         </div>
@@ -1843,7 +2033,7 @@ function MantForm({ v, onClose, onSave }) {
   );
 }
 
-function CombForm({ v, a, onClose, onSave }) {
+function CombForm({ v, a, db, onClose, onSave }) {
   const [tab, setTab] = useState('comb'); const [err, setErr] = useState(''); const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [km, setKm] = useState(String(v.kmActual)); const [gal, setGal] = useState(''); const [sol, setSol] = useState(''); const [grifo, setGrifo] = useState('');
   const [monto, setMonto] = useState(''); const [desc, setDesc] = useState(''); const [estP, setEstP] = useState('Pendiente de pago');
@@ -1854,18 +2044,34 @@ function CombForm({ v, a, onClose, onSave }) {
   const rendPrev = a.rend.slice(-3); const prom = rendPrev.length ? rendPrev.reduce((s, x) => s + x.valor, 0) / rendPrev.length : null;
   const rendNuevo = ultima && Number(gal) > 0 && Number(km) > ultima.km ? (Number(km) - ultima.km) / Number(gal) : null;
   const caida = rendNuevo && prom ? (prom - rendNuevo) / prom : 0;
+  const [notif, setNotif] = useState(''); const [elec, setElec] = useState(''); const [otro, setOtro] = useState(''); const [cambiar, setCambiar] = useState(false);
+  const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+  const conResp = tab === 'pap' || tab === 'inc';
+  const resp = conResp && !isNaN(t) ? responsableEn(segs, t, db.records, v.placa) : null;
+  useEffect(() => { setElec(''); setCambiar(false); }, [fecha, tab]);
+  const opciones = !resp ? [] : [...resp.candidatos.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', sub: `${segTxt(sg)} · ${segBase(sg)}`, base: segBase(sg), ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
+    ...(v.conductor && !resp.candidatos.some(sg => norm(sg.conductor) === norm(v.conductor)) ? [{ k: 'actual', nombre: v.conductor, tipo: 'conductor', sub: 'Conductor actual · sin contrato ni periodo registrado para esa fecha', base: 'conductor actual sin periodo' }] : []),
+    { k: 'mecanico', nombre: '', tipo: 'mecanico', sub: 'Mecánico, personal de la empresa u otra persona', base: 'elegido a mano' },
+    { k: 'empresa', nombre: 'Pajor SAC (empresa)', tipo: 'empresa', sub: 'La asume la empresa', base: 'elegido a mano' }];
+  const auto = resp && resp.estado === 'seguro' && !cambiar ? { nombre: resp.seg.conductor, tipo: 'conductor', base: segBase(resp.seg), ex: resp.seg.hasta !== Infinity && resp.seg.hasta < Date.now() } : null;
+  const elegido = auto || (elec === 'mecanico' ? { nombre: otro.trim(), tipo: 'mecanico', base: 'elegido a mano' } : opciones.find(o => o.k === elec) || null);
   const base = () => ({ id: uid(), placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString() });
   const submit = () => {
     setErr('');
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
+    if (conResp) {
+      if (!elegido) return setErr('Elija quién es el responsable.');
+      if (elegido.tipo === 'mecanico' && !elegido.nombre) return setErr('Escriba el nombre de quien manejaba.');
+    }
+    const rsp = conResp ? { conductor: elegido.nombre, responsable: { nombre: elegido.nombre, tipo: elegido.tipo, base: auto ? elegido.base : `${elegido.base}${resp.estado !== 'seguro' ? ' (' + (resp.estado === 'dudoso' ? 'día de cambio' : 'sin conductor asignado') + ')' : ''}`, ...(elegido.ex ? { ex: true } : {}) } } : {};
     if (tab === 'comb') {
       if (!Number(km) || (ultima && Number(km) < ultima.km)) return setErr('KM inválido: debe ser mayor a la carga anterior.');
       if (!(Number(gal) > 0) || !(Number(sol) > 0)) return setErr('Ingrese galones y monto en soles.');
       return onSave({ ...base(), tipo: 'combustible', km: Number(km), galones: Number(gal), soles: Number(sol), grifo, foto });
     }
-    if (tab === 'pap') { if (monto === '' || !desc.trim()) return setErr('Ingrese monto y descripción de la papeleta.'); return onSave({ ...base(), tipo: 'papeleta', monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto }); }
+    if (tab === 'pap') { if (monto === '' || !desc.trim()) return setErr('Ingrese monto y descripción de la papeleta.'); return onSave({ ...base(), ...rsp, tipo: 'papeleta', monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto, ...(notif ? { notificada: notif } : {}) }); }
     if (!desc.trim()) return setErr('Describa el incidente.');
-    onSave({ ...base(), tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
+    onSave({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
   };
   return (
     <Sheet title={`Combustible e incidencias · ${v.placa}`} onClose={onClose} icon={Fuel}>
@@ -1896,7 +2102,24 @@ function CombForm({ v, a, onClose, onSave }) {
         <Field label="Tipo de incidente"><select value={tipoInc} onChange={e => setTipoInc(e.target.value)} className={inputCls}>{['Choque leve', 'Pinchazo', 'Falla mecánica en ruta', 'Robo / asalto', 'Intervención policial', 'Otro'].map(s => <option key={s}>{s}</option>)}</select></Field>
         <Field label="Descripción"><textarea value={desc} onChange={e => setDesc(e.target.value)} rows={3} className={inputCls + ' py-2'} /></Field>
       </>}
-      <FechaField value={fecha} onChange={setFecha} />
+      {tab === 'comb' ? <FechaField value={fecha} onChange={setFecha} /> : <Field label={tab === 'pap' ? 'Fecha y hora de la infracción' : 'Fecha y hora del incidente'} hint={tab === 'pap' ? 'La que figura en la papeleta como fecha de la infracción: con ella se sabe quién manejaba.' : 'Cuándo ocurrió: con ella se sabe quién manejaba.'}>
+        <input type="datetime-local" value={fecha} max={toLocalInput(Date.now())} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>}
+      {tab === 'pap' && <Field label="Fecha de notificación (opcional)" hint="Cuando les llegó o la vieron en el SAT. Sirve para controlar plazos de pago."><input type="date" value={notif} max={dayKey(new Date())} onChange={e => setNotif(e.target.value)} className={inputCls} /></Field>}
+      {resp && <div className="space-y-2">
+        <span className="block text-sm font-semibold text-slate-700">Responsable</span>
+        {auto && <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3">
+          <p className="font-display font-extrabold text-lg">{auto.nombre}</p>
+          <p className="text-sm text-slate-700">Manejaba la unidad: {segTxt(resp.seg)} · {segBase(resp.seg)}</p>
+          {auto.ex && <p className="text-sm text-amber-800 font-semibold mt-1">Ya no maneja esta unidad (hasta {fCorta(resp.seg.hasta)}). Revise su garantía o cóbrele aparte.</p>}
+          {resp.mant && <p className="text-sm text-amber-800 mt-1">Ese día la unidad tuvo mantenimiento ({resp.mant.pieza}{resp.mant.taller ? ', ' + resp.mant.taller : ''}). Si la manejaba un mecánico, cambie el responsable.</p>}
+          <button type="button" onClick={() => setCambiar(true)} className="text-sm font-semibold text-[#a87a1c] underline min-h-[40px]">Cambiar responsable</button>
+        </div>}
+        {!auto && <>
+          {resp.estado !== 'seguro' && <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900">{resp.estado === 'dudoso' ? 'Ese día hubo cambio de conductor y no hay acta con la hora. Elija quién manejaba.' : 'Para esa fecha no hay un conductor con contrato o periodo registrado. Elija quién manejaba.'}{resp.mant ? ` Ese día también hubo mantenimiento (${resp.mant.pieza}).` : ''}</p>}
+          {opciones.map(o => <button key={o.k} type="button" onClick={() => setElec(o.k)} className={`w-full min-h-[52px] rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold ${elec === o.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{o.k === 'mecanico' ? 'Mecánico u otra persona' : o.nombre}<span className={`block text-xs font-normal ${elec === o.k ? 'text-zinc-300' : 'text-slate-500'}`}>{o.sub}{o.ex ? ' · ya no maneja esta unidad' : ''}</span></button>)}
+          {elec === 'mecanico' && <input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} placeholder="Nombre de quien manejaba" />}
+        </>}
+      </div>}
       <PhotoInput label={tab === 'comb' ? 'Foto del voucher (opcional)' : 'Foto (opcional)'} value={foto} onChange={setFoto} />
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar</Btn>
@@ -2866,6 +3089,7 @@ function App() {
     addLecturas: recs => commit(d => ({ ...d, records: [...d.records, ...recs.map(firma)], vehicles: bumpKm(d.vehicles, recs) })),
     addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
     addMant: rec => commit(d => { const v = d.vehicles.find(x => x.placa === rec.placa); const aplica = rec.estado !== 'pendiente'; const r2 = aplica && v ? { ...rec, previo: fotoPrevia(v, rec) } : rec; return { ...d, records: [...d.records, firma(r2)], vehicles: aplica ? applyMant(d.vehicles, rec) : d.vehicles }; }),
+    setResponsable: (rec, resp, motivo) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, conductor: resp.nombre, responsable: resp, cambiosResponsable: [...(r.cambiosResponsable || []), { antes: r.conductor || '', despues: resp.nombre, motivo, por: yo, en: new Date().toISOString() }] } : r) })),
     anularRegistro: (rec, motivo, elec = {}) => commit(d => {
       const actual = d.records.find(r => r.id === rec.id); if (!actual || actual.anulado) return d;
       const v = d.vehicles.find(x => x.placa === rec.placa);
