@@ -2317,7 +2317,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
     const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
     const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist };
     if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
-      { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() });
+      { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
     else onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) },
       !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null);
   };
@@ -2486,11 +2486,12 @@ async function pdfChecklist(r, v) {
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120); doc.text(`${dev ? 'Devolución' : 'Entrega'} ${r.placa} · ${fLarga(r.fecha)} · registro ${r.id} · Hoja ${i} de ${n}`, W / 2, 292, { align: 'center' }); }
   return doc.output('blob');
 }
-const nombreArchivo = (tipo, r) => { const d = new Date(new Date(r.fecha).getTime() - 5 * 3600000).toISOString(); return `${tipo} ${r.modo === 'devolucion' ? 'devolucion' : 'entrega'} ${r.placa} ${d.slice(0, 10)} ${d.slice(11, 13)}h${d.slice(14, 16)}`; };
+// Mismo formato que en Drive: ABC123 - NOMBRE (CHECKLIST DE ENTREGA)
+const nombreArchivo = (tipo, r) => `${String(r.placa).replace(/[^A-Z0-9]/gi, '').toUpperCase()} - ${String((r.modo === 'devolucion' ? r.conductor : r.entregaA) || 'SIN CONDUCTOR').toUpperCase().trim()} (${tipo === 'Video' ? 'VIDEO' : 'CHECKLIST DE'} ${r.modo === 'devolucion' ? 'DEVOLUCION' : 'ENTREGA'})`;
 const blobA64 = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(b); });
 async function checklistADrive(r, v) {
   const blob = await pdfChecklist(r, v);
-  const { data, error } = await sb.functions.invoke('drive', { body: { accion: 'checklist', recId: r.id, placa: r.placa, conductor: r.modo === 'devolucion' ? r.conductor : r.entregaA, nombre: nombreArchivo('Checklist', r) + '.pdf', base64: await blobA64(blob) } });
+  const { data, error } = await sb.functions.invoke('drive', { body: { accion: 'checklist', recId: r.id, modo: r.modo === 'devolucion' ? 'devolucion' : 'entrega', placa: r.placa, conductor: r.modo === 'devolucion' ? r.conductor : r.entregaA, nombre: nombreArchivo('Checklist', r) + '.pdf', base64: await blobA64(blob) } });
   if (error) { let msg = error.message; try { const j = await error.context.json(); msg = j.error || msg; } catch (e) {} throw new Error(msg); }
   if (data && data.error) throw new Error(data.error);
   return data;
