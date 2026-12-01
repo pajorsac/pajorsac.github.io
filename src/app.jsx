@@ -7,6 +7,8 @@ const ico = els => ({ className = 'w-5 h-5', style }) => (
 );
 const C = (cx, cy, r) => ['circle', { cx, cy, r }];
 const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
+const Ban = ico([C(12, 12, 10), 'M4.9 4.9l14.2 14.2']);
+const Undo = ico(['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11']);
 const HardDrive = ico(['M22 12H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01']);
 const Lock = ico([R(3, 11, 18, 11), 'M7 11V7a5 5 0 0 1 10 0v4']);
 const WifiOff = ico(['M2 2l20 20', 'M8.5 16.5a5 5 0 0 1 7 0', 'M2 8.82a15 15 0 0 1 4.17-2.65', 'M10.66 5c4.01-.36 8.14.9 11.34 3.76', 'M16.85 11.25a10 10 0 0 1 2.22 1.68', 'M5 13a10 10 0 0 1 5.24-2.76', 'M12 20h.01']);
@@ -208,7 +210,7 @@ function loadDB() {
 }
 
 /* ---------- cálculos ---------- */
-const lecturasDe = (placa, records) => records.filter(r => r.placa === placa && KM_TIPOS.includes(r.tipo) && typeof r.km === 'number')
+const lecturasDe = (placa, records) => records.filter(r => r.placa === placa && !r.anulado && KM_TIPOS.includes(r.tipo) && typeof r.km === 'number')
   .map(r => ({ t: new Date(r.fecha).getTime(), km: r.km, r })).sort((a, b) => a.t - b.t);
 function kmAt(lect, t) {
   if (!lect.length) return null;
@@ -229,9 +231,64 @@ function validarLectura(placa, records, t, km) {
   return { error: null, aviso, prev };
 }
 
+/* ---------- anular registros (solo Gerencia) ---------- */
+const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
+const conPlan = r => !!(r.piezaKey && (r.frecuencia || (r.tiempo && r.tiempo.n > 0)));
+const compDe = r => ({ nombre: r.pieza, frecuencia: r.frecuencia || 0, ...(r.tiempo && r.tiempo.n > 0 ? { tiempo: r.tiempo } : {}), ultimoKm: r.km, ultimaFecha: r.fecha });
+const mismaFecha = (a, b) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
+const docNombre = k => (DOCS.find(d => d[0] === k) || [k, k])[1];
+const fotoPrevia = (v, rec) => ({ ...(conPlan(rec) ? { comp: (v.componentes && v.componentes[rec.piezaKey]) || null } : {}), ...(rec.docKey && rec.docFecha ? { doc: (v.docs && v.docs[rec.docKey]) || null } : {}) });
+// Qué cambia en el vehículo si se anula `rec`. origen null = no sabemos el estado anterior (hay que preguntar).
+function planAnular(v, records, rec) {
+  const resto = records.filter(r => r.placa === v.placa && r.id !== rec.id && !r.anulado);
+  const anulados = records.filter(r => r.placa === v.placa && r.id !== rec.id && r.anulado);
+  const porFecha = (x, y) => new Date(x.fecha) - new Date(y.fecha);
+  const pv = rec.previo || {};
+  const out = { comp: null, doc: null, kmActual: v.kmActual };
+  const resolver = (campo, inicial, esDe, deReg, prev) => {
+    // si el estado guardado venía de otro registro que también se anuló, retroceder un paso más
+    let val = inicial;
+    for (let i = 0; i < 10 && val; i++) {
+      const an = anulados.find(r => esDe(r, val)); if (!an) break;
+      if (an.previo && campo in an.previo) val = an.previo[campo]; else return prev ? { valor: deReg(prev), origen: 'registro' } : { valor: undefined, origen: null };
+    }
+    return { valor: val, origen: 'previo' };
+  };
+  if (mantAplicado({ ...rec, anulado: null }) && conPlan(rec)) {
+    const c = v.componentes && v.componentes[rec.piezaKey];
+    if (c && mismaFecha(c.ultimaFecha, rec.fecha) && Number(c.ultimoKm) === rec.km) {
+      const prev = resto.filter(r => mantAplicado(r) && r.piezaKey === rec.piezaKey && conPlan(r)).sort(porFecha).pop();
+      const r0 = 'comp' in pv ? resolver('comp', pv.comp, (r, val) => r.piezaKey === rec.piezaKey && mismaFecha(r.fecha, val.ultimaFecha) && r.km === Number(val.ultimoKm), compDe, prev)
+        : prev ? { valor: compDe(prev), origen: 'registro' } : { valor: undefined, origen: null };
+      out.comp = { key: rec.piezaKey, nombre: rec.pieza, actual: c, ...r0 };
+    }
+  }
+  if (mantAplicado({ ...rec, anulado: null }) && rec.docKey && rec.docFecha && v.docs && v.docs[rec.docKey] === rec.docFecha) {
+    const prev = resto.filter(r => mantAplicado(r) && r.docKey === rec.docKey && r.docFecha).sort(porFecha).pop();
+    const r0 = 'doc' in pv ? resolver('doc', pv.doc, (r, val) => r.docKey === rec.docKey && r.docFecha === val, r => r.docFecha, prev)
+      : prev ? { valor: prev.docFecha, origen: 'registro' } : { valor: undefined, origen: null };
+    out.doc = { key: rec.docKey, nombre: docNombre(rec.docKey), actual: rec.docFecha, ...r0 };
+  }
+  if (typeof rec.km === 'number' && rec.km >= v.kmActual) {
+    const kms = resto.filter(r => typeof r.km === 'number').map(r => r.km);
+    if (kms.length) out.kmActual = Math.min(v.kmActual, Math.max(...kms));
+  }
+  return out;
+}
+// elec.comp / elec.doc: solo se usan cuando el plan no sabe el estado anterior: 'dejar' | null (quitar) | valor nuevo
+function aplicarPlan(v, plan, elec = {}) {
+  const nv = { ...v, componentes: { ...(v.componentes || {}) }, docs: { ...(v.docs || {}) } };
+  const poner = (obj, key, val) => { if (val === 'dejar' || val === undefined) return; if (val === null) delete obj[key]; else obj[key] = val; };
+  if (plan.comp) poner(nv.componentes, plan.comp.key, plan.comp.origen ? plan.comp.valor : elec.comp);
+  if (plan.doc) poner(nv.docs, plan.doc.key, plan.doc.origen ? plan.doc.valor : elec.doc);
+  nv.kmActual = Math.max(plan.kmActual, elec.nuevo && typeof elec.nuevo.km === 'number' ? elec.nuevo.km : 0);
+  return nv;
+}
+
 function analizar(v, records) {
   const now = Date.now();
-  const recs = records.filter(r => r.placa === v.placa).sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+  const hist = records.filter(r => r.placa === v.placa).sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+  const recs = hist.filter(r => !r.anulado);
   const lect = lecturasDe(v.placa, records);
   const ultima = lect.length ? lect[lect.length - 1] : null;
   const calDias = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY);
@@ -308,7 +365,7 @@ function analizar(v, records) {
   const peor = componentes.slice().sort((x, y) => x.urg - y.urg)[0] || null;
   const peorDoc = docs.slice().sort((x, y) => RANK[y.estado] - RANK[x.estado] || (x.na ? 1e9 : x.dias ?? -1e9) - (y.na ? 1e9 : y.dias ?? -1e9))[0];
   const estadoGeneral = ['rojo', 'ambar', 'verde'].find(e => [peor && peor.estado, peorDoc.estado, kmEstado, revEstado].includes(e));
-  return { recs, ultima, promDia, diasSinLectura, revs, periodos, ultimaRev, ultimoPeriodo, enCurso, diasDesdeRev, tocaHoy, revEstado, kmEstado, componentes, docs, rend, alertaRend, gasto, meses, pendientes, peor, peorDoc, estadoGeneral, costoDe };
+  return { recs, hist, ultima, promDia, diasSinLectura, revs, periodos, ultimaRev, ultimoPeriodo, enCurso, diasDesdeRev, tocaHoy, revEstado, kmEstado, componentes, docs, rend, alertaRend, gasto, meses, pendientes, peor, peorDoc, estadoGeneral, costoDe };
 }
 
 function compressImage(file, max = 520) {
@@ -338,7 +395,7 @@ function detalle(r) {
 /* ---------- exportación Excel ---------- */
 const csvHistorial = db => toCSV([['Fecha', 'Hora', 'Placa', 'Conductor', 'Tipo', 'Categoria', 'Pieza', 'KM', 'Detalle', 'Costo S/', 'Estado'],
   ...db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => [dayKey(r.fecha), hhmm(r.fecha), r.placa, r.conductor || '', TIPO_LABEL[r.tipo], r.categoria || '', r.pieza || '', r.km ?? '', detalle(r),
-    r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.estado || r.estadoPapeleta || ''])]);
+    r.anulado ? '' : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.anulado ? 'ANULADO: ' + (r.anulado.motivo || '') : r.estado || r.estadoPapeleta || ''])]);
 let excelP = null;
 const cargarExcelJS = () => excelP || (excelP = new Promise((res, rej) => {
   if (window.ExcelJS) return res(window.ExcelJS);
@@ -460,8 +517,8 @@ async function crearExcel(db, data) {
   hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
   ], db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
-    r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')],
-    p: r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} })), [9]);
+    r.anulado ? null : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.anulado ? 'ANULADO' : r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')].map((x, i) => i === 11 && r.anulado ? `ANULADO por ${aUsuario(r.anulado.por)} el ${fCorta(r.anulado.en)}: ${r.anulado.motivo}${x ? ' · ' + x : ''}` : x),
+    p: r.anulado ? { 10: 'rojo' } : r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} })), [9]);
 
   return await wb.xlsx.writeBuffer();
 }
@@ -508,7 +565,17 @@ async function flush() {
         if (op.t === 'v') res = await sb.from('vehiculos').upsert(op.row);
         else if (op.t === 'vdel') res = await sb.from('vehiculos').update({ activo: false }).eq('placa', op.placa);
         else if (op.t === 'rnew') { res = await sb.from('registros').insert(op.row); if (res.error && res.error.code === '23505') res = { error: null }; }
-        else { const { id, ...rest } = op.row; res = await sb.from('registros').update(rest).eq('id', id); }
+        else {
+          const { id, ...rest } = op.row;
+          // si la copia local no tiene la foto/firma (caché aligerado), no borrarla en el servidor
+          if (rest.datos && (rest.datos.foto == null || rest.datos.firma == null)) {
+            const cur = await sb.from('registros').select('datos').eq('id', id).maybeSingle();
+            if (cur.error) throw cur.error;
+            const od = (cur.data && cur.data.datos) || {}; rest.datos = { ...rest.datos };
+            ['foto', 'firma'].forEach(k => { if (rest.datos[k] == null && od[k]) rest.datos[k] = od[k]; });
+          }
+          res = await sb.from('registros').update(rest).eq('id', id);
+        }
       } catch (e) { res = { error: e }; }
       if (res.error) {
         if (esErrorRed(res.error)) break;
@@ -566,7 +633,7 @@ async function invocarUsuarios(body) {
 
 /* ---------- piezas de interfaz ---------- */
 const Btn = ({ className = '', variant = 'primary', ...p }) => {
-  const v = { primary: 'bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black hover:brightness-105 shadow-sm', ghost: 'bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-50', green: 'bg-emerald-600 text-white hover:bg-emerald-700', dark: 'bg-black text-[#ecc35e] hover:bg-zinc-900' }[variant];
+  const v = { primary: 'bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black hover:brightness-105 shadow-sm', ghost: 'bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-50', green: 'bg-emerald-600 text-white hover:bg-emerald-700', dark: 'bg-black text-[#ecc35e] hover:bg-zinc-900', red: 'bg-red-700 text-white hover:bg-red-800' }[variant];
   return <button {...p} className={`min-h-[52px] px-4 rounded-xl font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[.98] transition ${v} ${className}`} />;
 };
 const Field = ({ label, children, hint }) => (
@@ -1281,7 +1348,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </section>
         </div>
         </div>}
-        {vtab === 'historial' && <Historial a={a} />}
+        {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} />}
         {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
@@ -1296,6 +1363,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal === 'entrega' && <EntregaForm v={v} onClose={close} onSave={rec => { api.addRecord(rec, { conductor: rec.entregaA, telefono: rec.telefonoNuevo || '' }); close(); toast('Conductor actualizado: ' + rec.entregaA); }} />}
       {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
+      {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
+      {modal && modal.corregir && <CorregirKmForm v={v} db={db} rec={modal.corregir} onClose={close} onSave={(nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); }} />}
       {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={() => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); }} />}
     </div>
   );
@@ -1397,12 +1466,13 @@ function GastoMensual({ meses }) {
   );
 }
 
-function Historial({ a }) {
+function Historial({ a, esGer, onAnular, onCorregir }) {
   const [tipo, setTipo] = useState('todo'); const [pieza, setPieza] = useState(''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState('');
   const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta'].includes(r.tipo)] };
   const piezas = [...new Set(a.recs.filter(r => r.tipo === 'mantenimiento').map(r => r.pieza))].sort();
-  const lista = a.recs.filter(TIPOS[tipo][1]).filter(r => !pieza || r.pieza === pieza).filter(r => !desde || dayKey(r.fecha) >= desde).filter(r => !hasta || dayKey(r.fecha) <= hasta).slice().reverse();
-  const costo = lista.reduce((s, r) => s + a.costoDe(r), 0);
+  const lista = a.hist.filter(TIPOS[tipo][1]).filter(r => !pieza || r.pieza === pieza).filter(r => !desde || dayKey(r.fecha) >= desde).filter(r => !hasta || dayKey(r.fecha) <= hasta).slice().reverse();
+  const validos = lista.filter(r => !r.anulado); const nAnul = lista.length - validos.length;
+  const costo = validos.reduce((s, r) => s + a.costoDe(r), 0);
   const [n, setN] = useState(40);
   const hayFiltro = tipo !== 'todo' || pieza || desde || hasta;
   return (
@@ -1417,41 +1487,155 @@ function Historial({ a }) {
         <label className="text-xs font-semibold text-slate-600">Hasta<input type="date" value={hasta} onChange={e => setHasta(e.target.value)} className={inputCls + ' mt-1'} /></label>
       </div>
       <div className="flex items-center justify-between gap-2 my-2 text-sm">
-        <p className="text-slate-700"><b>{lista.length}</b> registro{lista.length === 1 ? '' : 's'}{costo > 0 ? <> · gasto <b className="nowrap">{soles(costo)}</b></> : ''}</p>
+        <p className="text-slate-700"><b>{validos.length}</b> registro{validos.length === 1 ? '' : 's'}{nAnul ? <span className="text-slate-500"> (+{nAnul} anulado{nAnul === 1 ? '' : 's'})</span> : ''}{costo > 0 ? <> · gasto <b className="nowrap">{soles(costo)}</b></> : ''}</p>
         {hayFiltro && <button onClick={() => { setTipo('todo'); setPieza(''); setDesde(''); setHasta(''); }} className="text-[#a87a1c] font-semibold min-h-[44px] px-2">Limpiar filtros</button>}
       </div>
       <div className="space-y-2">
         {lista.length === 0 && <p className="text-slate-500 text-center py-6">Sin registros con estos filtros.</p>}
-        {lista.slice(0, n).map(r => <HistItem key={r.id} r={r} />)}
+        {lista.slice(0, n).map(r => <HistItem key={r.id} r={r} esGer={esGer} onAnular={onAnular} onCorregir={onCorregir} />)}
         {lista.length > n && <Btn variant="ghost" className="w-full" onClick={() => setN(n + 40)}>Ver {Math.min(40, lista.length - n)} más</Btn>}
       </div>
     </section>
   );
 }
 
-function HistItem({ r }) {
+function HistItem({ r, esGer, onAnular, onCorregir }) {
   const [open, setOpen] = useState(false);
   const icons = { lectura: Gauge, mantenimiento: Wrench, combustible: Fuel, papeleta: Receipt, incidente: AlertTriangle, entrega: ArrowLeftRight, alta: Car, ajuste: Settings2 };
-  const I = icons[r.tipo] || FileText;
-  const est = r.tipo === 'mantenimiento' && r.estado !== 'registrado' ? { pendiente: ['ambar', 'Pendiente aprobación'], aprobado: ['verde', 'Aprobado'], rechazado: ['rojo', 'Rechazado'] }[r.estado] : null;
-  const extra = r.foto || r.firma || (r.tipo === 'mantenimiento' && r.descripcion);
+  const I = r.anulado ? Ban : icons[r.tipo] || FileText;
+  const est = !r.anulado && r.tipo === 'mantenimiento' && r.estado !== 'registrado' ? { pendiente: ['ambar', 'Pendiente aprobación'], aprobado: ['verde', 'Aprobado'], rechazado: ['rojo', 'Rechazado'] }[r.estado] : null;
+  const puedeGer = esGer && !r.anulado && onAnular;
+  const extra = r.foto || r.firma || (r.tipo === 'mantenimiento' && r.descripcion) || puedeGer;
   return (
-    <div className="bg-white rounded-xl border border-slate-200">
+    <div className={`rounded-xl border ${r.anulado ? 'bg-slate-50 border-dashed border-slate-300' : 'bg-white border-slate-200'}`}>
       <button onClick={() => extra && setOpen(!open)} className="w-full text-left p-3 flex gap-3 items-start min-h-[56px]">
-        <I className="w-5 h-5 text-[#a87a1c] mt-0.5 shrink-0" />
-        <div className="flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-semibold">{r.tipo === 'mantenimiento' ? r.pieza : TIPO_LABEL[r.tipo]}</p>{est && <Pill estado={est[0]}>{est[1]}</Pill>}{extra && <span className="text-xs text-[#a87a1c]">{open ? 'ocultar' : 'ver detalle'}</span>}</div>
-          <p className="text-sm text-slate-700">{detalle(r)}</p>
+        <I className={`w-5 h-5 mt-0.5 shrink-0 ${r.anulado ? 'text-red-600' : 'text-[#a87a1c]'}`} />
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className={`font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}`}>{r.tipo === 'mantenimiento' ? r.pieza : TIPO_LABEL[r.tipo]}</p>{r.anulado && <span className="nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800">Anulado</span>}{est && <Pill estado={est[0]}>{est[1]}</Pill>}{extra && <span className="text-xs text-[#a87a1c]">{open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle'}</span>}</div>
+          <p className={`text-sm ${r.anulado ? 'line-through text-slate-500' : 'text-slate-700'}`}>{detalle(r)}</p>
           <p className="text-xs text-slate-500">{fLarga(r.fecha)}{r.conductor ? ' · ' + r.conductor : ''}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p>
+          {r.anulado && <p className="text-xs text-red-800 mt-1">Anulado por {aUsuario(r.anulado.por)} el {fLarga(r.anulado.en)} · <b>{r.anulado.motivo}</b>{r.anulado.reemplazo ? ' · se registró el dato corregido' : ''}</p>}
         </div>
       </button>
       {open && (
         <div className="px-3 pb-3 space-y-2 text-sm">
           {r.tipo === 'mantenimiento' && r.descripcion && <p className="text-slate-700">{r.descripcion}</p>}
-          <div className="flex gap-2">{r.foto && <img src={r.foto} alt="Foto" className="w-28 h-28 object-cover rounded-lg border" />}{r.firma && <img src={r.firma} alt="Firma" className="h-28 rounded-lg border bg-white" />}</div>
+          {(r.foto || r.firma) && <div className="flex gap-2">{r.foto && <img src={r.foto} alt="Foto" className="w-28 h-28 object-cover rounded-lg border" />}{r.firma && <img src={r.firma} alt="Firma" className="h-28 rounded-lg border bg-white" />}</div>}
+          {puedeGer && <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
+            {r.tipo === 'lectura' && onCorregir && <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onCorregir(r)}><Gauge className="w-5 h-5" />Corregir KM</Btn>}
+            <Btn variant="ghost" className="flex-1 min-w-[150px] text-red-700" onClick={() => onAnular(r)}><Ban className="w-5 h-5" />Anular registro</Btn>
+          </div>}
         </div>
       )}
     </div>
+  );
+}
+
+const MOTIVOS_ANULAR = ['Registrado por error', 'Duplicado', 'Vehículo equivocado', 'Dato incorrecto'];
+const MOTIVOS_KM = ['No coincide con la foto del odómetro', 'Error de digitación', 'KM estimado: se reemplaza por el real'];
+function MotivoField({ value, onChange, opciones }) {
+  return (
+    <div>
+      <span className="block text-sm font-semibold text-slate-700 mb-1">Motivo (obligatorio)</span>
+      <div className="flex flex-wrap gap-2 mb-2">{opciones.map(o => <button key={o} type="button" onClick={() => onChange(o)} className={`min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 ${value === o ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{o}</button>)}</div>
+      <textarea aria-label="Motivo" value={value} onChange={e => onChange(e.target.value)} rows={2} className={inputCls + ' py-2'} placeholder="Explique brevemente qué pasó" />
+      <span className="block text-xs text-slate-500 mt-1">Queda guardado junto con su nombre y la fecha.</span>
+    </div>
+  );
+}
+const Opcion = ({ activo, onClick, titulo, sub }) => (
+  <button type="button" onClick={onClick} className={`w-full min-h-[52px] rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold ${activo ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{titulo}{sub && <span className={`block text-xs font-normal ${activo ? 'text-zinc-300' : 'text-slate-500'}`}>{sub}</span>}</button>
+);
+const compUlt = c => c ? `último cambio ${fCorta(c.ultimaFecha)} · ${fmt(c.ultimoKm)} km` : 'sin dato';
+
+function AnularForm({ v, db, rec, onClose, onSave }) {
+  const plan = useMemo(() => planAnular(v, db.records, rec), [v, db.records, rec]);
+  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState('');
+  const [compOp, setCompOp] = useState('manual'); const [cKm, setCKm] = useState(''); const [cFecha, setCFecha] = useState('');
+  const [docOp, setDocOp] = useState('manual'); const [dFecha, setDFecha] = useState('');
+  const submit = () => {
+    if (motivo.trim().length < 4) return setErr('Escriba el motivo de la anulación.');
+    const elec = {};
+    if (plan.comp && !plan.comp.origen) {
+      if (compOp === 'manual') {
+        const km = Number(cKm); if (!cKm || isNaN(km) || km <= 0) return setErr('Ingrese el KM del último cambio real de la pieza.');
+        if (!cFecha) return setErr('Ingrese la fecha del último cambio real de la pieza.');
+        elec.comp = { ...plan.comp.actual, ultimoKm: km, ultimaFecha: new Date(cFecha + 'T12:00').toISOString() };
+      } else elec.comp = compOp === 'quitar' ? null : 'dejar';
+    }
+    if (plan.doc && !plan.doc.origen) {
+      if (docOp === 'manual') { if (!dFecha) return setErr(`Ingrese el vencimiento real de ${plan.doc.nombre}.`); elec.doc = dFecha; }
+      else elec.doc = 'dejar';
+    }
+    onSave(motivo.trim(), elec);
+  };
+  return (
+    <Sheet title={`Anular registro · ${v.placa}`} onClose={onClose} icon={Ban}>
+      <div className="rounded-xl border-2 border-slate-200 p-3 text-sm">
+        <p className="font-semibold">{rec.tipo === 'mantenimiento' ? rec.pieza : TIPO_LABEL[rec.tipo]}</p>
+        <p className="text-slate-700">{detalle(rec)}</p>
+        <p className="text-xs text-slate-500">{fLarga(rec.fecha)}{rec.registradoPor ? ' · registró ' + aUsuario(rec.registradoPor) : ''}</p>
+      </div>
+      <p className="text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700">El registro <b>no se borra</b>: queda tachado en el historial con el motivo, y deja de contar en cálculos, gastos y reportes.</p>
+      <MotivoField value={motivo} onChange={v2 => { setMotivo(v2); setErr(''); }} opciones={MOTIVOS_ANULAR} />
+      {(plan.comp || plan.doc || plan.kmActual !== v.kmActual) && <div className="space-y-3">
+        <p className="font-semibold text-slate-800">Qué se corrige en el vehículo</p>
+        {plan.comp && plan.comp.origen && <p className="text-sm bg-emerald-50 border border-emerald-300 rounded-lg p-3 text-emerald-900"><b>{plan.comp.nombre}</b>: {plan.comp.valor ? <>vuelve a su {compUlt(plan.comp.valor)}.</> : 'se quita del plan de mantenimiento (no estaba antes de este registro).'}</p>}
+        {plan.comp && !plan.comp.origen && <div className="space-y-2 bg-amber-50 border border-amber-300 rounded-lg p-3">
+          <p className="text-sm text-amber-900">No hay un cambio anterior de <b>{plan.comp.nombre}</b> guardado en el sistema. ¿Qué hacemos con la pieza?</p>
+          <Opcion activo={compOp === 'manual'} onClick={() => setCompOp('manual')} titulo="Indicar el último cambio real" sub="Si lo sabe (por ejemplo, de su cuaderno o Excel)" />
+          {compOp === 'manual' && <div className="grid grid-cols-2 gap-2"><label className="text-xs font-semibold text-slate-600">KM del cambio<input inputMode="numeric" value={cKm} onChange={e => { setCKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' mt-1'} /></label><label className="text-xs font-semibold text-slate-600">Fecha del cambio<input type="date" value={cFecha} max={dayKey(new Date())} onChange={e => { setCFecha(e.target.value); setErr(''); }} className={inputCls + ' mt-1'} /></label></div>}
+          <Opcion activo={compOp === 'quitar'} onClick={() => setCompOp('quitar')} titulo="Quitar la pieza del plan" sub="Dejará de avisar cuándo toca el cambio" />
+          <Opcion activo={compOp === 'dejar'} onClick={() => setCompOp('dejar')} titulo="Dejarla como está" sub={`Sigue con ${compUlt(plan.comp.actual)}`} />
+        </div>}
+        {plan.doc && plan.doc.origen && <p className="text-sm bg-emerald-50 border border-emerald-300 rounded-lg p-3 text-emerald-900"><b>{plan.doc.nombre}</b>: {plan.doc.valor ? (plan.doc.valor === 'NA' ? 'vuelve a «No aplica».' : <>vuelve a vencer el {fCorta(plan.doc.valor + 'T12:00')}.</>) : 'queda sin fecha de vencimiento (no tenía antes de este registro).'}</p>}
+        {plan.doc && !plan.doc.origen && <div className="space-y-2 bg-amber-50 border border-amber-300 rounded-lg p-3">
+          <p className="text-sm text-amber-900">No hay un vencimiento anterior de <b>{plan.doc.nombre}</b> guardado en el sistema.</p>
+          <Opcion activo={docOp === 'manual'} onClick={() => setDocOp('manual')} titulo="Indicar el vencimiento real" />
+          {docOp === 'manual' && <input type="date" value={dFecha} onChange={e => { setDFecha(e.target.value); setErr(''); }} className={inputCls} />}
+          <Opcion activo={docOp === 'dejar'} onClick={() => setDocOp('dejar')} titulo="Dejarlo como está" sub={`Vence el ${fCorta(plan.doc.actual + 'T12:00')}`} />
+        </div>}
+        {plan.kmActual !== v.kmActual && <p className="text-sm bg-sky-50 border border-sky-300 rounded-lg p-3 text-sky-900">El KM actual del vehículo pasa de <b>{fmt(v.kmActual)}</b> a <b>{fmt(plan.kmActual)} km</b> (el mayor de los registros que quedan).</p>}
+      </div>}
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn variant="red" className="w-full text-lg" onClick={submit}><Ban className="w-6 h-6" />Anular registro</Btn>
+    </Sheet>
+  );
+}
+
+function CorregirKmForm({ v, db, rec, onClose, onSave }) {
+  const [km, setKm] = useState(''); const [motivo, setMotivo] = useState(''); const [foto, setFoto] = useState(null); const [err, setErr] = useState('');
+  const t = new Date(rec.fecha).getTime(); const kmN = Number(km);
+  const otros = useMemo(() => db.records.filter(r => r.id !== rec.id), [db.records, rec]);
+  const val = km ? validarLectura(v.placa, otros, Math.min(t, Date.now()), kmN) : null;
+  const plan = useMemo(() => planAnular(v, db.records, rec), [v, db.records, rec]);
+  const kmFinal = km && !isNaN(kmN) ? Math.max(plan.kmActual, kmN) : null;
+  const submit = () => {
+    if (!km) return setErr('Ingrese el KM correcto.');
+    if (kmN === rec.km) return setErr('Es el mismo KM que ya está registrado.');
+    if (val.error) return setErr(val.error);
+    if (motivo.trim().length < 4) return setErr('Escriba el motivo de la corrección.');
+    const nuevo = { id: uid(), tipo: 'lectura', placa: rec.placa, conductor: rec.conductor, km: kmN, fecha: rec.fecha, revision: rec.revision, nota: `Corrige ${fmt(rec.km)} → ${fmt(kmN)} km: ${motivo.trim()}`, foto: foto || rec.foto || null, corrigeA: rec.id };
+    onSave(nuevo, motivo.trim());
+  };
+  return (
+    <Sheet title={`Corregir KM · ${v.placa}`} onClose={onClose} icon={Gauge}>
+      <div className="rounded-xl border-2 border-slate-200 p-3 text-sm">
+        <p className="text-slate-600">KM registrado</p>
+        <p className="font-display font-extrabold text-2xl line-through text-slate-500">{fmt(rec.km)} km</p>
+        <p className="text-xs text-slate-500">{fLarga(rec.fecha)}{rec.registradoPor ? ' · registró ' + aUsuario(rec.registradoPor) : ''}{rec.nota ? ' · ' + rec.nota : ''}</p>
+      </div>
+      <Field label="KM correcto (el de la foto del odómetro)">
+        <input inputMode="numeric" autoFocus value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} />
+      </Field>
+      {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
+      {val && !val.error && val.aviso && <p className="text-amber-700 text-sm -mt-2">Atención: {val.aviso}.</p>}
+      <MotivoField value={motivo} onChange={m => { setMotivo(m); setErr(''); }} opciones={MOTIVOS_KM} />
+      <PhotoInput label={rec.foto ? 'Foto nueva (opcional; si no, se conserva la original)' : 'Foto del odómetro (opcional)'} value={foto} onChange={setFoto} />
+      <p className="text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700">La lectura de {fmt(rec.km)} km queda <b>anulada</b> (tachada, con el motivo) y se guarda una nueva con la misma fecha y el KM correcto.{kmFinal != null && kmFinal !== v.kmActual ? <> El KM actual del vehículo pasa de <b>{fmt(v.kmActual)}</b> a <b>{fmt(kmFinal)} km</b>.</> : ''}</p>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-6 h-6" />Guardar corrección</Btn>
+    </Sheet>
   );
 }
 
@@ -2612,8 +2796,16 @@ function App() {
   const api = {
     addLecturas: recs => commit(d => ({ ...d, records: [...d.records, ...recs.map(firma)], vehicles: bumpKm(d.vehicles, recs) })),
     addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
-    addMant: rec => commit(d => ({ ...d, records: [...d.records, firma(rec)], vehicles: rec.estado === 'pendiente' ? d.vehicles : applyMant(d.vehicles, rec) })),
-    setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
+    addMant: rec => commit(d => { const v = d.vehicles.find(x => x.placa === rec.placa); const aplica = rec.estado !== 'pendiente'; const r2 = aplica && v ? { ...rec, previo: fotoPrevia(v, rec) } : rec; return { ...d, records: [...d.records, firma(r2)], vehicles: aplica ? applyMant(d.vehicles, rec) : d.vehicles }; }),
+    anularRegistro: (rec, motivo, elec = {}) => commit(d => {
+      const actual = d.records.find(r => r.id === rec.id); if (!actual || actual.anulado) return d;
+      const v = d.vehicles.find(x => x.placa === rec.placa);
+      const plan = v ? planAnular(v, d.records, actual) : null;
+      const anulado = { motivo, por: yo, en: new Date().toISOString(), ...(elec.nuevo ? { reemplazo: elec.nuevo.id } : {}) };
+      const records = d.records.map(r => r.id === rec.id ? { ...r, anulado } : r);
+      return { ...d, records: elec.nuevo ? [...records, firma(elec.nuevo)] : records, vehicles: plan ? d.vehicles.map(x => x.placa === rec.placa ? aplicarPlan(x, plan, elec) : x) : d.vehicles };
+    }),
+    setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
     addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
     editVehicle: (placa, patch, desc, kmRec) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}) })] : d.records })),
     deleteVehicle: placa => commit(d => ({ ...d, vehicles: d.vehicles.filter(v => v.placa !== placa) })),
