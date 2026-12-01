@@ -1477,7 +1477,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
         api.addRecord(rec, patch); setModal({ video: rec });
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
-        if (online) esperarSync(rec.id).then(() => checklistADrive(rec, v)).then(() => toast('Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
+        if (online) esperarSync(rec.id).then(() => checklistADrive(rec, v)).then(d => toast(d && d.unidoAlContrato ? 'Contrato + DNI y licencia + checklist guardados en Drive en un solo PDF' : 'Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
       }} />}
       {modal && modal.video && <VideoForm v={v} rec={modal.video} online={online} toast={toast} onClose={close} onListo={() => toast('Video guardado en Google Drive')} />}
       {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
@@ -2985,7 +2985,9 @@ async function subirDrive(accion, extra = {}) {
   if (error) { let m = 'No se pudo guardar en Google Drive'; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
   return data;
 }
-const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.url
+const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.espera && !c.drive.url
+  ? <span className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm text-slate-600">Va a Drive con la checklist de entrega · <button onClick={() => { if (window.confirm('¿Subir ahora solo el contrato? Cuando se haga la checklist se subirá otra versión con todo junto.')) onSubir(); }} className="font-semibold text-amber-800 underline">subir ya</button></span>
+  : c.drive && c.drive.url
   ? <a href={c.drive.url} target="_blank" rel="noopener" className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline"><Check className="w-4 h-4" />En Drive</a>
   : <button onClick={onSubir} className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline">Subir a Drive</button>;
 async function verArchivoContrato(path, toast) {
@@ -3307,7 +3309,10 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('listo'); setBusy('Generando el PDF…');
       try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data);
-        setBusy('Guardando en Google Drive…'); try { const dr = await subirDrive('contrato', { id: data.id }); setRow(x => ({ ...x, drive: dr.drive })); } catch (e) { setRow(x => ({ ...x, driveError: e.message })); } } catch (e) { toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".'); }
+        if (data.datos.c.nombre !== String(v.conductor || '').toUpperCase()) {
+          // conductor nuevo: el contrato va a Drive junto con la checklist de entrega, en un solo PDF
+          const espera = { ...(data.drive || {}), espera: 'checklist' }; await sb.from('contratos').update({ drive: espera }).eq('id', data.id); setRow(x => ({ ...x, drive: espera }));
+        } else { setBusy('Guardando en Google Drive…'); try { const dr = await subirDrive('contrato', { id: data.id }); setRow(x => ({ ...x, drive: dr.drive })); } catch (e) { setRow(x => ({ ...x, driveError: e.message })); } } } catch (e) { toast('El contrato quedó firmado, pero el PDF no se generó. Use "Generar PDF".'); }
       const cc = data.datos.c; const patch = {};
       if (cc.nombre !== String(v.conductor || '').toUpperCase()) patch.conductor = cc.nombre;
       if (cc.cel && cc.cel !== v.telefono) patch.telefono = cc.cel;
@@ -3395,7 +3400,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       {paso === 'listo' && row && <div className="space-y-4">
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">Contrato firmado</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
         {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
-        {row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
+        {row.drive && row.drive.espera && !row.drive.url ? <p className="text-center text-sm text-slate-700">Se guardará en Google Drive <b>junto con la checklist de entrega</b>, en un solo PDF: contrato + DNI y licencia + checklist.</p> : row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
         {nuevoCond && onActa && <div className="rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-2"><p className="font-semibold">Siguiente paso: acta de entrega</p><p className="text-sm text-slate-700">Registre con qué KM, combustible y estado recibe {row.datos.c.nombre.split(' ')[0]} la unidad, con su firma. Si la entrega es otro día, el aviso quedará en la ficha del vehículo y también lo puede hacer el personal.</p><Btn className="w-full" onClick={onActa}><ArrowLeftRight className="w-5 h-5" />Hacer el acta de entrega ahora</Btn></div>}
         <Btn variant="ghost" className="w-full" onClick={onClose}>{nuevoCond ? 'La entrega es otro día' : 'Terminar'}</Btn>
       </div>}

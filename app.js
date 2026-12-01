@@ -2075,7 +2075,7 @@
                     setModal({ video: rec });
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
                     if (online)
-                        esperarSync(rec.id).then(() => checklistADrive(rec, v)).then(() => toast('Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
+                        esperarSync(rec.id).then(() => checklistADrive(rec, v)).then(d => toast(d && d.unidoAlContrato ? 'Contrato + DNI y licencia + checklist guardados en Drive en un solo PDF' : 'Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
                 } }),
             modal && modal.video && React.createElement(VideoForm, { v: v, rec: modal.video, online: online, toast: toast, onClose: close, onListo: () => toast('Video guardado en Google Drive') }),
             renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
@@ -4501,11 +4501,16 @@
         }
         return data;
     }
-    const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.url
-        ? React.createElement("a", { href: c.drive.url, target: "_blank", rel: "noopener", className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline" },
-            React.createElement(Check, { className: "w-4 h-4" }),
-            "En Drive")
-        : React.createElement("button", { onClick: onSubir, className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline" }, "Subir a Drive");
+    const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.espera && !c.drive.url
+        ? React.createElement("span", { className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm text-slate-600" },
+            "Va a Drive con la checklist de entrega \u00B7 ",
+            React.createElement("button", { onClick: () => { if (window.confirm('¿Subir ahora solo el contrato? Cuando se haga la checklist se subirá otra versión con todo junto.'))
+                    onSubir(); }, className: "font-semibold text-amber-800 underline" }, "subir ya"))
+        : c.drive && c.drive.url
+            ? React.createElement("a", { href: c.drive.url, target: "_blank", rel: "noopener", className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline" },
+                React.createElement(Check, { className: "w-4 h-4" }),
+                "En Drive")
+            : React.createElement("button", { onClick: onSubir, className: "min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline" }, "Subir a Drive");
     async function verArchivoContrato(path, toast) {
         const w = window.open('', '_blank');
         const { data, error } = await sb.storage.from('contratos').createSignedUrl(path, 600);
@@ -5159,13 +5164,21 @@
                     const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single();
                     if (r2.data)
                         setRow(r2.data);
-                    setBusy('Guardando en Google Drive…');
-                    try {
-                        const dr = await subirDrive('contrato', { id: data.id });
-                        setRow(x => ({ ...x, drive: dr.drive }));
+                    if (data.datos.c.nombre !== String(v.conductor || '').toUpperCase()) {
+                        // conductor nuevo: el contrato va a Drive junto con la checklist de entrega, en un solo PDF
+                        const espera = { ...(data.drive || {}), espera: 'checklist' };
+                        await sb.from('contratos').update({ drive: espera }).eq('id', data.id);
+                        setRow(x => ({ ...x, drive: espera }));
                     }
-                    catch (e) {
-                        setRow(x => ({ ...x, driveError: e.message }));
+                    else {
+                        setBusy('Guardando en Google Drive…');
+                        try {
+                            const dr = await subirDrive('contrato', { id: data.id });
+                            setRow(x => ({ ...x, drive: dr.drive }));
+                        }
+                        catch (e) {
+                            setRow(x => ({ ...x, driveError: e.message }));
+                        }
                     }
                 }
                 catch (e) {
@@ -5347,7 +5360,10 @@
                 row.pdf_path ? React.createElement(Btn, { className: "w-full", onClick: () => verArchivoContrato(row.pdf_path, toast) },
                     React.createElement(FileText, { className: "w-5 h-5" }),
                     "Ver PDF firmado") : !busy && React.createElement("p", { className: "text-center text-sm text-slate-600" }, "El PDF se puede generar desde la pesta\u00F1a Contrato."),
-                row.drive && row.drive.url ? React.createElement("a", { href: row.drive.url, target: "_blank", rel: "noopener", className: "block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2" }, "\u2713 Guardado en Google Drive \u00B7 abrir") : row.driveError ? React.createElement("p", { className: "text-center text-sm text-amber-800" },
+                row.drive && row.drive.espera && !row.drive.url ? React.createElement("p", { className: "text-center text-sm text-slate-700" },
+                    "Se guardar\u00E1 en Google Drive ",
+                    React.createElement("b", null, "junto con la checklist de entrega"),
+                    ", en un solo PDF: contrato + DNI y licencia + checklist.") : row.drive && row.drive.url ? React.createElement("a", { href: row.drive.url, target: "_blank", rel: "noopener", className: "block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2" }, "\u2713 Guardado en Google Drive \u00B7 abrir") : row.driveError ? React.createElement("p", { className: "text-center text-sm text-amber-800" },
                     "No se guard\u00F3 en Drive (",
                     row.driveError,
                     "). Puede reintentar desde la pesta\u00F1a Contrato con \"Subir a Drive\".") : null,
