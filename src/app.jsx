@@ -1676,22 +1676,39 @@ function FirmasDuenos({ db, toast }) {
   const [firmas, setFirmas] = useState(null); const [err, setErr] = useState(''); const [editar, setEditar] = useState(null);
   const recargar = () => cargarFirmasDueno().then(setFirmas).catch(() => setErr('pendiente'));
   useEffect(() => { recargar(); }, []);
-  const duenos = useMemo(() => { const m = new Map(); db.vehicles.forEach(v => { const a = v.ficha && v.ficha.arr; if (!a || !a.doc) return; const k = a.doc; const d = m.get(k) || { arr: a, placas: [] }; d.placas.push(v.placa); m.set(k, d); }); return [...m.values()].sort((x, y) => y.placas.length - x.placas.length); }, [db.vehicles]);
+  const duenos = useMemo(() => { const m = new Map(); db.vehicles.forEach(v => { const a = v.ficha && v.ficha.arr; if (!a || !(a.nombre || '').trim()) return; const k = docLimpio(a.doc) || 'sin:' + norm(a.nombre); const d = m.get(k) || { arr: a, placas: [] }; d.placas.push(v.placa); m.set(k, d); }); return [...m.values()]; }, [db.vehicles]);
+  const orden = useMemo(() => [...duenos].sort((x, y) => (firmaGuardadaDe(firmas, x.arr) ? 1 : 0) - (firmaGuardadaDe(firmas, y.arr) ? 1 : 0) || y.placas.length - x.placas.length), [duenos, firmas]);
+  const sinFirma = firmas ? duenos.filter(d => !firmaGuardadaDe(firmas, d.arr)).length : 0;
   return (
     <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><PenLine className="w-5 h-5 text-[#a87a1c]" />Firmas de los dueños</h2>
+      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><PenLine className="w-5 h-5 text-[#a87a1c]" />Firmas de los dueños{sinFirma > 0 && <span className="text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 rounded-full px-2 py-0.5">{sinFirma} sin firma</span>}</h2>
       <p className="text-sm text-slate-600">Cada dueño firma una sola vez. Su firma queda guardada y se usa en los contratos de <b>todas sus unidades</b>, sin que tenga que firmar cada vez.</p>
       {err === 'pendiente' && <p className="text-sm text-amber-800">Esta sección se activa en cuanto se cree su tabla en la base de datos.</p>}
       {!duenos.length && <p className="text-sm text-slate-500">Aún no hay dueños registrados: se toman de la ficha del contrato de cada unidad.</p>}
-      <div className="space-y-2">{duenos.map(d => { const f = firmaGuardadaDe(firmas, d.arr); return (
-        <div key={d.arr.doc} className="rounded-xl border-2 border-slate-200 p-3 flex flex-wrap items-center gap-3">
-          <div className="flex-1 min-w-[180px]"><p className="font-semibold">{d.arr.nombre}</p><p className="text-xs text-slate-600">{d.arr.tipo === 'persona' ? 'DNI' : 'RUC'} {d.arr.doc} · firma: {firmanteDe(d.arr)} · {d.placas.length} unidad{d.placas.length === 1 ? '' : 'es'}</p></div>
-          {f ? <img src={f.img} alt="Firma guardada" className="h-12 bg-white border rounded" /> : <span className="text-sm text-amber-800 font-semibold">Sin firma guardada</span>}
-          {err !== 'pendiente' && <button onClick={() => setEditar(d)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{f ? 'Cambiar firma' : 'Guardar firma'}</button>}
+      <div className="space-y-2">{orden.map(d => { const f = firmaGuardadaDe(firmas, d.arr); const sinDoc = !docLimpio(d.arr.doc); return (
+        <div key={(docLimpio(d.arr.doc) || d.arr.nombre)} className={`rounded-xl border-2 p-3 flex flex-wrap items-center gap-3 ${f ? 'border-slate-200' : 'border-amber-300 bg-amber-50/50'}`}>
+          <div className="flex-1 min-w-[180px]"><p className="font-semibold">{d.arr.nombre}{!f && firmas && <span className="ml-2 text-xs font-bold text-amber-900 bg-amber-100 rounded px-1.5 py-0.5 align-middle">Nuevo</span>}</p><p className="text-xs text-slate-600">{sinDoc ? 'Sin RUC/DNI en la ficha' : `${d.arr.tipo === 'persona' ? 'DNI' : 'RUC'} ${d.arr.doc}`} · firma: {firmanteDe(d.arr) || '—'} · {d.placas.join(', ')}</p></div>
+          {f ? <img src={f.img} alt="Firma guardada" className="h-12 bg-white border rounded" /> : sinDoc ? <span className="text-sm text-amber-800">Complete el {d.arr.tipo === 'persona' ? 'DNI' : 'RUC'} en la ficha de {d.placas[0]} para poder guardar su firma.</span> : <span className="text-sm text-amber-800 font-semibold">Sin firma guardada</span>}
+          {err !== 'pendiente' && !sinDoc && <button onClick={() => setEditar(d)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{f ? 'Cambiar firma' : 'Guardar firma'}</button>}
         </div>); })}</div>
       {editar && <FirmaDuenoForm d={editar} onClose={() => setEditar(null)} onDone={() => { setEditar(null); recargar(); toast('Firma guardada'); }} />}
     </section>
   );
+}
+function AvisoFirmaDueno({ arr, placa, toast }) {
+  const [firmas, setFirmas] = useState(null); const [abrir, setAbrir] = useState(false);
+  const recargar = () => cargarFirmasDueno().then(setFirmas).catch(() => setFirmas(null));
+  useEffect(() => { recargar(); }, [arr && arr.doc]);
+  if (!firmas || !arr || !(arr.nombre || '').trim() || !docLimpio(arr.doc)) return null;
+  const f = firmaGuardadaDe(firmas, arr);
+  if (f) return <p className="text-sm text-emerald-800 flex items-center gap-2"><PenLine className="w-4 h-4" />Firma de {arr.nombre} guardada: se pone sola en sus contratos.</p>;
+  return (<>
+    <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 flex flex-wrap items-center gap-3">
+      <p className="flex-1 min-w-[180px]"><b>Dueño nuevo: {arr.nombre}.</b> Aún no tiene su firma guardada. Guárdela una vez y servirá para todos los contratos de sus unidades.</p>
+      <button onClick={() => setAbrir(true)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><PenLine className="w-4 h-4" />Guardar su firma</button>
+    </div>
+    {abrir && <FirmaDuenoForm d={{ arr, placas: [placa] }} onClose={() => setAbrir(false)} onDone={() => { setAbrir(false); recargar(); toast('Firma guardada'); }} />}
+  </>);
 }
 function FirmaDuenoForm({ d, onClose, onDone }) {
   const [firmante, setFirmante] = useState(firmanteDe(d.arr)); const [img, setImg] = useState(null); const [ok, setOk] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -1700,8 +1717,8 @@ function FirmaDuenoForm({ d, onClose, onDone }) {
     if (!firmante.trim()) return setErr('Escriba el nombre de quien firma.'); if (!img) return setErr('Falta la firma.'); if (!ok) return setErr('Falta marcar la autorización.');
     setBusy(true); setErr('');
     try {
-      await sb.from('firmas_dueno').update({ activa: false }).eq('doc', d.arr.doc).eq('firmante', firmante.trim().toUpperCase()).eq('activa', true);
-      const { error } = await sb.from('firmas_dueno').insert({ doc: d.arr.doc, dueno: d.arr.nombre, firmante: firmante.trim().toUpperCase(), img, autoriza: texto }); if (error) throw error;
+      await sb.from('firmas_dueno').update({ activa: false }).eq('doc', docLimpio(d.arr.doc)).eq('firmante', firmante.trim().toUpperCase()).eq('activa', true);
+      const { error } = await sb.from('firmas_dueno').insert({ doc: docLimpio(d.arr.doc), dueno: d.arr.nombre, firmante: firmante.trim().toUpperCase(), img, autoriza: texto }); if (error) throw error;
       onDone();
     } catch (e) { setErr('No se pudo guardar. Revise la conexión.'); } finally { setBusy(false); }
   };
@@ -3263,6 +3280,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
             {[['Vehículo', `${v.marca} ${v.modelo} ${v.anio || ''}`], ['Color', v.color], ['N.º de motor', f.motor], ['N.º de serie', f.serie], ['Arrendador', f.arr.nombre], [f.arr.tipo === 'persona' ? 'DNI' : 'RUC', f.arr.doc], ['Domicilio', f.arr.domicilio], ['Firma por', f.arr.tipo === 'persona' ? f.arr.nombre : [f.arr.rep, f.arr.cargo].filter(Boolean).join(' · ')], ['Inspección', `${DIAS_SEM[v.diaRevision] || '—'} · ${f.horario}`]].map(([k, val]) => <React.Fragment key={k}><dt className="text-slate-500">{k}</dt><dd className="font-semibold break-words">{val || '—'}</dd></React.Fragment>)}
           </dl>
+          <AvisoFirmaDueno arr={f.arr} placa={v.placa} toast={toast} />
           {(f.archivos || []).length > 0 && <div className="pt-1"><p className="text-xs text-slate-500 mb-1">Contrato original de la unidad</p>{f.archivos.map(x => <button key={x.p} onClick={() => verArchivoContrato(x.p, toast)} className="block text-sm underline min-h-[36px] text-left">{x.nombre}</button>)}</div>}
         </section>
         <section className="space-y-3">
@@ -3405,8 +3423,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const [verif, setVerif] = useState(null); const [docs, setDocs] = useState(() => (renov && renov.datos && renov.datos.docs) || {});
   const [c, setC] = useState(iniC); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
-  const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false);
-  useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => setGuardada(firmaGuardadaDe(fs, row.datos.arr))).catch(() => {}); }, [paso, row && row.id]);
+  const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false); const [guardarFirma, setGuardarFirma] = useState(false); const [tablaFirmas, setTablaFirmas] = useState(false);
+  useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => {}); }, [paso, row && row.id]);
   const [dniConf, setDniConf] = useState(''); const [acepto, setAcepto] = useState(false); const [huella, setHuella] = useState(null); const [firmaC, setFirmaC] = useState(null); const [abierto, setAbierto] = useState(null);
   const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
   const TEXTO_HUELLA = 'Autorizo de forma expresa el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.';
@@ -3451,6 +3469,12 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       const fa = { img, ...(conGuardada ? { guardada: { id: guardada.id, fecha: guardada.created_at, firmante: guardada.firmante } } : {}), nombre: nombreA.trim(), fecha: new Date().toISOString(), ua: navigator.userAgent, email: (await sb.auth.getUser()).data.user.email };
       const { data, error } = await sb.from('contratos').update({ texto: t, hash: h, firma_arrendador: fa }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('entregar');
+      if (!conGuardada && guardarFirma && !guardada) {
+        const a = row.datos.arr; const quien = nombreA.trim().split(' · ')[0].toUpperCase();
+        const aut = `Yo, ${quien}, autorizo que esta firma se use como mi firma${a.tipo === 'persona' ? '' : `, en representación de ${a.nombre}`}, en los contratos de arrendamiento de sus unidades que se registren en esta aplicación.`;
+        const r = await sb.from('firmas_dueno').insert({ doc: docLimpio(a.doc), dueno: a.nombre, firmante: quien, img, autoriza: aut });
+        toast(r.error ? 'El contrato quedó firmado, pero no se pudo guardar la firma para después.' : `Firma de ${a.nombre} guardada para sus próximos contratos.`);
+      }
     } catch (e) { setErr('No se pudo guardar la firma. Intente de nuevo.'); } finally { setBusy(''); }
   };
   const firmarConductor = async () => {
@@ -3532,7 +3556,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           {guardada && !aMano ? <div className="space-y-2">
             <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex items-center gap-3"><img src={guardada.img} alt="Firma guardada" className="h-16 bg-white rounded border" /><p className="text-sm text-emerald-900">Firma guardada de <b>{guardada.firmante}</b> ({fCorta(guardada.created_at)}). Se usará en este contrato.</p></div>
             <button type="button" onClick={() => setAMano(true)} className="text-sm underline text-slate-600 min-h-[40px]">Firmar a mano esta vez</button>
-          </div> : <FirmaPad onChange={setFirmaA} />}
+          </div> : <><FirmaPad onChange={setFirmaA} />
+            {!guardada && tablaFirmas && docLimpio(row.datos.arr.doc) && <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={guardarFirma} onChange={e => setGuardarFirma(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span className="text-sm"><b>Dueño nuevo.</b> Guardar esta firma para los próximos contratos de {row.datos.arr.nombre}. Quien firma autoriza que su firma se use en los contratos de las unidades de este dueño.</span></label>}</>}
         </section>
         <div className="flex gap-2"><Btn variant="ghost" onClick={() => setPaso('datos')}>← Corregir datos</Btn>{guardada && !aMano
           ? <Btn className="flex-1" onClick={() => firmarArrendador(true)} disabled={!!busy}>Firmar con la firma guardada</Btn>
