@@ -1541,7 +1541,7 @@
                         React.createElement("button", { onClick: excel, disabled: busy, className: "min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60" },
                             React.createElement(FileSpreadsheet, { className: "w-7 h-7 text-emerald-700" }),
                             React.createElement("span", { className: "font-display font-extrabold leading-tight" }, busy ? 'Generando Excel…' : 'Descargar reporte Excel'))),
-                    React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen }),
+                    React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }),
                     React.createElement(PapeletasInicio, { db: db, onOpen: onOpen }),
                     React.createElement(EstadoFlota, { data: data, contratos: contratos, onOpen: onOpen, toast: toast, onFiltrar: k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); } })),
                 tab === 'vehiculos' && React.createElement(React.Fragment, null,
@@ -1736,7 +1736,17 @@
                         React.createElement(Copy, { className: "w-5 h-5" }),
                         "Copiar"))))));
     }
-    function EntregasEnCurso({ db, onOpen }) {
+    function EntregasEnCurso({ db, onOpen, toast, online }) {
+        const [enviando, setEnviando] = useState(null);
+        const sinPdf = useMemo(() => db.records.filter(pdfPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)), [db.records]);
+        const enviar = async (r) => { const v = db.vehicles.find(x => x.placa === r.placa); if (!v || enviando)
+            return; setEnviando(r.id); try {
+            const d = await checklistADrive(r, v);
+            toast(d && d.unidoAlContrato ? `${r.placa}: contrato + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`);
+        }
+        catch (e) {
+            toast('No se pudo enviar: ' + e.message);
+        } setEnviando(null); };
         const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
             const acta = actaPendienteDe(v, db.records);
             if (acta)
@@ -1746,8 +1756,8 @@
                 return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
             return null;
         }).filter(Boolean), [db.vehicles, db.records]);
-        const hechas = useMemo(() => db.records.filter(r => entregaCompleta(r) && Date.now() - new Date(r.fecha).getTime() < DAY).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)), [db.records]);
-        if (!lista.length && !hechas.length)
+        const hechas = useMemo(() => db.records.filter(r => entregaCompleta(r) && !pdfPendiente(r) && Date.now() - new Date(r.fecha).getTime() < DAY).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)), [db.records]);
+        if (!lista.length && !hechas.length && !sinPdf.length)
             return null;
         const Paso = ({ ok, t }) => React.createElement("span", { className: ok ? 'text-emerald-700' : 'text-slate-500' },
             ok ? '✓' : '○',
@@ -1773,6 +1783,17 @@
                         React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
                         React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
                     React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")))),
+                sinPdf.map(r => React.createElement("div", { key: 'p' + r.id, className: "w-full rounded-xl border-2 border-red-300 bg-red-50 p-3 flex flex-wrap items-center gap-x-4 gap-y-2 min-h-[56px]" },
+                    React.createElement("button", { onClick: () => onOpen(r.placa), className: "font-display font-extrabold text-lg" }, r.placa),
+                    React.createElement("span", { className: "flex-1 min-w-[160px] text-sm" },
+                        r.modo === 'devolucion' ? 'Devolución de' : 'Entrega a',
+                        " ",
+                        React.createElement("b", null, r.modo === 'devolucion' ? r.conductor : r.entregaA),
+                        React.createElement("span", { className: "block text-xs font-semibold text-red-800" },
+                            "\u2713 Checklist",
+                            r.contrato ? ' · ✓ Contrato' : '',
+                            " \u00B7 \u25CB PDF en Drive (no lleg\u00F3)")),
+                    React.createElement("button", { disabled: !online || !!enviando, onClick: () => enviar(r), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm disabled:opacity-50" }, enviando === r.id ? 'Enviando…' : 'Enviar a Drive'))),
                 hechas.map(r => React.createElement("button", { key: r.id, onClick: () => onOpen(r.placa), className: "w-full text-left rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[52px]" },
                     React.createElement("span", { className: "font-display font-extrabold text-lg" }, r.placa),
                     React.createElement("span", { className: "flex-1 min-w-[140px] text-sm font-semibold text-emerald-800" },
@@ -2200,8 +2221,11 @@
                     api.addRecord(rec, patch);
                     setModal({ video: rec });
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
+                    if (online) {
+                        ckEnviando.add(rec.id);
+                    }
                     if (online)
-                        esperarSync(rec.id).then(() => checklistADrive(rec, v)).then(d => toast(d && d.unidoAlContrato ? 'Contrato + DNI y licencia + checklist guardados en Drive en un solo PDF' : 'Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
+                        esperarSync(rec.id).then(() => checklistADrive(rec, v)).finally(() => ckEnviando.delete(rec.id)).then(d => toast(d && d.unidoAlContrato ? 'Contrato + DNI y licencia + checklist guardados en Drive en un solo PDF' : 'Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
                 } }),
             modal && modal.video && React.createElement(VideoForm, { v: v, rec: modal.video, online: online, toast: toast, onClose: close, onListo: () => toast('Video guardado en Google Drive') }),
             renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
@@ -3492,6 +3516,8 @@
             d.push({ k: 'llaves', l: 'Llaves', antes: String(antes.llaves), ahora: String(ahora.llaves), nota: '' });
         return d;
     }
+    const pdfPendiente = r => !!r.checklist && !r.pdfDrive && !r.anulado && (r.tipo === 'entrega') && Date.now() - new Date(r.fecha).getTime() < 7 * DAY;
+    const ckEnviando = new Set();
     const entregaCompleta = r => r.tipo === 'entrega' && !r.anulado && !!r.checklist && !!(r.video || r.videoOmitido);
     const ultimoChecklist = (placa, records) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.checklist).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
     function NivelBtns({ value, onChange, label }) {
@@ -6010,6 +6036,26 @@
             if (nuevas.length)
                 setAvisos(a => [...a, ...nuevas.map(r => ({ id: r.id, placa: r.placa, txt: r.modo === 'devolucion' ? `devuelto por ${r.conductor || ''}` : `entregado a ${r.entregaA || ''}` }))]);
         }, [db && db.records]);
+        const reint = useRef(new Set());
+        useEffect(() => {
+            if (!db || !online || !acceso || !acceso.email)
+                return;
+            const t = setTimeout(async () => {
+                const pend = db.records.filter(r => pdfPendiente(r) && r.registradoPor === acceso.email && !ckEnviando.has(r.id) && !reint.current.has(r.id));
+                for (const r of pend) {
+                    reint.current.add(r.id);
+                    const v = db.vehicles.find(x => x.placa === r.placa);
+                    if (!v)
+                        continue;
+                    try {
+                        const d = await checklistADrive(r, v);
+                        toast(d && d.unidoAlContrato ? `${r.placa}: contrato + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`);
+                    }
+                    catch (e) { }
+                }
+            }, 60000);
+            return () => clearTimeout(t);
+        }, [db && db.records, online, acceso && acceso.email]);
         useEffect(() => { if (!avisos.length)
             return; const t = setTimeout(() => setAvisos(a => a.slice(1)), 20000); return () => clearTimeout(t); }, [avisos]);
         useEffect(() => {
