@@ -2371,7 +2371,9 @@
     const firmanteDe = a => a.tipo === 'persona' ? a.nombre : (a.rep || a.nombre);
     async function cargarFirmasDueno() { const { data, error } = await sb.from('firmas_dueno').select('*').eq('activa', true).order('created_at', { ascending: false }); if (error)
         throw error; return data || []; }
-    const firmaGuardadaDe = (firmas, arr) => (firmas || []).find(f => f.doc === arr.doc && norm(firmanteArr(arr)).includes(norm(f.firmante))) || (firmas || []).find(f => f.doc === arr.doc) || null;
+    const docLimpio = d => String(d || '').replace(/\D/g, '');
+    const firmaGuardadaDe = (firmas, arr) => { if (!arr || !docLimpio(arr.doc))
+        return null; const mias = (firmas || []).filter(f => docLimpio(f.doc) === docLimpio(arr.doc)); return mias.find(f => norm(firmanteArr(arr)).includes(norm(f.firmante))) || mias[0] || null; };
     function FirmasDuenos({ db, toast }) {
         const [firmas, setFirmas] = useState(null);
         const [err, setErr] = useState('');
