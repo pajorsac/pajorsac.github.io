@@ -1779,7 +1779,7 @@ function AvisoFirmaDueno({ arr, placa, toast }) {
   </>);
 }
 /* Firma escaneada: quita el fondo del papel (queda solo la tinta) y recorta al trazo */
-async function limpiarFirma(src, nivel = 0.55) {
+async function limpiarFirma(src, nivel = 0.55, abajo = 0) {
   const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = src; });
   const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)); const W = Math.round(im.naturalWidth * k), H = Math.round(im.naturalHeight * k);
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(im, 0, 0, W, H);
@@ -1789,8 +1789,14 @@ async function limpiarFirma(src, nivel = 0.55) {
   const corte = fondo * nivel, suave = fondo * Math.min(0.95, nivel + 0.2);
   const filas = new Uint32Array(H), cols = new Uint32Array(W);
   for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx, v = g[i]; let a = v <= corte ? 255 : v >= suave ? 0 : Math.round(255 * (suave - v) / (suave - corte)); px[i * 4] = 18; px[i * 4 + 1] = 22; px[i * 4 + 2] = 48; px[i * 4 + 3] = a; if (a > 128) { filas[y]++; cols[xx]++; } }
-  const umbral = 2; let y0 = 0, y1 = H - 1, x0 = 0, x1 = W - 1;
-  while (y0 < H && filas[y0] < umbral) y0++; while (y1 > y0 && filas[y1] < umbral) y1--; while (x0 < W && cols[x0] < umbral) x0++; while (x1 > x0 && cols[x1] < umbral) x1--;
+  const umbral = 3; let y0 = 0, y1 = H - 1, x0 = 0, x1 = W - 1;
+  while (y0 < H && filas[y0] < umbral) y0++; while (y1 > y0 && filas[y1] < umbral) y1--;
+  if (abajo > 0 && y1 > y0) { // quita el sello o texto de abajo: borra esas filas y vuelve a medir
+    const yc = y1 - Math.round((y1 - y0) * abajo);
+    for (let y = yc + 1; y < H; y++) { filas[y] = 0; for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (px[i * 4 + 3] > 128) cols[xx]--; px[i * 4 + 3] = 0; } }
+    y1 = yc; while (y1 > y0 && filas[y1] < umbral) y1--;
+  }
+  while (x0 < W && cols[x0] < umbral) x0++; while (x1 > x0 && cols[x1] < umbral) x1--;
   if (y0 >= y1 || x0 >= x1 || (x1 - x0) * (y1 - y0) < 400) throw new Error('No se encontró una firma en la imagen. Use una hoja blanca, con buena luz y la firma en tinta oscura.');
   x.putImageData(d, 0, 0); const m = 12; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
   const kw = Math.min(1, 900 / (x1 - x0)); const o = document.createElement('canvas'); o.width = Math.round((x1 - x0) * kw); o.height = Math.round((y1 - y0) * kw);
@@ -1798,8 +1804,8 @@ async function limpiarFirma(src, nivel = 0.55) {
   return o.toDataURL('image/png');
 }
 function FirmaEscaneada({ onChange }) {
-  const [orig, setOrig] = useState(null); const [nivel, setNivel] = useState(0.55); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!orig) return; let vivo = true; setErr(''); limpiarFirma(orig, nivel).then(r => { if (vivo) { setRes(r); onChange(r); } }).catch(e => { if (vivo) { setRes(null); onChange(null); setErr(e.message); } }); return () => { vivo = false; }; }, [orig, nivel]);
+  const [orig, setOrig] = useState(null); const [nivel, setNivel] = useState(0.55); const [abajo, setAbajo] = useState(0); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!orig) return; let vivo = true; setErr(''); limpiarFirma(orig, nivel, abajo).then(r => { if (vivo) { setRes(r); onChange(r); } }).catch(e => { if (vivo) { setRes(null); onChange(null); setErr(e.message); } }); return () => { vivo = false; }; }, [orig, nivel, abajo]);
   const elegir = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; setBusy(true); setErr(''); try { const u = await archivoAImagen(f, 2000); setOrig(typeof u === 'string' ? u : u.url || u); } catch (x) { setErr('No se pudo leer el archivo.'); } setBusy(false); };
   return (
     <div className="space-y-3">
@@ -1813,6 +1819,8 @@ function FirmaEscaneada({ onChange }) {
         <div className="rounded-xl border-2 border-slate-300 bg-white p-3 flex justify-center"><img src={res} alt="Firma limpia" className="max-h-40 max-w-full" /></div>
         <label className="block text-sm"><span className="font-semibold">Ajustar trazo</span> <span className="text-slate-500">(si se ven manchas del papel, muévalo a la izquierda; si la firma sale cortada o débil, a la derecha)</span>
           <input type="range" min="0.35" max="0.8" step="0.05" value={nivel} onChange={e => setNivel(Number(e.target.value))} className="w-full accent-[#c9962b]" /></label>
+        <label className="block text-sm"><span className="font-semibold">Quitar sello o texto de abajo</span> <span className="text-slate-500">(muévalo a la derecha hasta que desaparezca el sello, sin cortar la firma; el nombre y cargo ya salen impresos en el contrato)</span>
+          <input type="range" min="0" max="0.5" step="0.01" value={abajo} onChange={e => setAbajo(Number(e.target.value))} className="w-full accent-[#c9962b]" /></label>
       </div>}
     </div>
   );
@@ -2695,7 +2703,7 @@ async function pdfChecklist(r, v) {
   }
   // firmas
   salto(40); y += 4;
-  const firmaBox = (img, nombre, rol, x) => { if (img) { try { doc.addImage(img, 'PNG', x + 5, y, 70, 22); } catch (e) {} } doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
+  const firmaBox = (img, nombre, rol, x) => { firmaEn(doc, img, x + 4, y, 72, 23); doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
   firmaBox(r.firma, dev ? r.conductor : r.entregaA, dev ? 'Conductor que devuelve' : 'Conductor que recibe', M + 4);
   firmaBox(ck.firmaResp, ck.responsableNombre || aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
   const n = doc.getNumberOfPages();
@@ -3182,15 +3190,16 @@ function armarContrato(fuentes, ct, size, despues, inter) {
     } else parrafo(runs(p), 2);
   });
   // cierre + firmas siempre juntos
-  const altoFirmas = 46;
+  const altoFirmas = 48;
   const lc = lineas(runs(cierre)); if (y + lc.length * lh + altoFirmas > BOT + 2) nueva();
   lc.forEach((ln, i) => { dibujar(ln, i < lc.length - 1); y += lh; });
   y += 5;
   const col = [ML, W / 2 + 4], cw = AN / 2 - 4;
-  const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
-  img(fa.img, col[0] + 6, y, cw - 12, 22);
-  img(fc.img, col[1] + 2, y, cw - 26, 22); img(fc.huella, col[1] + cw - 20, y - 2, 17, 22);
-  y += 24; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
+  // firmas en su proporción real (sin estirar), centradas y apoyadas sobre la línea; alto máximo equilibrado
+  const hF = 24;
+  firmaEn(doc, fa.img, col[0] + 3, y, cw - 6, hF);
+  firmaEn(doc, fc.img, col[1], y, cw - 22, hF); firmaEn(doc, fc.huella, col[1] + cw - 19, y + 1, 17, hF - 1);
+  y += hF + 2; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
   doc.setFont('Carlito', 'bold'); doc.setFontSize(9); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.8;
   doc.setFont('Carlito', 'normal'); doc.setFontSize(8);
   const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [s.arr.nombre + ' · RUC ' + s.arr.doc, 'Firma: ' + (fa.nombre || firmanteArr(s.arr))];
@@ -3203,6 +3212,15 @@ const aDataUrl = blob => new Promise((res, rej) => { const fr = new FileReader()
 const medirImg = url => new Promise(res => { const im = new Image(); im.onload = () => res([im.width, im.height]); im.onerror = () => res([4, 3]); im.src = url; });
 async function bajarDoc(path) { try { const { data, error } = await sb.storage.from('contratos').download(path); if (error || !data) return null; const url = await aDataUrl(data); return { url, dim: await medirImg(url) }; } catch (e) { return null; } }
 // Pone una imagen dentro de una caja, sin deformarla y centrada
+// Pone una firma (o huella) sin deformarla: la encoge hasta caber en w×h, centrada y apoyada abajo (sobre la línea de firma)
+function firmaEn(doc, data, x, y, w, h) {
+  if (!data) return;
+  try {
+    const fmt = String(data).startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    const p = doc.getImageProperties(data), k = Math.min(w / p.width, h / p.height), ww = p.width * k, hh = p.height * k;
+    doc.addImage(data, fmt, x + (w - ww) / 2, y + h - hh, ww, hh);
+  } catch (e) {}
+}
 function encajar(doc, im, x, y, w, h) { const [w0, h0] = im.dim, k = Math.min(w / w0, h / h0), ww = w0 * k, hh = h0 * k; try { doc.addImage(im.url, 'JPEG', x + (w - ww) / 2, y + (h - hh) / 2, ww, hh); } catch (e) {} return [x + (w - ww) / 2, y + (h - hh) / 2, ww, hh]; }
 async function anexosDocs(doc, ct) {
   const d = (ct.datos && ct.datos.docs) || {}, c = ct.datos.c, W = 210, { MT, ML, MR } = PDF_C, AN = W - ML - MR;

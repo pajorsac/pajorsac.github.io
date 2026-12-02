@@ -92,7 +92,7 @@ async function pdfChecklist(r, v) {
   }
   // firmas
   salto(40); y += 4;
-  const firmaBox = (img, nombre, rol, x) => { if (img) { try { doc.addImage(img, 'PNG', x + 5, y, 70, 22); } catch (e) {} } doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
+  const firmaBox = (img, nombre, rol, x) => { firmaEn(doc, img, x + 4, y, 72, 23); doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
   firmaBox(r.firma, dev ? r.conductor : r.entregaA, dev ? 'Conductor que devuelve' : 'Conductor que recibe', M + 4);
   firmaBox(ck.firmaResp, ck.responsableNombre || aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
   const n = doc.getNumberOfPages();
@@ -155,15 +155,16 @@ function armarContrato(fuentes, ct, size, despues, inter) {
     } else parrafo(runs(p), 2);
   });
   // cierre + firmas siempre juntos
-  const altoFirmas = 46;
+  const altoFirmas = 48;
   const lc = lineas(runs(cierre)); if (y + lc.length * lh + altoFirmas > BOT + 2) nueva();
   lc.forEach((ln, i) => { dibujar(ln, i < lc.length - 1); y += lh; });
   y += 5;
   const col = [ML, W / 2 + 4], cw = AN / 2 - 4;
-  const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
-  img(fa.img, col[0] + 6, y, cw - 12, 22);
-  img(fc.img, col[1] + 2, y, cw - 26, 22); img(fc.huella, col[1] + cw - 20, y - 2, 17, 22);
-  y += 24; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
+  // firmas en su proporción real (sin estirar), centradas y apoyadas sobre la línea; alto máximo equilibrado
+  const hF = 24;
+  firmaEn(doc, fa.img, col[0] + 3, y, cw - 6, hF);
+  firmaEn(doc, fc.img, col[1], y, cw - 22, hF); firmaEn(doc, fc.huella, col[1] + cw - 19, y + 1, 17, hF - 1);
+  y += hF + 2; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
   doc.setFont('Carlito', 'bold'); doc.setFontSize(9); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.8;
   doc.setFont('Carlito', 'normal'); doc.setFontSize(8);
   const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [s.arr.nombre + ' · RUC ' + s.arr.doc, 'Firma: ' + (fa.nombre || firmanteArr(s.arr))];
@@ -171,6 +172,14 @@ function armarContrato(fuentes, ct, size, despues, inter) {
   izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.4, { align: 'center' }));
   der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.4, { align: 'center' }));
   return doc;
+}
+function firmaEn(doc, data, x, y, w, h) {
+  if (!data) return;
+  try {
+    const fmt = String(data).startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    const p = doc.getImageProperties(data), k = Math.min(w / p.width, h / p.height), ww = p.width * k, hh = p.height * k;
+    doc.addImage(data, fmt, x + (w - ww) / 2, y + h - hh, ww, hh);
+  } catch (e) {}
 }
 function encajar(doc, im, x, y, w, h) { const [w0, h0] = im.dim, k = Math.min(w / w0, h / h0), ww = w0 * k, hh = h0 * k; try { doc.addImage(im.url, 'JPEG', x + (w - ww) / 2, y + (h - hh) / 2, ww, hh); } catch (e) {} return [x + (w - ww) / 2, y + (h - hh) / 2, ww, hh]; }
 async function anexosDocs(doc, ct) {
