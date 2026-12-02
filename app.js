@@ -1487,6 +1487,7 @@
                         React.createElement("button", { onClick: excel, disabled: busy, className: "min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60" },
                             React.createElement(FileSpreadsheet, { className: "w-7 h-7 text-emerald-700" }),
                             React.createElement("span", { className: "font-display font-extrabold leading-tight" }, busy ? 'Generando Excel…' : 'Descargar reporte Excel'))),
+                    React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen }),
                     React.createElement(PapeletasInicio, { db: db, onOpen: onOpen }),
                     React.createElement(EstadoFlota, { data: data, contratos: contratos, onOpen: onOpen, toast: toast, onFiltrar: k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); } })),
                 tab === 'vehiculos' && React.createElement(React.Fragment, null,
@@ -1680,6 +1681,42 @@
                     React.createElement(Btn, { onClick: async () => toast((await copiar(modal.csv.text)) ? 'CSV copiado' : 'Seleccione el texto y copie manualmente') },
                         React.createElement(Copy, { className: "w-5 h-5" }),
                         "Copiar"))))));
+    }
+    function EntregasEnCurso({ db, onOpen }) {
+        const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
+            const acta = actaPendienteDe(v, db.records);
+            if (acta)
+                return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false };
+            const u = ultimoChecklist(v.placa, db.records);
+            if (u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY)
+                return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
+            return null;
+        }).filter(Boolean), [db.vehicles, db.records]);
+        if (!lista.length)
+            return null;
+        const Paso = ({ ok, t }) => React.createElement("span", { className: ok ? 'text-emerald-700' : 'text-slate-500' },
+            ok ? '✓' : '○',
+            " ",
+            t);
+        return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-3" },
+            React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
+                React.createElement(ArrowLeftRight, { className: "w-6 h-6 text-amber-600" }),
+                "Entregas en curso"),
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al veh\u00EDculo."),
+            React.createElement("div", { className: "space-y-2" }, lista.map(x => (React.createElement("button", { key: x.v.placa, onClick: () => onOpen(x.v.placa), className: "w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]" },
+                React.createElement("span", { className: "font-display font-extrabold text-lg" }, x.v.placa),
+                React.createElement("span", { className: "flex-1 min-w-[140px] text-sm" },
+                    x.dev ? 'Devolución de' : 'Entrega a',
+                    " ",
+                    React.createElement("b", null, x.quien || '—'),
+                    x.contrato ? React.createElement("span", { className: "text-slate-500" },
+                        " \u00B7 ",
+                        x.contrato) : null),
+                React.createElement("span", { className: "text-sm font-semibold flex flex-wrap gap-x-3" },
+                    !x.dev && React.createElement(Paso, { ok: true, t: "Contrato" }),
+                    React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
+                    React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
+                React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")))))));
     }
     function PapeletasInicio({ db, onOpen }) {
         const [ent, setEnt] = useState('todas');

@@ -1105,6 +1105,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
+        <EntregasEnCurso db={db} onOpen={onOpen} />
         <PapeletasInicio db={db} onOpen={onOpen} />
 
         <EstadoFlota data={data} contratos={contratos} onOpen={onOpen} toast={toast} onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }} />
@@ -1215,6 +1216,30 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
   );
 }
 
+function EntregasEnCurso({ db, onOpen }) {
+  const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
+    const acta = actaPendienteDe(v, db.records);
+    if (acta) return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false };
+    const u = ultimoChecklist(v.placa, db.records);
+    if (u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY) return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
+    return null;
+  }).filter(Boolean), [db.vehicles, db.records]);
+  if (!lista.length) return null;
+  const Paso = ({ ok, t }) => <span className={ok ? 'text-emerald-700' : 'text-slate-500'}>{ok ? '✓' : '○'} {t}</span>;
+  return (
+    <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-3">
+      <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><ArrowLeftRight className="w-6 h-6 text-amber-600" />Entregas en curso</h2>
+      <p className="text-sm text-slate-600">Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al vehículo.</p>
+      <div className="space-y-2">{lista.map(x => (
+        <button key={x.v.placa} onClick={() => onOpen(x.v.placa)} className="w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]">
+          <span className="font-display font-extrabold text-lg">{x.v.placa}</span>
+          <span className="flex-1 min-w-[140px] text-sm">{x.dev ? 'Devolución de' : 'Entrega a'} <b>{x.quien || '—'}</b>{x.contrato ? <span className="text-slate-500"> · {x.contrato}</span> : null}</span>
+          <span className="text-sm font-semibold flex flex-wrap gap-x-3">{!x.dev && <Paso ok t="Contrato" />}<Paso ok={x.ck} t="Checklist" /><Paso ok={x.video} t={x.falla ? 'Video (no llegó a Drive)' : 'Video'} /></span>
+          <span className="text-sm font-bold text-[#a87a1c]">Continuar →</span>
+        </button>))}</div>
+    </section>
+  );
+}
 function PapeletasInicio({ db, onOpen }) {
   const [ent, setEnt] = useState('todas'); const [n, setN] = useState(8);
   const pend = db.records.filter(papPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
