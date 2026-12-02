@@ -1252,7 +1252,7 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
   const enviar = async r => { const v = db.vehicles.find(x => x.placa === r.placa); if (!v || enviando) return; setEnviando(r.id); try { const d = await checklistADrive(r); toast(d && d.enCurso ? `${r.placa}: ya se está armando, espere un momento` : d && d.unidoAlContrato ? `${r.placa}: contrato completo + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`); } catch (e) { toast(e.message); } setEnviando(null); };
   const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
     const acta = actaPendienteDe(v, db.records);
-    if (acta) return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false };
+    if (acta) { const aj = db.records.filter(r => r.placa === v.placa && r.tipo === 'ajuste' && r.actaPendiente && r.actaPendiente.contrato === acta.contrato).pop(); return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false, firmaCel: !!acta.firmaEnChecklist, desde: aj ? new Date(aj.fecha).getTime() : null }; }
     const u = ultimoChecklist(v.placa, db.records);
     if (u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY) return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
     return null;
@@ -1264,13 +1264,13 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
     <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-3">
       <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><ArrowLeftRight className="w-6 h-6 text-amber-600" />Entregas en curso</h2>
       {lista.length > 0 && <p className="text-sm text-slate-600">Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al vehículo.</p>}
-      <div className="space-y-2">{lista.map(x => (
-        <button key={x.v.placa} onClick={() => onOpen(x.v.placa)} className="w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]">
+      <div className="space-y-2">{lista.map(x => { const horas = x.desde ? (Date.now() - x.desde) / 36e5 : 0; const tarde = horas >= 24; const hace = !x.desde ? '' : horas < 1 ? 'hace menos de 1 hora' : horas < 24 ? `hace ${Math.floor(horas)} h` : `hace ${Math.floor(horas / 24)} día${Math.floor(horas / 24) === 1 ? '' : 's'}`; return (
+        <button key={x.v.placa} onClick={() => onOpen(x.v.placa)} className={`w-full text-left rounded-xl border-2 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px] ${tarde ? 'border-red-400 bg-red-50' : 'border-slate-200 hover:border-amber-400'}`}>
           <span className="font-display font-extrabold text-lg">{x.v.placa}</span>
-          <span className="flex-1 min-w-[140px] text-sm">{x.dev ? 'Devolución de' : 'Entrega a'} <b>{x.quien || '—'}</b>{x.contrato ? <span className="text-slate-500"> · {x.contrato}</span> : null}</span>
-          <span className="text-sm font-semibold flex flex-wrap gap-x-3">{!x.dev && <Paso ok t="Contrato" />}<Paso ok={x.ck} t="Checklist" /><Paso ok={x.video} t={x.falla ? 'Video (no llegó a Drive)' : 'Video'} /></span>
+          <span className="flex-1 min-w-[140px] text-sm">{x.dev ? 'Devolución de' : 'Entrega a'} <b>{x.quien || '—'}</b>{x.contrato ? <span className="text-slate-500"> · {x.contrato}</span> : null}{hace && <span className={`block text-xs font-semibold ${tarde ? 'text-red-800' : 'text-slate-500'}`}>{tarde ? '⚠ ' : ''}Pendiente {hace}{x.firmaCel ? ' · falta también la firma del conductor' : ''}</span>}</span>
+          <span className="text-sm font-semibold flex flex-wrap gap-x-3">{!x.dev && <Paso ok t={x.firmaCel ? 'Contrato aceptado' : 'Contrato'} />}<Paso ok={x.ck} t="Checklist" /><Paso ok={x.video} t={x.falla ? 'Video (no llegó a Drive)' : 'Video'} /></span>
           <span className="text-sm font-bold text-[#a87a1c]">Continuar →</span>
-        </button>))}
+        </button>); })}
         {sinPdf.map(r => <div key={'p' + r.id} className={`w-full rounded-xl border-2 p-3 flex flex-wrap items-center gap-x-4 gap-y-2 min-h-[56px] ${r.pdfError ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'}`}>
           <button onClick={() => onOpen(r.placa)} className="font-display font-extrabold text-lg">{r.placa}</button>
           <span className="flex-1 min-w-[160px] text-sm">{r.modo === 'devolucion' ? 'Devolución de' : 'Entrega a'} <b>{r.modo === 'devolucion' ? r.conductor : r.entregaA}</b><span className={`block text-xs font-semibold ${r.pdfError ? 'text-red-800' : 'text-slate-600'}`}>✓ Checklist · {r.video ? '✓' : '○'} Video · ○ PDF en Drive{r.pdfError ? ` — no se pudo armar: ${r.pdfError.msg}. Se reintenta solo cada 2 minutos.` : !r.video ? ' — se arma solo al terminar el video' : ' — se está armando, en unos minutos'}</span></span>

@@ -1754,8 +1754,10 @@
         } setEnviando(null); };
         const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
             const acta = actaPendienteDe(v, db.records);
-            if (acta)
-                return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false };
+            if (acta) {
+                const aj = db.records.filter(r => r.placa === v.placa && r.tipo === 'ajuste' && r.actaPendiente && r.actaPendiente.contrato === acta.contrato).pop();
+                return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false, firmaCel: !!acta.firmaEnChecklist, desde: aj ? new Date(aj.fecha).getTime() : null };
+            }
             const u = ultimoChecklist(v.placa, db.records);
             if (u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY)
                 return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
@@ -1774,20 +1776,30 @@
                 "Entregas en curso"),
             lista.length > 0 && React.createElement("p", { className: "text-sm text-slate-600" }, "Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al veh\u00EDculo."),
             React.createElement("div", { className: "space-y-2" },
-                lista.map(x => (React.createElement("button", { key: x.v.placa, onClick: () => onOpen(x.v.placa), className: "w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]" },
-                    React.createElement("span", { className: "font-display font-extrabold text-lg" }, x.v.placa),
-                    React.createElement("span", { className: "flex-1 min-w-[140px] text-sm" },
-                        x.dev ? 'Devolución de' : 'Entrega a',
-                        " ",
-                        React.createElement("b", null, x.quien || '—'),
-                        x.contrato ? React.createElement("span", { className: "text-slate-500" },
-                            " \u00B7 ",
-                            x.contrato) : null),
-                    React.createElement("span", { className: "text-sm font-semibold flex flex-wrap gap-x-3" },
-                        !x.dev && React.createElement(Paso, { ok: true, t: "Contrato" }),
-                        React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
-                        React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
-                    React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")))),
+                lista.map(x => {
+                    const horas = x.desde ? (Date.now() - x.desde) / 36e5 : 0;
+                    const tarde = horas >= 24;
+                    const hace = !x.desde ? '' : horas < 1 ? 'hace menos de 1 hora' : horas < 24 ? `hace ${Math.floor(horas)} h` : `hace ${Math.floor(horas / 24)} día${Math.floor(horas / 24) === 1 ? '' : 's'}`;
+                    return (React.createElement("button", { key: x.v.placa, onClick: () => onOpen(x.v.placa), className: `w-full text-left rounded-xl border-2 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px] ${tarde ? 'border-red-400 bg-red-50' : 'border-slate-200 hover:border-amber-400'}` },
+                        React.createElement("span", { className: "font-display font-extrabold text-lg" }, x.v.placa),
+                        React.createElement("span", { className: "flex-1 min-w-[140px] text-sm" },
+                            x.dev ? 'Devolución de' : 'Entrega a',
+                            " ",
+                            React.createElement("b", null, x.quien || '—'),
+                            x.contrato ? React.createElement("span", { className: "text-slate-500" },
+                                " \u00B7 ",
+                                x.contrato) : null,
+                            hace && React.createElement("span", { className: `block text-xs font-semibold ${tarde ? 'text-red-800' : 'text-slate-500'}` },
+                                tarde ? '⚠ ' : '',
+                                "Pendiente ",
+                                hace,
+                                x.firmaCel ? ' · falta también la firma del conductor' : '')),
+                        React.createElement("span", { className: "text-sm font-semibold flex flex-wrap gap-x-3" },
+                            !x.dev && React.createElement(Paso, { ok: true, t: x.firmaCel ? 'Contrato aceptado' : 'Contrato' }),
+                            React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
+                            React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
+                        React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")));
+                }),
                 sinPdf.map(r => React.createElement("div", { key: 'p' + r.id, className: `w-full rounded-xl border-2 p-3 flex flex-wrap items-center gap-x-4 gap-y-2 min-h-[56px] ${r.pdfError ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'}` },
                     React.createElement("button", { onClick: () => onOpen(r.placa), className: "font-display font-extrabold text-lg" }, r.placa),
                     React.createElement("span", { className: "flex-1 min-w-[160px] text-sm" },
