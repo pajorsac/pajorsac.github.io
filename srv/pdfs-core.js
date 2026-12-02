@@ -199,7 +199,8 @@ function constanciaPdf(doc, ct) {
     ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
     ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
     ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`]]),
-    ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
+    ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`],
+    ...[['arrendador', fa.correccion], ['arrendatario', fc.correccion]].filter(([, x]) => x).map(([q, x]) => [`Corrección de la firma del ${q}`, `${fh(x.fecha)} · ${x.motivo || ''}${x.por ? ` Autorizada por ${x.por}.` : ''}`]), ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
   ];
   doc.addPage(); let y = MT + 4, fs = 9.5;
   doc.setFont('Carlito', 'bold'); doc.setFontSize(14); doc.text('CONSTANCIA ELECTRÓNICA DE FIRMA', ML, y); y += 6;
