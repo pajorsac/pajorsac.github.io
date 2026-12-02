@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pajor · Prueba del lector de huella</title>
+<style>
+  :root { --oro: #c9962b; --verde: #047857; --rojo: #b91c1c; --gris: #475569; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4f4f2; color: #111; }
+  header { background: #000; color: #fff; padding: 18px 22px; border-bottom: 3px solid var(--oro); }
+  header h1 { margin: 0; font-size: 22px; } header p { margin: 4px 0 0; color: #cbd5e1; font-size: 14px; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }
+  .paso { background: #fff; border: 2px solid #e2e8f0; border-radius: 16px; padding: 16px 18px; display: flex; gap: 14px; align-items: flex-start; }
+  .paso .n { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #e2e8f0; flex: none; }
+  .paso.ok { border-color: #6ee7b7; } .paso.ok .n { background: var(--verde); color: #fff; }
+  .paso.mal { border-color: #fca5a5; } .paso.mal .n { background: var(--rojo); color: #fff; }
+  .paso.act { border-color: var(--oro); } .paso.act .n { background: var(--oro); color: #000; }
+  .paso h2 { margin: 0 0 4px; font-size: 17px; } .paso p { margin: 4px 0; color: var(--gris); line-height: 1.45; }
+  .estado { font-weight: 700; color: #111 !important; }
+  a.btn, button { display: inline-block; margin-top: 8px; min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 0; font-weight: 700; font-size: 15px; cursor: pointer; text-decoration: none; }
+  .negro { background: #000; color: #ecc35e; } .claro { background: #fff; color: #111; border: 2px solid #cbd5e1 !important; }
+  #huella { display: none; margin-top: 10px; background: #fff; border: 2px solid #e2e8f0; border-radius: 12px; padding: 8px; max-width: 220px; }
+  #exito { display: none; background: #ecfdf5; border: 2px solid #34d399; border-radius: 16px; padding: 18px; text-align: center; }
+  #exito b { font-size: 22px; color: var(--verde); display: block; }
+  ol { margin: 6px 0 0 18px; padding: 0; color: var(--gris); line-height: 1.6; }
+  small { color: var(--gris); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Prueba del lector de huella</h1>
+  <p>Para el lector DigitalPersona U.are.U 4500. Esta página no guarda nada: solo muestra la huella en pantalla.</p>
+</header>
+<main>
+  <div class="paso" id="p1">
+    <div class="n">1</div>
+    <div>
+      <h2>Programa de HID en esta computadora</h2>
+      <p class="estado" id="e1">Revisando…</p>
+      <div id="instalar" style="display:none">
+        <p>Instálelo una sola vez (es gratis, de HID):</p>
+        <ol>
+          <li>Descargue el instalador con el botón de abajo.</li>
+          <li>Ábralo y presione <b>Next</b>, acepte la licencia y luego <b>Install</b> (Windows pedirá permiso de administrador).</li>
+          <li>Al terminar presione <b>Finish</b>. Si pide reiniciar, reinicie.</li>
+          <li>Vuelva a esta página y presione <b>Probar de nuevo</b>.</li>
+        </ol>
+        <a class="btn negro" id="descarga" href="#">Descargar programa de HID (Windows)</a>
+        <button class="claro" onclick="location.reload()">Probar de nuevo</button>
+        <p><small>Si Chrome pregunta si esta página puede acceder a dispositivos de la red local, elija <b>Permitir</b>: así se comunica con el programa de HID instalado en esta misma computadora.</small></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="paso" id="p2">
+    <div class="n">2</div>
+    <div>
+      <h2>Lector conectado</h2>
+      <p class="estado" id="e2">Esperando el paso 1…</p>
+      <p><small>Conecte el lector a un puerto USB. La primera vez Windows tarda unos segundos en instalarlo. La luz azul del lector debe encenderse.</small></p>
+    </div>
+  </div>
+
+  <div class="paso" id="p3">
+    <div class="n">3</div>
+    <div>
+      <h2>Ponga el dedo</h2>
+      <p class="estado" id="e3">Esperando el paso 2…</p>
+      <img id="huella" alt="Huella capturada">
+    </div>
+  </div>
+
+  <div id="exito"><b>✓ El lector funciona</b>La huella se leyó correctamente. Ya se puede pagar el lector: en los contratos aparecerá el botón <b>«Leer huella con el lector»</b>.</div>
+  <p style="text-align:center"><a href="./">← Volver a la app de Pajor</a></p>
+</main>
+
+<script src="vendor/dp/huella.js"></script>
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  $('descarga').href = PajorHuella.DESCARGA;
+  function paso(n, cls, txt) { var p = $('p' + n); p.className = 'paso ' + (cls || ''); if (txt != null) $('e' + n).textContent = txt; }
+  var lecturas = 0;
+  if (!/Windows/i.test(navigator.userAgent)) {
+    paso(1, 'mal', 'Esta computadora no es Windows. El lector solo funciona en una computadora con Windows 10 u 11.');
+  } else {
+    paso(1, 'act', 'Buscando el programa de HID…');
+    PajorHuella.capturar({
+      onEstado: function (e, txt) {
+        if (e === 'cargando') return paso(1, 'act', 'Buscando el programa de HID…');
+        if (e === 'sin-programa') { $('instalar').style.display = 'block'; return paso(1, 'mal', 'No se encontró el programa de HID en esta computadora.'); }
+        $('instalar').style.display = 'none';
+        paso(1, 'ok', '✓ Programa de HID funcionando.');
+        if (e === 'sin-lector') { paso(2, 'mal', txt); paso(3, '', 'Esperando el paso 2…'); return; }
+        paso(2, 'ok', '✓ Lector detectado.');
+        if (e === 'esperando') paso(3, 'act', lecturas ? 'Puede probar otra vez: ponga el dedo de nuevo.' : 'Ponga el dedo índice en el lector y déjelo quieto un segundo.');
+        if (e === 'calidad' || e === 'error') paso(3, 'mal', txt);
+      },
+      onLectores: function (l) { paso(2, 'ok', '✓ Lector detectado (' + l.length + ').'); },
+      onCaptura: function (r) {
+        lecturas++; $('huella').src = r.png; $('huella').style.display = 'block';
+        paso(3, 'ok', '✓ Huella leída (' + (r.ancho || '?') + '×' + (r.alto || '?') + ' px). Puede volver a poner el dedo para repetir.');
+        $('exito').style.display = 'block';
+      }
+    });
+  }
+</script>
+</body>
+</html>

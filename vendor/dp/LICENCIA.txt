@@ -1,0 +1,5 @@
+Librerías de HID Global para leer lectores de huella DigitalPersona desde el navegador.
+- dp.core.min.js     → @digitalpersona/core    (MIT, Copyright (c) 2019 HID Global, Inc.)  https://github.com/hidglobal/digitalpersona-core
+- dp.devices.min.js  → @digitalpersona/devices (MIT, Copyright (c) 2019 HID Global, Inc.)  https://github.com/hidglobal/digitalpersona-devices
+- websdk.client.js   → cliente WebSdk incluido en @digitalpersona/devices (@types/WebSdk), con sus licencias internas (MIT/BSD).
+Requieren el "HID Authentication Device Client" instalado en Windows: https://digitalpersona.hidglobal.com/lite-client/

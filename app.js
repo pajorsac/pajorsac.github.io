@@ -5,6 +5,7 @@
     const C = (cx, cy, r) => ['circle', { cx, cy, r }];
     const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
     const PenLine = ico(['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z']);
+    const Fingerprint = ico(['M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4', 'M14 13.12c0 2.38 0 6.38-1 8.88', 'M17.29 21.02c.12-.6.43-2.3.5-3.02', 'M2 12a10 10 0 0 1 18-6', 'M2 16h.01', 'M21.8 16c.2-2 .131-5.354 0-6', 'M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2', 'M8.65 22c.21-.66.45-1.32.57-2', 'M9 6.8a6 6 0 0 1 9 5.2v2']);
     const Ban = ico([C(12, 12, 10), 'M4.9 4.9l14.2 14.2']);
     const Undo = ico(['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11']);
     const HardDrive = ico(['M22 12H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01']);
@@ -977,6 +978,59 @@
                     React.createElement("button", { onClick: onClose, "aria-label": "Cerrar", className: "w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center" },
                         React.createElement(X, { className: "w-5 h-5" }))),
                 React.createElement("div", { className: "p-4 space-y-4" }, children))));
+    }
+    const ES_WINDOWS = /Windows/i.test(navigator.userAgent || '');
+    function cargarLectorHuella() {
+        if (window.PajorHuella)
+            return Promise.resolve(window.PajorHuella);
+        if (!window.__pjHuella)
+            window.__pjHuella = new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'vendor/dp/huella.js?v=1'; s.onload = () => ok(window.PajorHuella); s.onerror = () => { window.__pjHuella = null; mal(new Error('No se pudo cargar el lector')); }; document.head.appendChild(s); });
+        return window.__pjHuella;
+    }
+    function LectorHuella({ onCaptura }) {
+        const [activo, setActivo] = useState(false);
+        const [est, setEst] = useState(null);
+        const ses = useRef(null);
+        const parar = () => { if (ses.current) {
+            ses.current.detener();
+            ses.current = null;
+        } setActivo(false); setEst(null); };
+        useEffect(() => () => { if (ses.current)
+            ses.current.detener(); }, []);
+        if (!ES_WINDOWS)
+            return null;
+        const empezar = async () => {
+            setActivo(true);
+            setEst({ e: 'cargando', t: 'Preparando el lector…' });
+            try {
+                const H = await cargarLectorHuella();
+                ses.current = await H.capturar({ onEstado: (e, t) => setEst({ e, t }), onCaptura: r => { onCaptura(r.jpeg); setEst({ e: 'listo', t: '✓ Huella capturada. Revise que se vea nítida.' }); if (ses.current) {
+                        ses.current.detener();
+                        ses.current = null;
+                    } setActivo(false); } });
+            }
+            catch (e) {
+                setEst({ e: 'error', t: 'No se pudo cargar el lector. Revise la conexión a internet.' });
+                setActivo(false);
+            }
+        };
+        const color = !est ? '' : est.e === 'listo' ? 'text-emerald-700' : ['sin-programa', 'sin-lector', 'error', 'calidad'].includes(est.e) ? 'text-red-700' : 'text-slate-700';
+        return (React.createElement("div", { className: "rounded-xl border-2 border-[#c9962b] bg-[#fbf6e9] p-3 space-y-2" },
+            React.createElement("p", { className: "text-sm font-semibold" }, "Huella dactilar (\u00EDndice derecho)"),
+            !activo ? React.createElement("button", { type: "button", onClick: empezar, className: "w-full min-h-[48px] rounded-lg bg-black text-[#ecc35e] font-bold inline-flex items-center justify-center gap-2" },
+                React.createElement(Fingerprint, { className: "w-5 h-5" }),
+                "Leer huella con el lector")
+                : React.createElement("div", { className: "flex items-center gap-3" },
+                    React.createElement("span", { className: "relative flex w-4 h-4" },
+                        React.createElement("span", { className: "animate-ping absolute inline-flex h-full w-full rounded-full bg-[#c9962b] opacity-75" }),
+                        React.createElement("span", { className: "relative inline-flex rounded-full w-4 h-4 bg-[#c9962b]" })),
+                    React.createElement("p", { className: "flex-1 text-sm font-semibold" }, est && est.t),
+                    React.createElement("button", { type: "button", onClick: parar, className: "min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white text-sm font-semibold" }, "Cancelar")),
+            !activo && est && est.e !== 'cargando' && React.createElement("p", { className: `text-sm font-semibold ${color}` }, est.t),
+            !activo && est && est.e === 'sin-programa' && React.createElement("p", { className: "text-xs text-slate-600" },
+                "Falta instalar el programa de HID en esta computadora. Abra ",
+                React.createElement("a", { href: "prueba-huella.html", target: "_blank", rel: "noopener", className: "underline font-semibold" }, "la prueba del lector"),
+                " para instalarlo.")));
     }
     function PhotoInput({ value, onChange, label = 'Foto' }) {
         const [busy, setBusy] = useState(false);
@@ -5672,9 +5726,9 @@
                         React.createElement("span", null,
                             React.createElement("b", null, "Autorizo de forma expresa"),
                             " el registro de mi huella dactilar, con la \u00FAnica finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.")),
-                    React.createElement("div", null,
-                        React.createElement(PhotoInput, { label: "Huella dactilar (\u00EDndice derecho): entinte el dedo, m\u00E1rquelo en una hoja y t\u00F3mele una foto de cerca", value: huella, onChange: setHuella }),
-                        React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, "Cuando tengan el lector de huella, aqu\u00ED aparecer\u00E1 la opci\u00F3n de capturarla directamente.")),
+                    React.createElement("div", { className: "space-y-2" },
+                        React.createElement(LectorHuella, { onCaptura: setHuella }),
+                        React.createElement(PhotoInput, { label: ES_WINDOWS ? 'O, sin lector: entinte el dedo índice derecho, márquelo en una hoja y tómele una foto de cerca' : 'Huella dactilar (índice derecho): entinte el dedo, márquelo en una hoja y tómele una foto de cerca', value: huella, onChange: setHuella })),
                     React.createElement("div", null,
                         React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Su firma"),
                         React.createElement(FirmaPad, { onChange: setFirmaC }))),
