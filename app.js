@@ -1049,10 +1049,10 @@
                     }
                     catch (err) { } setBusy(false); } })))));
     }
-    function SignaturePad({ onChange, texto, label = 'Firma (opcional)' }) {
+    function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = null }) {
         const ref = useRef(null);
         const st = useRef({ drawing: false, moved: 0, ctx: null });
-        const [has, setHas] = useState(false);
+        const [has, setHas] = useState(!!valor);
         const setup = () => {
             const c = ref.current;
             if (!c)
@@ -1069,7 +1069,12 @@
             ctx.strokeStyle = '#111';
             st.current.ctx = ctx;
         };
-        useEffect(() => { setup(); }, []);
+        useEffect(() => { setup(); if (valor && ref.current) {
+            const r = ref.current.getBoundingClientRect();
+            const im = new Image();
+            im.onload = () => st.current.ctx && st.current.ctx.drawImage(im, 0, 0, r.width, r.height);
+            im.src = valor;
+        } }, []);
         const pos = e => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
         const down = e => { e.preventDefault(); try {
             ref.current.setPointerCapture(e.pointerId);
@@ -3551,6 +3556,21 @@
                                 catch (x) { }
                             } } })))));
     }
+    /* Borradores locales (IndexedDB): el checklist no se pierde si se sale de la página o se cierra */
+    const borrador = (() => {
+        let dbp = null;
+        const abrir = () => dbp || (dbp = new Promise((ok, mal) => { try {
+            const r = indexedDB.open('pajor-borradores', 1);
+            r.onupgradeneeded = () => r.result.createObjectStore('b');
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => mal(r.error);
+        }
+        catch (e) {
+            mal(e);
+        } }));
+        const tx = (modo, fn) => abrir().then(db => new Promise((ok, mal) => { const t = db.transaction('b', modo); const q = fn(t.objectStore('b')); t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); }));
+        return { leer: k => tx('readonly', st => st.get(k)).catch(() => null), guardar: (k, val) => tx('readwrite', st => st.put(val, k)).catch(() => null), borrar: k => tx('readwrite', st => st.delete(k)).catch(() => null) };
+    })();
     function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
         const ini = inicial || {};
         const pend = actaPendienteDe(v, records);
@@ -3579,6 +3599,41 @@
         const [firma, setFirma] = useState(null);
         const [firmaResp, setFirmaResp] = useState(null);
         const [err, setErr] = useState('');
+        const claveB = 'ck:' + v.placa;
+        const [recuperado, setRecuperado] = useState(null);
+        const [listoB, setListoB] = useState(false);
+        const [padKey, setPadKey] = useState(0);
+        useEffect(() => {
+            borrador.leer(claveB).then(b => {
+                if (b && b.s && Date.now() - b.t < 7 * DAY && (!ini.modo || b.s.modo === ini.modo) && (b.s.contrato || '') === (pend ? pend.contrato || '' : '')) {
+                    const x = b.s;
+                    setModo(x.modo || modo);
+                    setSinCt(!!x.sinCt);
+                    setMotivoSin(x.motivoSin || '');
+                    setQuien(x.quien || '');
+                    setTel(x.tel || '');
+                    setKm(x.km || km);
+                    setFecha(x.fecha || fecha);
+                    setItems(x.items || {});
+                    setNotas(x.notas || {});
+                    setFotos(x.fotos || {});
+                    setGasolina(x.gasolina || '');
+                    setGasTipo(x.gasTipo || '');
+                    setGasNivel(x.gasNivel || '');
+                    setLlaves(x.llaves == null ? '' : x.llaves);
+                    setEstado(x.estado || '');
+                    setObsGen(x.obsGen || '');
+                    setFirma(x.firma || null);
+                    setFirmaResp(x.firmaResp || null);
+                    setRecuperado(b.t);
+                    setPadKey(k => k + 1);
+                }
+                setListoB(true);
+            });
+        }, []);
+        useEffect(() => { if (!listoB || !modo)
+            return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp]);
+        const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
         const nombreNuevo = pend ? pend.conductor : quien.trim();
         const persona = modo === 'entrega' ? nombreNuevo : quienDevuelve;
         const hechos = CK_ITEMS.filter(it => items[it.k]).length;
@@ -3637,6 +3692,7 @@
             const fotosUsadas = Object.fromEntries(Object.entries(fotos).filter(([k]) => items[k] === 'obs'));
             const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
             const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
+            borrador.borrar(claveB);
             const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist };
             if (modo === 'entrega')
                 onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) }, { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
@@ -3667,8 +3723,7 @@
                 React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => inicial ? onClose() : setModo(null) }, inicial ? 'Entendido' : '← Volver')));
         // 3) checklist completa
         const titulo = modo === 'entrega' ? `Checklist de entrega · ${v.placa}` : `Checklist de devolución · ${v.placa}`;
-        return (React.createElement(Pantalla, { titulo: titulo, sub: `${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`, onClose: () => { if (hechos > 3 && !window.confirm('¿Salir sin guardar la checklist?'))
-                return; onClose(); }, ancho: true, pie: React.createElement("div", { className: "flex items-center gap-3" },
+        return (React.createElement(Pantalla, { titulo: titulo, sub: `${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`, onClose: onClose, ancho: true, pie: React.createElement("div", { className: "flex items-center gap-3" },
                 React.createElement("div", { className: "flex-1" },
                     React.createElement("div", { className: "h-2 rounded-full bg-slate-200 overflow-hidden" },
                         React.createElement("div", { className: "h-full bg-emerald-600 transition-all", style: { width: `${hechos / CK_ITEMS.length * 100}%` } })),
@@ -3682,6 +3737,15 @@
                 React.createElement(Btn, { className: "text-lg px-6", onClick: submit },
                     React.createElement(Check, { className: "w-5 h-5" }),
                     "Guardar")) },
+            recuperado && React.createElement("div", { className: "rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3" },
+                React.createElement("span", { className: "flex-1 min-w-[200px]" },
+                    React.createElement("b", null, "Se recuper\u00F3 lo que hab\u00EDa avanzado"),
+                    " (",
+                    new Date(recuperado).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+                    "). Contin\u00FAe donde se qued\u00F3."),
+                React.createElement("button", { type: "button", onClick: () => { if (window.confirm('¿Borrar lo avanzado y empezar el checklist de nuevo?'))
+                        descartar(); }, className: "min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white font-semibold" }, "Empezar de nuevo")),
+            !recuperado && listoB && React.createElement("p", { className: "text-xs text-slate-500" }, "Lo que marque se guarda solo en este equipo: si sale de la p\u00E1gina, al volver contin\u00FAa donde se qued\u00F3."),
             modo === 'entrega' && pend && React.createElement("div", { className: "rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm flex flex-wrap gap-x-4 gap-y-1 items-center" },
                 React.createElement("span", { className: "font-display font-extrabold text-lg" }, pend.conductor),
                 React.createElement("span", { className: "text-emerald-900" },
@@ -3786,8 +3850,8 @@
             React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3" },
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "Firmas"),
                 React.createElement("div", { className: "grid md:grid-cols-2 gap-4" },
-                    React.createElement(SignaturePad, { label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` }),
-                    React.createElement(SignaturePad, { label: `Responsable de Pajor: ${aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
+                    React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` }),
+                    React.createElement(SignaturePad, { key: 'r' + padKey, valor: firmaResp, label: `Responsable de Pajor: ${aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
     }
     /* ---------- PDF de la checklist (con logo) ---------- */
     let logoPngP = null;
@@ -4527,9 +4591,9 @@
         return { ...r, arr };
     }
     /* Firma con el dedo o el mouse */
-    function FirmaPad({ onChange, alto = 170 }) {
+    function FirmaPad({ onChange, alto = 170, valor = null }) {
         const ref = useRef(null);
-        const [vacio, setVacio] = useState(true);
+        const [vacio, setVacio] = useState(!valor);
         useEffect(() => {
             const c = ref.current;
             const r = c.getBoundingClientRect();
@@ -4555,6 +4619,11 @@
                 setVacio(false);
                 onChange(c.toDataURL('image/png'));
             } };
+            if (valor) {
+                const im = new Image();
+                im.onload = () => { x.drawImage(im, 0, 0, r.width, r.height); };
+                im.src = valor;
+            }
         }, []);
         const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setVacio(true); onChange(null); };
         return (React.createElement("div", null,

@@ -804,15 +804,15 @@ function PhotoInput({ value, onChange, label = 'Foto' }) {
   );
 }
 
-function SignaturePad({ onChange, texto, label = 'Firma (opcional)' }) {
+function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = null }) {
   const ref = useRef(null); const st = useRef({ drawing: false, moved: 0, ctx: null });
-  const [has, setHas] = useState(false);
+  const [has, setHas] = useState(!!valor);
   const setup = () => {
     const c = ref.current; if (!c) return; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111'; st.current.ctx = ctx;
   };
-  useEffect(() => { setup(); }, []);
+  useEffect(() => { setup(); if (valor && ref.current) { const r = ref.current.getBoundingClientRect(); const im = new Image(); im.onload = () => st.current.ctx && st.current.ctx.drawImage(im, 0, 0, r.width, r.height); im.src = valor; } }, []);
   const pos = e => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = e => { e.preventDefault(); try { ref.current.setPointerCapture(e.pointerId); } catch (x) {} st.current.drawing = true; const [x, y] = pos(e); st.current.ctx.beginPath(); st.current.ctx.moveTo(x, y); };
   const move = e => { if (!st.current.drawing) return; const [x, y] = pos(e); st.current.ctx.lineTo(x, y); st.current.ctx.stroke(); st.current.moved++; };
@@ -2422,6 +2422,13 @@ function CkFila({ it, est, nota, foto, antes, onEst, onNota, onFoto }) {
   );
 }
 
+/* Borradores locales (IndexedDB): el checklist no se pierde si se sale de la página o se cierra */
+const borrador = (() => {
+  let dbp = null;
+  const abrir = () => dbp || (dbp = new Promise((ok, mal) => { try { const r = indexedDB.open('pajor-borradores', 1); r.onupgradeneeded = () => r.result.createObjectStore('b'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); } catch (e) { mal(e); } }));
+  const tx = (modo, fn) => abrir().then(db => new Promise((ok, mal) => { const t = db.transaction('b', modo); const q = fn(t.objectStore('b')); t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); }));
+  return { leer: k => tx('readonly', st => st.get(k)).catch(() => null), guardar: (k, val) => tx('readwrite', st => st.put(val, k)).catch(() => null), borrar: k => tx('readwrite', st => st.delete(k)).catch(() => null) };
+})();
 function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
   const ini = inicial || {};
   const pend = actaPendienteDe(v, records);
@@ -2439,6 +2446,17 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
   const [gasolina, setGasolina] = useState(''); const [gasTipo, setGasTipo] = useState(() => ult && ult.checklist.gas ? ult.checklist.gas.tipo : ''); const [gasNivel, setGasNivel] = useState('');
   const [llaves, setLlaves] = useState(''); const [estado, setEstado] = useState(''); const [obsGen, setObsGen] = useState('');
   const [firma, setFirma] = useState(null); const [firmaResp, setFirmaResp] = useState(null); const [err, setErr] = useState('');
+  const claveB = 'ck:' + v.placa; const [recuperado, setRecuperado] = useState(null); const [listoB, setListoB] = useState(false); const [padKey, setPadKey] = useState(0);
+  useEffect(() => { borrador.leer(claveB).then(b => {
+    if (b && b.s && Date.now() - b.t < 7 * DAY && (!ini.modo || b.s.modo === ini.modo) && (b.s.contrato || '') === (pend ? pend.contrato || '' : '')) {
+      const x = b.s; setModo(x.modo || modo); setSinCt(!!x.sinCt); setMotivoSin(x.motivoSin || ''); setQuien(x.quien || ''); setTel(x.tel || ''); setKm(x.km || km); setFecha(x.fecha || fecha);
+      setItems(x.items || {}); setNotas(x.notas || {}); setFotos(x.fotos || {}); setGasolina(x.gasolina || ''); setGasTipo(x.gasTipo || ''); setGasNivel(x.gasNivel || ''); setLlaves(x.llaves == null ? '' : x.llaves); setEstado(x.estado || ''); setObsGen(x.obsGen || ''); setFirma(x.firma || null); setFirmaResp(x.firmaResp || null);
+      setRecuperado(b.t); setPadKey(k => k + 1);
+    }
+    setListoB(true);
+  }); }, []);
+  useEffect(() => { if (!listoB || !modo) return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp]);
+  const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
   const nombreNuevo = pend ? pend.conductor : quien.trim();
   const persona = modo === 'entrega' ? nombreNuevo : quienDevuelve;
   const hechos = CK_ITEMS.filter(it => items[it.k]).length;
@@ -2470,6 +2488,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
     const fotosUsadas = Object.fromEntries(Object.entries(fotos).filter(([k]) => items[k] === 'obs'));
     const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
     const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
+    borrador.borrar(claveB);
     const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist };
     if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
       { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
@@ -2500,8 +2519,10 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
   // 3) checklist completa
   const titulo = modo === 'entrega' ? `Checklist de entrega · ${v.placa}` : `Checklist de devolución · ${v.placa}`;
   return (
-    <Pantalla titulo={titulo} sub={`${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`} onClose={() => { if (hechos > 3 && !window.confirm('¿Salir sin guardar la checklist?')) return; onClose(); }} ancho
+    <Pantalla titulo={titulo} sub={`${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`} onClose={onClose} ancho
       pie={<div className="flex items-center gap-3"><div className="flex-1"><div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-emerald-600 transition-all" style={{ width: `${hechos / CK_ITEMS.length * 100}%` }} /></div><p className="text-xs text-slate-600 mt-1">Revisados {hechos} de {CK_ITEMS.length}{err ? '' : hechos < CK_ITEMS.length ? ' · toque "Guardar" y le llevo al que falta' : ' · completo'}</p>{err && <p className="text-red-700 font-semibold text-sm">{err}</p>}</div><Btn className="text-lg px-6" onClick={submit}><Check className="w-5 h-5" />Guardar</Btn></div>}>
+      {recuperado && <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3"><span className="flex-1 min-w-[200px]"><b>Se recuperó lo que había avanzado</b> ({new Date(recuperado).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}). Continúe donde se quedó.</span><button type="button" onClick={() => { if (window.confirm('¿Borrar lo avanzado y empezar el checklist de nuevo?')) descartar(); }} className="min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white font-semibold">Empezar de nuevo</button></div>}
+      {!recuperado && listoB && <p className="text-xs text-slate-500">Lo que marque se guarda solo en este equipo: si sale de la página, al volver continúa donde se quedó.</p>}
       {modo === 'entrega' && pend && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm flex flex-wrap gap-x-4 gap-y-1 items-center">
         <span className="font-display font-extrabold text-lg">{pend.conductor}</span><span className="text-emerald-900">Contrato {pend.contrato}</span><span className="text-slate-700">{pend.telefono ? 'Cel. ' + pend.telefono : ''}{pend.conductorAnterior ? ' · antes: ' + pend.conductorAnterior : ''}</span>
       </div>}
@@ -2560,8 +2581,8 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
         <h3 className="font-display font-extrabold text-lg">Firmas</h3>
         <div className="grid md:grid-cols-2 gap-4">
-          <SignaturePad label={modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`} onChange={setFirma} texto={modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.`} />
-          <SignaturePad label={`Responsable de Pajor: ${aUsuario(usuario) || '—'}`} onChange={setFirmaResp} texto={`${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.`} />
+          <SignaturePad key={'f' + padKey} valor={firma} label={modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`} onChange={setFirma} texto={modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.`} />
+          <SignaturePad key={'r' + padKey} valor={firmaResp} label={`Responsable de Pajor: ${aUsuario(usuario) || '—'}`} onChange={setFirmaResp} texto={`${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.`} />
         </div>
       </section>
     </Pantalla>
@@ -3003,8 +3024,8 @@ function extraerFicha(txt) {
 }
 
 /* Firma con el dedo o el mouse */
-function FirmaPad({ onChange, alto = 170 }) {
-  const ref = useRef(null); const [vacio, setVacio] = useState(true);
+function FirmaPad({ onChange, alto = 170, valor = null }) {
+  const ref = useRef(null); const [vacio, setVacio] = useState(!valor);
   useEffect(() => {
     const c = ref.current; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
@@ -3013,6 +3034,7 @@ function FirmaPad({ onChange, alto = 170 }) {
     c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} dib = true; const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); };
     c.onpointermove = e => { if (!dib) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); mov++; };
     c.onpointerup = c.onpointercancel = () => { if (!dib) return; dib = false; if (mov > 6) { setVacio(false); onChange(c.toDataURL('image/png')); } };
+    if (valor) { const im = new Image(); im.onload = () => { x.drawImage(im, 0, 0, r.width, r.height); }; im.src = valor; }
   }, []);
   const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setVacio(true); onChange(null); };
   return (
