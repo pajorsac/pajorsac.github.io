@@ -2235,7 +2235,7 @@
             modal === 'lectura' && React.createElement(LecturaForm, { v: v, db: db, onClose: close, onSave: rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); } }),
             modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); } }),
             modal === 'comb' && React.createElement(CombForm, { v: v, a: a, db: db, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
-            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, inicial: modal.entrega.modo ? modal.entrega : null, onClose: close, onSave: (rec, patch) => {
+            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, onClose: close, onSave: (rec, patch) => {
                     api.addRecord(rec, patch);
                     setModal({ video: rec });
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
@@ -3686,7 +3686,7 @@
         const tx = (modo, fn) => abrir().then(db => new Promise((ok, mal) => { const t = db.transaction('b', modo); const q = fn(t.objectStore('b')); t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); }));
         return { leer: k => tx('readonly', st => st.get(k)).catch(() => null), guardar: (k, val) => tx('readwrite', st => st.put(val, k)).catch(() => null), borrar: k => tx('readwrite', st => st.delete(k)).catch(() => null) };
     })();
-    function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
+    function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClose, onSave }) {
         const ini = inicial || {};
         const pend = actaPendienteDe(v, records);
         const [modo, setModo] = useState(ini.modo || (pend ? 'entrega' : null));
@@ -3806,7 +3806,7 @@
                 return setErr('Falta la firma del responsable de Pajor.');
             const fotosUsadas = Object.fromEntries(Object.entries(fotos).filter(([k]) => items[k] === 'obs'));
             const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
-            const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
+            const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', responsableNombre: (nombreUsuario || '').trim(), ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
             borrador.borrar(claveB);
             const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: navigator.userAgent, ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
             if (modo === 'entrega')
@@ -3837,8 +3837,8 @@
                 esGer && React.createElement("button", { type: "button", onClick: () => setSinCt(true), className: "w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline" }, "Registrar la entrega sin contrato en la app (solo Gerencia)"),
                 React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => inicial ? onClose() : setModo(null) }, inicial ? 'Entendido' : '← Volver')));
         // 3) checklist completa
-        const titulo = modo === 'entrega' ? `Checklist de entrega · ${v.placa}` : `Checklist de devolución · ${v.placa}`;
-        return (React.createElement(Pantalla, { titulo: titulo, sub: `${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`, onClose: onClose, ancho: true, pie: React.createElement("div", { className: "flex items-center gap-3" },
+        const titulo = modo === 'entrega' ? `Checklist de entrega · ${persona || 'nuevo conductor'}` : `Checklist de devolución · ${persona}`;
+        return (React.createElement(Pantalla, { placa: v.placa, titulo: titulo, sub: [v.marca, v.modelo, v.anio, v.color].filter(Boolean).join(' · '), onClose: onClose, ancho: true, pie: React.createElement("div", { className: "flex items-center gap-3" },
                 React.createElement("div", { className: "flex-1" },
                     React.createElement("div", { className: "h-2 rounded-full bg-slate-200 overflow-hidden" },
                         React.createElement("div", { className: "h-full bg-emerald-600 transition-all", style: { width: `${hechos / CK_ITEMS.length * 100}%` } })),
@@ -3971,7 +3971,7 @@
                             pend.contrato),
                         ", en el espacio del arrendatario. Pida al conductor que firme con cuidado, como en su DNI."),
                     React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` }),
-                    React.createElement(SignaturePad, { key: 'r' + padKey, valor: firmaResp, label: `Responsable de Pajor: ${aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
+                    React.createElement(SignaturePad, { key: 'r' + padKey, valor: firmaResp, label: `Responsable de Pajor: ${(nombreUsuario || '').trim() || aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
     }
     /* ---------- PDF de la checklist (con logo) ---------- */
     let logoPngP = null;
@@ -4017,7 +4017,7 @@
         const dato = (l, val, x, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(l.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text(doc.splitTextToSize(sinTildes(val) || '—', w - 2)[0], x, y + 5); };
         const cw = (W - 2 * M) / 4;
         dato('Conductor', r.modo === 'devolucion' ? r.conductor : r.entregaA, M, cw * 2);
-        dato('Responsable Pajor', aUsuario(ck.responsable), M + cw * 2, cw);
+        dato('Responsable Pajor', ck.responsableNombre || aUsuario(ck.responsable), M + cw * 2, cw);
         dato('Fecha y hora', fLarga(r.fecha), M + cw * 3, cw);
         y += 12;
         dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw);
@@ -4129,7 +4129,7 @@
             catch (e) { }
         } doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
         firmaBox(r.firma, dev ? r.conductor : r.entregaA, dev ? 'Conductor que devuelve' : 'Conductor que recibe', M + 4);
-        firmaBox(ck.firmaResp, aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
+        firmaBox(ck.firmaResp, ck.responsableNombre || aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
         const n = doc.getNumberOfPages();
         for (let i = 1; i <= n; i++) {
             doc.setPage(i);
@@ -4757,14 +4757,14 @@
             React.createElement("button", { type: "button", onClick: borrar, className: "mt-1 min-h-[44px] px-3 text-sm font-semibold text-slate-600 underline" }, "Borrar y firmar de nuevo")));
     }
     /* Pantalla completa (no se cierra tocando afuera, para no perder firmas) */
-    function Pantalla({ titulo, sub, onClose, children, pie, ancho }) {
+    function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
         useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
         return (React.createElement("div", { className: "fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col", role: "dialog", "aria-modal": "true", "aria-label": titulo },
             React.createElement("div", { className: "bg-black text-white border-b-2 border-[#c9962b] px-4 py-3 flex items-center gap-3" },
-                React.createElement(FileText, { className: "w-6 h-6 text-[#e3b54a] shrink-0" }),
+                placa ? React.createElement("span", { className: "shrink-0 rounded-md bg-white text-black border-2 border-zinc-300 px-2 py-0.5 font-display font-extrabold text-xl tracking-wider leading-tight" }, placa) : React.createElement(FileText, { className: "w-6 h-6 text-[#e3b54a] shrink-0" }),
                 React.createElement("div", { className: "flex-1 min-w-0" },
                     React.createElement("h2", { className: "font-display font-extrabold text-lg leading-tight truncate" }, titulo),
-                    sub && React.createElement("p", { className: "text-xs text-zinc-300 truncate" }, sub)),
+                    sub && React.createElement("p", { className: `${placa ? 'text-sm text-white font-semibold' : 'text-xs text-zinc-300'} truncate` }, sub)),
                 React.createElement("button", { onClick: onClose, className: "min-h-[44px] px-3 rounded-lg bg-zinc-800 font-semibold text-sm" }, "Cerrar")),
             React.createElement("div", { className: "flex-1 overflow-y-auto" },
                 React.createElement("div", { className: `${ancho ? 'max-w-6xl' : 'max-w-3xl'} mx-auto p-4 space-y-4` }, children)),

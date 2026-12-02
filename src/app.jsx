@@ -1559,7 +1559,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
       {modal === 'comb' && <CombForm v={v} a={a} db={db} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
-      {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
+      {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
         api.addRecord(rec, patch); setModal({ video: rec });
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
       }} />}
@@ -2468,7 +2468,7 @@ const borrador = (() => {
   const tx = (modo, fn) => abrir().then(db => new Promise((ok, mal) => { const t = db.transaction('b', modo); const q = fn(t.objectStore('b')); t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); }));
   return { leer: k => tx('readonly', st => st.get(k)).catch(() => null), guardar: (k, val) => tx('readwrite', st => st.put(val, k)).catch(() => null), borrar: k => tx('readwrite', st => st.delete(k)).catch(() => null) };
 })();
-function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
+function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClose, onSave }) {
   const ini = inicial || {};
   const pend = actaPendienteDe(v, records);
   const [modo, setModo] = useState(ini.modo || (pend ? 'entrega' : null));
@@ -2526,7 +2526,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
     if (!firmaResp) return setErr('Falta la firma del responsable de Pajor.');
     const fotosUsadas = Object.fromEntries(Object.entries(fotos).filter(([k]) => items[k] === 'obs'));
     const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
-    const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
+    const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', responsableNombre: (nombreUsuario || '').trim(), ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
     borrador.borrar(claveB);
     const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: navigator.userAgent, ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
     if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
@@ -2556,9 +2556,9 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
     </Sheet>
   );
   // 3) checklist completa
-  const titulo = modo === 'entrega' ? `Checklist de entrega · ${v.placa}` : `Checklist de devolución · ${v.placa}`;
+  const titulo = modo === 'entrega' ? `Checklist de entrega · ${persona || 'nuevo conductor'}` : `Checklist de devolución · ${persona}`;
   return (
-    <Pantalla titulo={titulo} sub={`${v.marca} ${v.modelo} · ${persona || 'nuevo conductor'}`} onClose={onClose} ancho
+    <Pantalla placa={v.placa} titulo={titulo} sub={[v.marca, v.modelo, v.anio, v.color].filter(Boolean).join(' · ')} onClose={onClose} ancho
       pie={<div className="flex items-center gap-3"><div className="flex-1"><div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-emerald-600 transition-all" style={{ width: `${hechos / CK_ITEMS.length * 100}%` }} /></div><p className="text-xs text-slate-600 mt-1">Revisados {hechos} de {CK_ITEMS.length}{err ? '' : hechos < CK_ITEMS.length ? ' · toque "Guardar" y le llevo al que falta' : ' · completo'}</p>{err && <p className="text-red-700 font-semibold text-sm">{err}</p>}</div><Btn className="text-lg px-6" onClick={submit}><Check className="w-5 h-5" />Guardar</Btn></div>}>
       {recuperado && <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3"><span className="flex-1 min-w-[200px]"><b>Se recuperó lo que había avanzado</b> ({new Date(recuperado).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}). Continúe donde se quedó.</span><button type="button" onClick={() => { if (window.confirm('¿Borrar lo avanzado y empezar el checklist de nuevo?')) descartar(); }} className="min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white font-semibold">Empezar de nuevo</button></div>}
       {!recuperado && listoB && <p className="text-xs text-slate-500">Lo que marque se guarda solo en este equipo: si sale de la página, al volver continúa donde se quedó.</p>}
@@ -2622,7 +2622,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
         <div className="grid md:grid-cols-2 gap-4">
           {modo === 'entrega' && pend && pend.firmaEnChecklist && <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3"><b>Esta firma también va al contrato {pend.contrato}</b>, en el espacio del arrendatario. Pida al conductor que firme con cuidado, como en su DNI.</p>}
           <SignaturePad key={'f' + padKey} valor={firma} label={modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`} onChange={setFirma} texto={modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.`} />
-          <SignaturePad key={'r' + padKey} valor={firmaResp} label={`Responsable de Pajor: ${aUsuario(usuario) || '—'}`} onChange={setFirmaResp} texto={`${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.`} />
+          <SignaturePad key={'r' + padKey} valor={firmaResp} label={`Responsable de Pajor: ${(nombreUsuario || '').trim() || aUsuario(usuario) || '—'}`} onChange={setFirmaResp} texto={`${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.`} />
         </div>
       </section>
     </Pantalla>
@@ -2650,7 +2650,7 @@ async function pdfChecklist(r, v) {
   // datos
   const dato = (l, val, x, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(l.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text(doc.splitTextToSize(sinTildes(val) || '—', w - 2)[0], x, y + 5); };
   const cw = (W - 2 * M) / 4;
-  dato('Conductor', r.modo === 'devolucion' ? r.conductor : r.entregaA, M, cw * 2); dato('Responsable Pajor', aUsuario(ck.responsable), M + cw * 2, cw); dato('Fecha y hora', fLarga(r.fecha), M + cw * 3, cw); y += 12;
+  dato('Conductor', r.modo === 'devolucion' ? r.conductor : r.entregaA, M, cw * 2); dato('Responsable Pajor', ck.responsableNombre || aUsuario(ck.responsable), M + cw * 2, cw); dato('Fecha y hora', fLarga(r.fecha), M + cw * 3, cw); y += 12;
   dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw); dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw); dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw); dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${nivelTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw); y += 12;
   dato('Llaves', ck.llaves != null ? String(ck.llaves) : '—', M, cw); dato('Estado general', r.estadoFisico, M + cw, cw); dato(r.contrato ? 'Contrato' : 'Contrato', r.contrato || (r.sinContrato ? 'Sin contrato en la app' : '—'), M + cw * 2, cw * 2); y += 10;
   doc.setDrawColor(220); doc.line(M, y, W - M, y); y += 5;
@@ -2697,7 +2697,7 @@ async function pdfChecklist(r, v) {
   salto(40); y += 4;
   const firmaBox = (img, nombre, rol, x) => { if (img) { try { doc.addImage(img, 'PNG', x + 5, y, 70, 22); } catch (e) {} } doc.setDrawColor(120); doc.line(x, y + 24, x + 80, y + 24); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(0); doc.text(sinTildes(nombre) || '—', x + 40, y + 28.5, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100); doc.text(rol, x + 40, y + 32.5, { align: 'center' }); };
   firmaBox(r.firma, dev ? r.conductor : r.entregaA, dev ? 'Conductor que devuelve' : 'Conductor que recibe', M + 4);
-  firmaBox(ck.firmaResp, aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
+  firmaBox(ck.firmaResp, ck.responsableNombre || aUsuario(ck.responsable), 'Responsable Pajor', W - M - 84);
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120); doc.text(`${dev ? 'Devolución' : 'Entrega'} ${r.placa} · ${fLarga(r.fecha)} · registro ${r.id} · Hoja ${i} de ${n}`, W / 2, 292, { align: 'center' }); }
   return doc.output('blob');
@@ -3092,13 +3092,13 @@ function FirmaPad({ onChange, alto = 170, valor = null }) {
 }
 
 /* Pantalla completa (no se cierra tocando afuera, para no perder firmas) */
-function Pantalla({ titulo, sub, onClose, children, pie, ancho }) {
+function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
   useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
   return (
     <div className="fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col" role="dialog" aria-modal="true" aria-label={titulo}>
       <div className="bg-black text-white border-b-2 border-[#c9962b] px-4 py-3 flex items-center gap-3">
-        <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />
-        <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-lg leading-tight truncate">{titulo}</h2>{sub && <p className="text-xs text-zinc-300 truncate">{sub}</p>}</div>
+        {placa ? <span className="shrink-0 rounded-md bg-white text-black border-2 border-zinc-300 px-2 py-0.5 font-display font-extrabold text-xl tracking-wider leading-tight">{placa}</span> : <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />}
+        <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-lg leading-tight truncate">{titulo}</h2>{sub && <p className={`${placa ? 'text-sm text-white font-semibold' : 'text-xs text-zinc-300'} truncate`}>{sub}</p>}</div>
         <button onClick={onClose} className="min-h-[44px] px-3 rounded-lg bg-zinc-800 font-semibold text-sm">Cerrar</button>
       </div>
       <div className="flex-1 overflow-y-auto"><div className={`${ancho ? 'max-w-6xl' : 'max-w-3xl'} mx-auto p-4 space-y-4`}>{children}</div></div>

@@ -40,7 +40,6 @@ tail = '\nreturn { pdfContrato, pdfChecklist };\n})\n'
 open(f'{APP}/srv/pdfs-core.js', 'w').write(head + code + tail)
 H = {rel: hashlib.sha256(open(f'{APP}/{rel}', 'rb').read()).hexdigest() for rel in ['srv/pdfs-core.js', 'vendor/jspdf.umd.min.js', 'fonts/Carlito-Regular.ttf', 'fonts/Carlito-Bold.ttf', 'srv/logo.png']}
 json.dump(H, open('/home/claude/srv/hashes.json', 'w'), indent=1)
-idx = open(f'{FN}/index.ts').read()
-idx, n = re.subn(r'const HASHES_PDF: Record<string, string> = \{[^}]*\};', 'const HASHES_PDF: Record<string, string> = ' + json.dumps(H) + ';', idx)
-open(f'{FN}/index.ts', 'w').write(idx)
-print('ok', len(head + code + tail) // 1024, 'KB · hashes en index.ts:', n)
+n = 0
+
+print('ok', len(head + code + tail) // 1024, 'KB'); print("SQL: insert into public.ajustes_privados (clave, valor) values ('hashes_pdf', '" + json.dumps(H) + "') on conflict (clave) do update set valor = excluded.valor;")
