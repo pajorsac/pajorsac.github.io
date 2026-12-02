@@ -7,6 +7,7 @@ const ico = els => ({ className = 'w-5 h-5', style }) => (
 );
 const C = (cx, cy, r) => ['circle', { cx, cy, r }];
 const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
+const PenLine = ico(['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z']);
 const Ban = ico([C(12, 12, 10), 'M4.9 4.9l14.2 14.2']);
 const Undo = ico(['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11']);
 const HardDrive = ico(['M22 12H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z', 'M6 16h.01', 'M10 16h.01']);
@@ -440,6 +441,19 @@ function compressImage(file, max = 520) {
     fr.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.6)); }; img.onerror = rej; img.src = fr.result; };
     fr.onerror = rej; fr.readAsDataURL(file);
   });
+}
+// Foto o PDF escaneado → imagen JPEG (de un PDF se toma la primera hoja)
+async function archivoAImagen(file, max) {
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+    await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; const pg = await pdf.getPage(1);
+    const v0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: max / Math.max(v0.width, v0.height) });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: ctx, viewport: vp }).promise; return c.toDataURL('image/jpeg', 0.82);
+  }
+  return compressImage(file, max);
 }
 async function copiar(texto) { try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; } }
 const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -1173,6 +1187,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
 
         <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
 
+        {esGer && <FirmasDuenos db={db} toast={toast} />}
+
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
 
         {esGer && <EspacioUso online={online} />}
@@ -1648,6 +1664,55 @@ function ConductoresTab({ v, db, esGer, onGuardar }) {
         </div>; })}</div>
       {form && <PeriodoForm v={v} segs={segs} inicial={form} onClose={() => setForm(null)} onSave={rec => { onGuardar(rec); setForm(null); }} />}
     </section>
+  );
+}
+
+/* ---------- Firmas guardadas de los dueños (solo Gerencia) ---------- */
+const firmanteDe = a => a.tipo === 'persona' ? a.nombre : (a.rep || a.nombre);
+async function cargarFirmasDueno() { const { data, error } = await sb.from('firmas_dueno').select('*').eq('activa', true).order('created_at', { ascending: false }); if (error) throw error; return data || []; }
+const firmaGuardadaDe = (firmas, arr) => (firmas || []).find(f => f.doc === arr.doc && norm(firmanteArr(arr)).includes(norm(f.firmante))) || (firmas || []).find(f => f.doc === arr.doc) || null;
+function FirmasDuenos({ db, toast }) {
+  const [firmas, setFirmas] = useState(null); const [err, setErr] = useState(''); const [editar, setEditar] = useState(null);
+  const recargar = () => cargarFirmasDueno().then(setFirmas).catch(() => setErr('pendiente'));
+  useEffect(() => { recargar(); }, []);
+  const duenos = useMemo(() => { const m = new Map(); db.vehicles.forEach(v => { const a = v.ficha && v.ficha.arr; if (!a || !a.doc) return; const k = a.doc; const d = m.get(k) || { arr: a, placas: [] }; d.placas.push(v.placa); m.set(k, d); }); return [...m.values()].sort((x, y) => y.placas.length - x.placas.length); }, [db.vehicles]);
+  return (
+    <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><PenLine className="w-5 h-5 text-[#a87a1c]" />Firmas de los dueños</h2>
+      <p className="text-sm text-slate-600">Cada dueño firma una sola vez. Su firma queda guardada y se usa en los contratos de <b>todas sus unidades</b>, sin que tenga que firmar cada vez.</p>
+      {err === 'pendiente' && <p className="text-sm text-amber-800">Esta sección se activa en cuanto se cree su tabla en la base de datos.</p>}
+      {!duenos.length && <p className="text-sm text-slate-500">Aún no hay dueños registrados: se toman de la ficha del contrato de cada unidad.</p>}
+      <div className="space-y-2">{duenos.map(d => { const f = firmaGuardadaDe(firmas, d.arr); return (
+        <div key={d.arr.doc} className="rounded-xl border-2 border-slate-200 p-3 flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-[180px]"><p className="font-semibold">{d.arr.nombre}</p><p className="text-xs text-slate-600">{d.arr.tipo === 'persona' ? 'DNI' : 'RUC'} {d.arr.doc} · firma: {firmanteDe(d.arr)} · {d.placas.length} unidad{d.placas.length === 1 ? '' : 'es'}</p></div>
+          {f ? <img src={f.img} alt="Firma guardada" className="h-12 bg-white border rounded" /> : <span className="text-sm text-amber-800 font-semibold">Sin firma guardada</span>}
+          {err !== 'pendiente' && <button onClick={() => setEditar(d)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{f ? 'Cambiar firma' : 'Guardar firma'}</button>}
+        </div>); })}</div>
+      {editar && <FirmaDuenoForm d={editar} onClose={() => setEditar(null)} onDone={() => { setEditar(null); recargar(); toast('Firma guardada'); }} />}
+    </section>
+  );
+}
+function FirmaDuenoForm({ d, onClose, onDone }) {
+  const [firmante, setFirmante] = useState(firmanteDe(d.arr)); const [img, setImg] = useState(null); const [ok, setOk] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const texto = `Yo, ${firmante.trim() || '…'}, autorizo que esta firma se use como mi firma${d.arr.tipo === 'persona' ? '' : `, en representación de ${d.arr.nombre}`}, en los contratos de arrendamiento de sus unidades que se registren en esta aplicación.`;
+  const guardar = async () => {
+    if (!firmante.trim()) return setErr('Escriba el nombre de quien firma.'); if (!img) return setErr('Falta la firma.'); if (!ok) return setErr('Falta marcar la autorización.');
+    setBusy(true); setErr('');
+    try {
+      await sb.from('firmas_dueno').update({ activa: false }).eq('doc', d.arr.doc).eq('firmante', firmante.trim().toUpperCase()).eq('activa', true);
+      const { error } = await sb.from('firmas_dueno').insert({ doc: d.arr.doc, dueno: d.arr.nombre, firmante: firmante.trim().toUpperCase(), img, autoriza: texto }); if (error) throw error;
+      onDone();
+    } catch (e) { setErr('No se pudo guardar. Revise la conexión.'); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet title={`Firma de ${d.arr.nombre}`} onClose={onClose} icon={PenLine}>
+      <Field label="Quién firma"><input value={firmante} onChange={e => setFirmante(e.target.value)} className={inputCls} /></Field>
+      <FirmaPad onChange={setImg} />
+      <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span className="text-sm">{texto}</span></label>
+      <p className="text-xs text-slate-500">Los contratos ya firmados no cambian. Si cambia la firma, se usa la nueva desde el próximo contrato.</p>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={guardar} disabled={busy}><Check className="w-5 h-5" />{busy ? 'Guardando…' : 'Guardar firma'}</Btn>
+    </Sheet>
   );
 }
 
@@ -2806,7 +2871,9 @@ function clausulasContrato(d) {
     ['VIGÉSIMO CUARTO', 'Para la validez de todas las comunicaciones y notificaciones a las partes, con motivo de la ejecución de este contrato, ambas señalan como sus respectivos domicilios los indicados en la introducción de este documento. El cambio de domicilio de cualquiera de las partes surtirá efecto desde la fecha de comunicación de dicho cambio a la otra parte, por cualquier medio escrito.'],
     ['VIGÉSIMO QUINTO', 'EL ARRENDATARIO se obliga a estacionar el vehículo exclusivamente en una cochera segura, cerrada o vigilada, que garantice su adecuada custodia cuando el vehículo no se encuentre en uso. El incumplimiento de esta obligación será considerado un incumplimiento grave de las obligaciones contractuales y facultará a EL ARRENDADOR a resolver el presente contrato de pleno derecho, sin perjuicio de las acciones legales que correspondan. Asimismo, en caso de incumplimiento, EL ARRENDADOR quedará facultado para retener el íntegro del depósito en garantía como compensación por los riesgos y perjuicios ocasionados, sin perjuicio de exigir el pago de los daños y perjuicios adicionales que excedan el monto de la garantía, de corresponder.'],
     ['VIGÉSIMO SEXTO', 'En lo previsto por las partes en el presente contrato, ambas se someten a lo establecido por las normas del Código Civil y demás del sistema jurídico que resulten aplicables.'],
-    ['VIGÉSIMO SÉTIMO', `Las partes declaran que celebran el presente contrato por medios electrónicos y lo suscriben mediante firma electrónica, conforme al artículo 141 y 141-A del Código Civil y a la Ley N.º 27269, Ley de Firmas y Certificados Digitales, otorgándole la misma validez y eficacia que a su firma manuscrita. EL ARRENDATARIO declara haber leído íntegramente el contrato antes de aceptarlo y reconoce como propios los datos y la firma registrados en la constancia electrónica que forma parte integrante de este documento.`, true]
+    ['VIGÉSIMO SÉTIMO', `Las partes declaran que celebran el presente contrato por medios electrónicos y lo suscriben mediante firma electrónica, conforme al artículo 141 y 141-A del Código Civil y a la Ley N.º 27269, Ley de Firmas y Certificados Digitales, otorgándole la misma validez y eficacia que a su firma manuscrita. EL ARRENDATARIO declara haber leído íntegramente el contrato antes de aceptarlo y reconoce como propios los datos y la firma registrados en la constancia electrónica que forma parte integrante de este documento.`, true],
+    // Borrador pendiente de revisión del abogado (protección de datos personales, Ley 29733)
+    ['VIGÉSIMO OCTAVO', `EL ARRENDATARIO autoriza a EL ARRENDADOR, como titular del banco de datos${/PAJOR/i.test(String(d.arrendador)) ? '' : ', y a PAJOR S.A.C., como encargada de la administración de la flota,'} a tratar sus datos personales conforme a la Ley N.º 29733, Ley de Protección de Datos Personales, y su Reglamento aprobado por Decreto Supremo N.º 016-2024-JUS. Los datos tratados son: nombres, documento de identidad, domicilio, teléfono, licencia de conducir, firma, huella dactilar, resultados de la consulta de su récord de conductor, papeletas e infracciones, y las fotografías y videos del vehículo tomados en su entrega y devolución, en los que podría aparecer su imagen o su voz. Las finalidades son: identificarlo; celebrar, ejecutar y acreditar el presente contrato; registrar la entrega y devolución del vehículo; atender y asignar papeletas e infracciones; gestionar cobros; y cumplir obligaciones legales o requerimientos de autoridad. Los datos se almacenan en servicios tecnológicos contratados para tal fin, con servidores ubicados fuera del Perú, lo que EL ARRENDATARIO acepta como transferencia internacional; solo se comunicarán a autoridades cuando la ley lo exija. Se conservarán durante la vigencia del contrato y hasta cinco (5) años después de su término. EL ARRENDATARIO podrá ejercer sus derechos de acceso, rectificación, cancelación y oposición mediante solicitud escrita dirigida al domicilio de EL ARRENDADOR señalado en este contrato. Asimismo, autoriza de forma expresa el registro de su huella dactilar, dato sensible, con la única finalidad de identificarlo y acreditar su firma en el presente contrato y sus anexos.`, true],
   ];
 }
 
@@ -2892,93 +2959,155 @@ const TextoContrato = ({ texto, alto = '55vh' }) => (
 );
 
 /* ---------- PDF del contrato firmado ---------- */
-/* Arma el PDF y lo ajusta solo para que quepa en 4 hojas (contrato + firmas + constancia) */
-async function pdfContrato(ct, maxHojas = 4) {
+/* Orden: 4 hojas de contrato (márgenes del modelo en Word) · Anexo 1 DNI · Anexo 2 licencia · (checklist, se agrega al entregar) · constancia al final */
+const PDF_C = { MT: 25.8, MB: 26.7, ML: 30.0, MR: 30.1, HOJAS: 4 };
+// 'A' = título de cada cláusula en su propia línea (como el Word) · 'B' = título al inicio del párrafo
+const ESTILO_CONTRATO = 'A';
+// Del más parecido al Word al más compacto: [letra pt, espacio entre párrafos pt, interlineado]
+const AJUSTES_CONTRATO = ESTILO_CONTRATO === 'A'
+  ? [[11, 10, 1.08], [11, 8, 1.0], [10.5, 10, 1.0], [10.5, 8, 1.0], [10, 10, 1.0], [10, 8, 1.0], [10, 6, 1.0], [9.5, 6, 1.0]]
+  : [[11, 12, 1.08], [11, 12, 1.0], [11, 10, 1.0], [10.5, 12, 1.08], [10.5, 10, 1.0], [10, 10, 1.0], [10, 6, 1.0]];
+const PT = 0.352778; // mm por punto
+let fuenteContratoP = null;
+async function prepararPdf() {
   await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
-  let doc = null;
-  for (let size = 11; size >= 9.5; size -= 0.25) { const d = armarPdf(ct, size, true); if (d.getNumberOfPages() <= maxHojas) { doc = d; break; } }
-  if (!doc) doc = armarPdf(ct, 10, false);
-  await anexoDocs(doc, ct);
-  return pie(doc, ct).output('blob');
+  if (!fuenteContratoP) fuenteContratoP = Promise.all(['Regular', 'Bold'].map(async w => {
+    const r = await fetch(`fonts/Carlito-${w}.ttf`); if (!r.ok) throw new Error('fuente');
+    const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return [w, btoa(s)];
+  })).catch(e => { fuenteContratoP = null; throw e; });
+  return fuenteContratoP;
 }
-// Anexo con las fotos del DNI y la licencia (no forma parte del texto firmado)
-async function anexoDocs(doc, ct) {
-  const d = (ct.datos && ct.datos.docs) || {}; const lista = DOCS_COND.filter(([k]) => d[k]); if (!lista.length) return;
-  const imgs = [];
-  for (const [k, l] of lista) {
-    try { const { data, error } = await sb.storage.from('contratos').download(d[k]); if (error || !data) continue; const url = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(data); }); const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.width, im.height]); im.onerror = () => res([4, 3]); im.src = url; }); imgs.push({ l, url, dim }); } catch (e) {}
-  }
-  if (!imgs.length) return;
-  doc.addPage(); doc.setFont('times', 'bold'); doc.setFontSize(13); doc.setTextColor(0); doc.text('ANEXO: DOCUMENTOS DEL ARRENDATARIO', 105, 20, { align: 'center' });
-  doc.setFont('times', 'normal'); doc.setFontSize(10); doc.text(`${ct.datos.c.nombre} · DNI ${ct.datos.c.dni} · Contrato ${ct.codigo}`, 105, 27, { align: 'center' });
-  const bw = 84, bh = 112, xs = [18, 108], ys = [36, 160];
-  imgs.forEach((im, i) => { const x = xs[i % 2], y = ys[Math.floor(i / 2) % 2]; const [w0, h0] = im.dim; const s2 = Math.min(bw / w0, (bh - 8) / h0); const w = w0 * s2, h = h0 * s2; try { doc.addImage(im.url, 'JPEG', x + (bw - w) / 2, y, w, h); } catch (e) {} doc.setFontSize(9); doc.text(im.l, x + bw / 2, y + h + 5, { align: 'center' }); });
+function nuevoDoc(fuentes) {
+  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  fuentes.forEach(([w, b64]) => { doc.addFileToVFS(`Carlito-${w}.ttf`, b64); doc.addFont(`Carlito-${w}.ttf`, 'Carlito', w === 'Bold' ? 'bold' : 'normal'); });
+  doc.setFont('Carlito', 'normal'); return doc;
 }
-function pie(doc, ct) {
-  const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(`${ct.codigo} · Hoja ${i} de ${n}`, 190, 290, { align: 'right' }); doc.text('PAJOR SAC · Contrato firmado electrónicamente', 20, 290); doc.setTextColor(0); }
+// Escribe el contrato con justificado propio (permite negritas dentro del párrafo). Devuelve el documento.
+function armarContrato(fuentes, ct, size, despues, inter) {
+  const doc = nuevoDoc(fuentes);
+  const W = 210, H = 297, { MT, MB, ML, MR } = PDF_C, AN = W - ML - MR, BOT = H - MB;
+  const lh = size * 1.22 * inter * PT, sp = despues * PT;
+  const s = ct.datos, fa = ct.firma_arrendador || {}, fc = ct.firma_arrendatario || {};
+  let y = MT + size * PT * 0.9; // primera línea base
+  const nueva = () => { doc.addPage(); y = MT + size * PT * 0.9; };
+  // texto → palabras con negrita
+  const runs = (txt, todoNegrita) => {
+    const out = []; String(txt).split(/(EL ARRENDADOR|EL ARRENDATARIO)/).forEach((tr, i) => { if (!tr) return; const b = todoNegrita || i % 2 === 1; tr.split(/(\s+)/).forEach(w => { if (w && !/^\s+$/.test(w)) out.push({ w, b }); }); });
+    return out;
+  };
+  const ancho = (w, b) => { doc.setFont('Carlito', b ? 'bold' : 'normal'); doc.setFontSize(size); return doc.getTextWidth(w); };
+  const lineas = palabras => {
+    const esp = ancho(' ', false), res = []; let cur = [], cw = 0;
+    palabras.forEach(p => { const pw = ancho(p.w, p.b); if (cur.length && cw + esp + pw > AN) { res.push(cur); cur = [p]; cw = pw; } else { cw += (cur.length ? esp : 0) + pw; cur.push(p); } });
+    if (cur.length) res.push(cur); return res;
+  };
+  const dibujar = (ln, justificar) => {
+    const anchos = ln.map(p => ancho(p.w, p.b)), total = anchos.reduce((a, b) => a + b, 0);
+    const gap = justificar && ln.length > 1 ? (AN - total) / (ln.length - 1) : ancho(' ', false);
+    let x = ML; ln.forEach((p, i) => { doc.setFont('Carlito', p.b ? 'bold' : 'normal'); doc.text(p.w, x, y); x += anchos[i] + gap; });
+  };
+  const parrafo = (palabras, minPrimero = 1) => {
+    const ls = lineas(palabras);
+    if (y + lh * (Math.min(minPrimero, ls.length) - 1) > BOT) nueva();
+    ls.forEach((ln, i) => { if (y > BOT) nueva(); dibujar(ln, i < ls.length - 1); y += lh; });
+    y += sp;
+  };
+  doc.setFontSize(size);
+  const partes = String(ct.texto).split('\n\n'), titulo = partes[0], cuerpo = partes.slice(1, -1), cierre = partes[partes.length - 1];
+  // título centrado y subrayado
+  doc.setFont('Carlito', 'bold'); doc.setFontSize(size + 1); const tw = doc.getTextWidth(titulo);
+  doc.text(titulo, W / 2, y, { align: 'center' }); doc.setLineWidth(0.25); doc.line(W / 2 - tw / 2, y + 0.8, W / 2 + tw / 2, y + 0.8); doc.setFontSize(size);
+  y += lh + sp * 1.4;
+  cuerpo.forEach(p => {
+    const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/);
+    if (m && ESTILO_CONTRATO === 'B') parrafo([...runs(m[1] + '.–', true), ...runs(m[2])], 2);
+    else if (m) {
+      if (y + lh * 2 > BOT) nueva(); // el título nunca queda solo al pie
+      dibujar(runs(m[1], true), false); y += lh; parrafo(runs(m[2]));
+    } else parrafo(runs(p), 2);
+  });
+  // cierre + firmas siempre juntos
+  const altoFirmas = 46;
+  const lc = lineas(runs(cierre)); if (y + lc.length * lh + altoFirmas > BOT + 2) nueva();
+  lc.forEach((ln, i) => { dibujar(ln, i < lc.length - 1); y += lh; });
+  y += 5;
+  const col = [ML, W / 2 + 4], cw = AN / 2 - 4;
+  const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
+  img(fa.img, col[0] + 6, y, cw - 12, 22);
+  img(fc.img, col[1] + 2, y, cw - 26, 22); img(fc.huella, col[1] + cw - 20, y - 2, 17, 22);
+  y += 24; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
+  doc.setFont('Carlito', 'bold'); doc.setFontSize(9); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.8;
+  doc.setFont('Carlito', 'normal'); doc.setFontSize(8);
+  const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [s.arr.nombre + ' · RUC ' + s.arr.doc, 'Firma: ' + (fa.nombre || firmanteArr(s.arr))];
+  const der = [String(s.c.nombre).toUpperCase() + ' · DNI ' + s.c.dni, 'Huella: índice derecho'];
+  izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.4, { align: 'center' }));
+  der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.4, { align: 'center' }));
   return doc;
 }
-function armarPdf(ct, size, constanciaJunta) {
-  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const W = 210, H = 297, M = 18, AN = W - 2 * M, BOT = H - 14; let y = M + 2;
-  const s = ct.datos, fa = ct.firma_arrendador || {}, fc = ct.firma_arrendatario || {};
-  const lh = size * 0.40, gapP = size * 0.13;
-  const salto = h => { if (y + h > BOT) { doc.addPage(); y = M; } };
-  const justificado = (txt, bold = false) => {
-    doc.setFont('times', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setLineHeightFactor(lh / (size * 0.352778));
-    String(txt).split('\n').forEach(par => {
-      const lines = doc.splitTextToSize(par, AN); let i = 0;
-      while (i < lines.length) {
-        if (y + lh > BOT) { doc.addPage(); y = M; }
-        const cabe = Math.max(1, Math.floor((BOT - y) / lh) + 1); const chunk = lines.slice(i, i + cabe);
-        doc.text(chunk, M, y, chunk.length > 1 ? { align: 'justify', maxWidth: AN } : {});
-        y += chunk.length * lh; i += chunk.length;
-      }
-      y += gapP;
-    });
+const aDataUrl = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+const medirImg = url => new Promise(res => { const im = new Image(); im.onload = () => res([im.width, im.height]); im.onerror = () => res([4, 3]); im.src = url; });
+async function bajarDoc(path) { try { const { data, error } = await sb.storage.from('contratos').download(path); if (error || !data) return null; const url = await aDataUrl(data); return { url, dim: await medirImg(url) }; } catch (e) { return null; } }
+// Pone una imagen dentro de una caja, sin deformarla y centrada
+function encajar(doc, im, x, y, w, h) { const [w0, h0] = im.dim, k = Math.min(w / w0, h / h0), ww = w0 * k, hh = h0 * k; try { doc.addImage(im.url, 'JPEG', x + (w - ww) / 2, y + (h - hh) / 2, ww, hh); } catch (e) {} return [x + (w - ww) / 2, y + (h - hh) / 2, ww, hh]; }
+async function anexosDocs(doc, ct) {
+  const d = (ct.datos && ct.datos.docs) || {}, c = ct.datos.c, W = 210, { MT, ML, MR } = PDF_C, AN = W - ML - MR;
+  const encabezado = (t, sub) => { doc.setFont('Carlito', 'bold'); doc.setFontSize(13); doc.setTextColor(0); doc.text(t, ML, MT + 4); doc.setFont('Carlito', 'normal'); doc.setFontSize(10); doc.text(sub, ML, MT + 10); };
+  const dosCaras = async (a, b, titulo, sub) => {
+    const ia = await bajarDoc(a), ib = await bajarDoc(b); if (!ia && !ib) return;
+    doc.addPage(); encabezado(titulo, sub); const caja = (297 - MT - 26.7 - 30) / 2;
+    [[ia, 'Anverso'], [ib, 'Reverso']].forEach(([im, l], i) => { if (!im) return; const y0 = MT + 16 + i * (caja + 12); const [, yy, , hh] = encajar(doc, im, ML, y0, AN, caja); doc.setFontSize(9); doc.text(l, W / 2, yy + hh + 4.5, { align: 'center' }); });
   };
-  const partes = String(ct.texto).split('\n\n');
-  doc.setFont('times', 'bold'); doc.setFontSize(size + 1.5); doc.text(partes[0], W / 2, y, { align: 'center' }); const tw = doc.getTextWidth(partes[0]); doc.line(W / 2 - tw / 2, y + 1, W / 2 + tw / 2, y + 1); y += lh * 2;
-  partes.slice(1).forEach((p, i, arr) => { if (i === arr.length - 1) salto(lh * 3 + 46); const m = p.match(/^([A-ZÉÍÓÚ ]+)\n([\s\S]*)$/); if (m) { salto(lh * 3); justificado(m[1], true); y -= gapP; justificado(m[2]); } else justificado(p); });
-  // Firmas
-  y += 4;
-  const col = [M, W / 2 + 5], cw = AN / 2 - 5;
-  const img = (data, x, yy, w, h) => { try { if (data) doc.addImage(data, data.startsWith('data:image/png') ? 'PNG' : 'JPEG', x, yy, w, h); } catch (e) {} };
-  img(fa.img, col[0] + 8, y, cw - 16, 22);
-  img(fc.img, col[1] + 2, y, cw - 30, 22); img(fc.huella, col[1] + cw - 23, y - 2, 19, 24);
-  y += 24; doc.setLineWidth(0.3); doc.line(col[0], y, col[0] + cw, y); doc.line(col[1], y, col[1] + cw, y); y += 4;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.6;
-  doc.setFont('helvetica', 'normal');
-  const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [fa.nombre || firmanteArr(s.arr), s.arr.nombre].filter(Boolean);
-  const der = [String(s.c.nombre).toUpperCase(), 'DNI ' + s.c.dni, 'Huella: índice derecho'];
-  izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.5, { align: 'center' }));
-  der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.5, { align: 'center' }));
-  y += 3.5 * 3 + 6;
-  // Constancia electrónica
+  const hojaEntera = async (p, titulo) => {
+    const im = await bajarDoc(p); if (!im) return;
+    doc.addPage(); doc.setFont('Carlito', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(titulo, 12, 9); doc.setTextColor(0);
+    encajar(doc, im, 12, 12, W - 24, 297 - 26);
+  };
+  const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
+  if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, 'ANEXO 1: DNI DEL ARRENDATARIO', sub);
+  if (d.licHoja) await hojaEntera(d.licHoja, `ANEXO 2: LICENCIA DE CONDUCIR (ELECTRÓNICA) · ${sub}`); else if (d.licA || d.licR) await dosCaras(d.licA, d.licR, 'ANEXO 2: LICENCIA DE CONDUCIR', sub);
+}
+function constanciaPdf(doc, ct) {
+  const s = ct.datos, fa = ct.firma_arrendador || {}, fc = ct.firma_arrendatario || {}, W = 210, { MT, ML, MR } = PDF_C, AN = W - ML - MR;
   const fh = iso => iso ? new Date(iso).toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'medium', timeZone: 'America/Lima' }) : '—';
   const filas = [
     ['Código del contrato', ct.codigo + (ct.renueva ? ` (renueva ${ct.renueva})` : '')], ['Vehículo', `${s.u.placa} · ${s.u.marca} ${s.u.modelo} ${s.u.anio}`], ['Vigencia', `${fCorta(ct.inicio + 'T12:00')} al ${fCorta(ct.fin + 'T12:00')}`],
-    ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}`], ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
-    ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`],
+    ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
+    ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
+    ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
+    ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`],
     ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}`], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
   ];
-  const fs = constanciaJunta ? 7.2 : 9, rl = fs * 0.43, kW = 46;
-  doc.setFontSize(fs); doc.setLineHeightFactor(1.12);
-  const altos = filas.map(([k, val]) => { doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); return Math.max(doc.splitTextToSize(String(val), AN - kW).length, 1) * rl + 1.6; });
-  const total = 12 + altos.reduce((a, b) => a + b, 0);
-  if (!constanciaJunta || y + total > BOT) { doc.addPage(); y = M; }
-  doc.setDrawColor(180); doc.line(M, y - 3, W - M, y - 3);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(fs + 2.5); doc.text('CONSTANCIA ELECTRÓNICA DE FIRMA', M, y + 1); y += 4.5;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(fs); const intro = doc.splitTextToSize('Forma parte integrante del contrato. Registra cuándo y cómo firmó cada parte. La huella digital (SHA-256) se calculó sobre el texto completo del contrato: si se cambiara una sola letra, el valor ya no coincidiría.', AN); doc.text(intro, M, y + 1); y += intro.length * rl + 3;
-  filas.forEach(([k, val], i) => {
-    doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); const lines = doc.splitTextToSize(String(val), AN - kW);
-    if (y + altos[i] > BOT) { doc.addPage(); y = M; }
-    doc.setDrawColor(225); doc.line(M, y - rl + 0.2, W - M, y - rl + 0.2);
-    doc.setFont('helvetica', 'bold'); doc.text(k, M, y); doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'helvetica', 'normal'); doc.text(lines, M + kW, y); y += altos[i];
+  doc.addPage(); let y = MT + 4, fs = 9.5;
+  doc.setFont('Carlito', 'bold'); doc.setFontSize(14); doc.text('CONSTANCIA ELECTRÓNICA DE FIRMA', ML, y); y += 6;
+  doc.setFont('Carlito', 'normal'); doc.setFontSize(fs); const intro = doc.splitTextToSize('Forma parte integrante del contrato. Registra cuándo y cómo firmó cada parte. La huella digital (SHA-256) se calculó sobre el texto completo del contrato: si se cambia una sola letra, el código ya no coincide.', AN);
+  doc.text(intro, ML, y); y += intro.length * 4 + 4; const kW = 50, rl = fs * 0.45;
+  filas.forEach(([k, val]) => {
+    doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'Carlito', 'normal'); doc.setFontSize(k.startsWith('Huella digital') ? 8 : fs); const ls = doc.splitTextToSize(String(val), AN - kW);
+    doc.setDrawColor(220); doc.line(ML, y - rl, W - MR, y - rl);
+    doc.setFont('Carlito', 'bold'); doc.setFontSize(fs); doc.text(doc.splitTextToSize(k, kW - 3), ML, y);
+    doc.setFont(k.startsWith('Huella digital') ? 'courier' : 'Carlito', 'normal'); doc.setFontSize(k.startsWith('Huella digital') ? 8 : fs); doc.text(ls, ML + kW, y);
+    y += Math.max(ls.length, doc.splitTextToSize(k, kW - 3).length) * rl + 2.4;
   });
+}
+function pieContrato(doc, ct, hojasContrato) {
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFont('Carlito', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);
+    const et = i <= hojasContrato ? `contrato · hoja ${i} de ${hojasContrato}` : i === n ? 'constancia de firma' : 'anexo';
+    doc.text(`Contrato ${ct.codigo} · ${et}`, 105, 297 - 12.7, { align: 'center' }); doc.setTextColor(0);
+  }
   return doc;
 }
+async function pdfContrato(ct) {
+  const fuentes = await prepararPdf();
+  let doc = null, hojas = 0;
+  for (const [size, despues, inter] of AJUSTES_CONTRATO) { const d = armarContrato(fuentes, ct, size, despues, inter); hojas = d.getNumberOfPages(); doc = d; if (hojas <= PDF_C.HOJAS) break; }
+  await anexosDocs(doc, ct);
+  constanciaPdf(doc, ct);
+  return pieContrato(doc, ct, hojas).output('blob');
+}
+
 /* Copia en Google Drive (cuenta limataxiexpress) a través de la función segura "drive" */
 async function subirDrive(accion, extra = {}) {
   const { data, error } = await sb.functions.invoke('drive', { body: { accion, ...extra } });
@@ -3166,13 +3295,32 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
 
 /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
 const DOCS_COND = [['dniA', 'DNI · frente'], ['dniR', 'DNI · reverso'], ['licA', 'Licencia · frente'], ['licR', 'Licencia · reverso']];
+const faltaDocCond = d => !(d.dniHoja || (d.dniA && d.dniR)) ? 'Falta el DNI (frente y reverso, o una hoja escaneada).' : !(d.licHoja || (d.licA && d.licR)) ? 'Falta la licencia (frente y reverso, o la licencia electrónica).' : '';
+function DocsConductor({ docs, setDocs, placa, dni, toast }) {
+  const [mDni, setMDni] = useState(docs.dniHoja ? 'hoja' : 'fotos'); const [mLic, setMLic] = useState(docs.licHoja ? 'hoja' : 'fotos');
+  const cambiar = (set, val, quitar) => { set(val); setDocs(d => { const n = { ...d }; quitar.forEach(k => delete n[k]); return n; }); };
+  const Tog = ({ val, set, ops, quitar }) => <div className="grid grid-cols-2 gap-2">{ops.map(([k, l]) => <button key={k} type="button" onClick={() => k !== val && cambiar(set, k, quitar[k])} className={`min-h-[48px] rounded-xl border-2 px-2 text-sm font-semibold ${val === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>;
+  const F = (k, l, hoja) => <DocFoto key={k} label={l} hoja={hoja} path={docs[k]} placa={placa} clave={`${dni || 'sin-dni'}-${k}`} toast={toast} onChange={pth => setDocs(d => ({ ...d, [k]: pth }))} />;
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2"><p className="font-semibold">DNI</p>
+        <Tog val={mDni} set={setMDni} ops={[['fotos', 'Fotos: frente y reverso'], ['hoja', 'Una hoja escaneada']]} quitar={{ fotos: ['dniHoja'], hoja: ['dniA', 'dniR'] }} />
+        {mDni === 'fotos' ? <div className="grid grid-cols-2 gap-3">{F('dniA', 'Frente')}{F('dniR', 'Reverso')}</div> : F('dniHoja', 'Hoja con los dos lados (foto o PDF)', true)}
+      </div>
+      <div className="space-y-2"><p className="font-semibold">Licencia de conducir</p>
+        <Tog val={mLic} set={setMLic} ops={[['fotos', 'Física: frente y reverso'], ['hoja', 'Electrónica (hoja completa)']]} quitar={{ fotos: ['licHoja'], hoja: ['licA', 'licR'] }} />
+        {mLic === 'fotos' ? <div className="grid grid-cols-2 gap-3">{F('licA', 'Frente')}{F('licR', 'Reverso')}</div> : F('licHoja', 'Licencia electrónica del MTC (foto, captura o PDF)', true)}
+      </div>
+    </div>
+  );
+}
 const MTC_LINKS = [['Licencia, puntos y papeletas (MTC)', 'https://licencias.mtc.gob.pe/'], ['Récord del conductor (MTC)', 'https://recordconductor.mtc.gob.pe/']];
-function DocFoto({ label, path, placa, clave, onChange, toast }) {
+function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
   const [prev, setPrev] = useState(null); const [busy, setBusy] = useState(false);
   const elegir = async f => {
     if (!f) return; setBusy(true);
     try {
-      const data = await compressImage(f, 1400); setPrev(data);
+      const data = await archivoAImagen(f, hoja ? 1900 : 1400); setPrev(data);
       const blob = await (await fetch(data)).blob();
       const pth = `${placa}/docs/${clave}-${Date.now()}.jpg`;
       const up = await sb.storage.from('contratos').upload(pth, blob, { contentType: 'image/jpeg', upsert: false }); if (up.error) throw up.error;
@@ -3183,10 +3331,10 @@ function DocFoto({ label, path, placa, clave, onChange, toast }) {
   return (
     <div>
       <span className="block text-sm font-semibold text-slate-700 mb-1">{label}</span>
-      <label className={`relative flex items-center justify-center rounded-xl border-2 ${path ? 'border-emerald-400 bg-emerald-50' : 'border-dashed border-slate-400 bg-slate-50'} h-28 cursor-pointer overflow-hidden`}>
-        {prev ? <img src={prev} alt={label} className="w-full h-full object-cover" /> : path ? <span className="text-emerald-800 font-semibold text-sm text-center px-2">✓ Foto cargada<br /><span className="font-normal underline">toque para cambiarla</span></span> : <span className="text-slate-600 text-sm font-semibold inline-flex items-center gap-1"><Camera className="w-5 h-5" />{busy ? 'Subiendo…' : 'Tomar foto'}</span>}
+      <label className={`relative flex items-center justify-center rounded-xl border-2 ${path ? 'border-emerald-400 bg-emerald-50' : 'border-dashed border-slate-400 bg-slate-50'} ${hoja ? 'h-44' : 'h-28'} cursor-pointer overflow-hidden`}>
+        {prev ? <img src={prev} alt={label} className="w-full h-full object-cover" /> : path ? <span className="text-emerald-800 font-semibold text-sm text-center px-2">✓ Foto cargada<br /><span className="font-normal underline">toque para cambiarla</span></span> : <span className="text-slate-600 text-sm font-semibold inline-flex items-center gap-1"><Camera className="w-5 h-5" />{busy ? 'Subiendo…' : hoja ? 'Subir foto o PDF' : 'Tomar foto'}</span>}
         {busy && <span className="absolute inset-0 bg-white/70 flex items-center justify-center text-sm font-semibold">Subiendo…</span>}
-        <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={e => elegir(e.target.files && e.target.files[0])} />
+        <input type="file" accept={hoja ? 'image/*,application/pdf' : 'image/*'} {...(hoja ? {} : { capture: 'environment' })} className="sr-only" onChange={e => elegir(e.target.files && e.target.files[0])} />
       </label>
       {path && <button type="button" onClick={() => verArchivoContrato(path, toast)} className="text-xs underline text-[#a87a1c] min-h-[32px]">Ver</button>}
     </div>
@@ -3256,8 +3404,12 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const [verif, setVerif] = useState(null); const [docs, setDocs] = useState(() => (renov && renov.datos && renov.datos.docs) || {});
   const [c, setC] = useState(iniC); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
+  const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false);
+  useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => setGuardada(firmaGuardadaDe(fs, row.datos.arr))).catch(() => {}); }, [paso, row && row.id]);
   const [dniConf, setDniConf] = useState(''); const [acepto, setAcepto] = useState(false); const [huella, setHuella] = useState(null); const [firmaC, setFirmaC] = useState(null); const [abierto, setAbierto] = useState(null);
   const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
+  const TEXTO_HUELLA = 'Autorizo de forma expresa el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.';
+  const [autHuella, setAutHuella] = useState(false);
   useEffect(() => { if (!id) return; sb.from('contratos').select('*').eq('id', id).single().then(({ data }) => { if (!data) { toast('No se encontró el borrador'); onClose(); return; } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'conductor' : 'datos'); }); }, []);
   useEffect(() => { if (paso === 'conductor' && !abierto) setAbierto(new Date().toISOString()); }, [paso]);
   const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
@@ -3275,7 +3427,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (!(Number(c.plazo) > 0)) return 'Indique el plazo.';
     if (!c.inicio) return 'Indique la fecha de inicio.';
     if (!String(c.horario).trim()) return 'Indique el horario de inspección.';
-    const faltaDoc = DOCS_COND.find(([k]) => !docs[k]); if (faltaDoc) return `Falta la foto: ${faltaDoc[1]}.`;
+    const faltaDoc = faltaDocCond(docs); if (faltaDoc) return faltaDoc;
     return '';
   };
   const guardarBorrador = async () => {
@@ -3290,22 +3442,23 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       setPaso('arrendador');
     } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); } finally { setBusy(''); }
   };
-  const firmarArrendador = async () => {
-    if (!firmaA) return setErr('Falta la firma.'); if (!nombreA.trim()) return setErr('Indique quién firma.'); setErr(''); setBusy('Guardando firma…');
+  const firmarArrendador = async (conGuardada) => {
+    const img = conGuardada ? guardada.img : firmaA;
+    if (!img) return setErr('Falta la firma.'); if (!nombreA.trim()) return setErr('Indique quién firma.'); setErr(''); setBusy('Guardando firma…');
     try {
       const t = textoContrato(row.datos); const h = await sha256Hex(t);
-      const fa = { img: firmaA, nombre: nombreA.trim(), fecha: new Date().toISOString(), ua: navigator.userAgent, email: (await sb.auth.getUser()).data.user.email };
+      const fa = { img, ...(conGuardada ? { guardada: { id: guardada.id, fecha: guardada.created_at, firmante: guardada.firmante } } : {}), nombre: nombreA.trim(), fecha: new Date().toISOString(), ua: navigator.userAgent, email: (await sb.auth.getUser()).data.user.email };
       const { data, error } = await sb.from('contratos').update({ texto: t, hash: h, firma_arrendador: fa }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('entregar');
     } catch (e) { setErr('No se pudo guardar la firma. Intente de nuevo.'); } finally { setBusy(''); }
   };
   const firmarConductor = async () => {
     if (dniConf !== row.datos.c.dni) return setErr('El DNI no coincide con el del contrato.');
-    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC) return setErr('Falta la firma.');
+    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
       const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
-      const fc = { img: firmaC, huella, huella_modo: 'foto', dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
+      const fc = { img: firmaC, huella, huella_modo: 'foto', dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
       const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('listo'); setBusy('Generando el PDF…');
       try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data);
@@ -3351,8 +3504,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
         </section>
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h3 className="font-display font-extrabold">DNI y licencia del conductor</h3>
-          <p className="text-sm text-slate-600">Fotos legibles de ambos lados. Van como anexo en el PDF del contrato y se guardan con él en Google Drive.{renov && renov.datos && renov.datos.docs ? ' Se copiaron las del contrato anterior; cámbielas si renovó algún documento.' : ''}</p>
-          <div className="grid grid-cols-2 gap-3">{DOCS_COND.map(([k, l]) => <DocFoto key={k} label={l} path={docs[k]} placa={v.placa} clave={`${c.dni || 'sin-dni'}-${k}`} toast={toast} onChange={pth => setDocs(d => ({ ...d, [k]: pth }))} />)}</div>
+          <p className="text-sm text-slate-600">Fotos o escaneos legibles. Van como anexos del contrato (una hoja para el DNI y otra para la licencia) y se guardan con él en Google Drive.{renov && renov.datos && renov.datos.docs ? ' Se copiaron las del contrato anterior; cámbielas si renovó algún documento.' : ''}</p>
+          <DocsConductor docs={docs} setDocs={setDocs} placa={v.placa} dni={c.dni} toast={toast} />
         </section>
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h3 className="font-display font-extrabold">Condiciones</h3>
@@ -3375,9 +3528,14 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
         <TextoContrato texto={texto} alto="40vh" />
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <Field label="Nombre de quien firma"><input value={nombreA} onChange={e => setNombreA(e.target.value)} className={inputCls} /></Field>
-          <FirmaPad onChange={setFirmaA} />
+          {guardada && !aMano ? <div className="space-y-2">
+            <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex items-center gap-3"><img src={guardada.img} alt="Firma guardada" className="h-16 bg-white rounded border" /><p className="text-sm text-emerald-900">Firma guardada de <b>{guardada.firmante}</b> ({fCorta(guardada.created_at)}). Se usará en este contrato.</p></div>
+            <button type="button" onClick={() => setAMano(true)} className="text-sm underline text-slate-600 min-h-[40px]">Firmar a mano esta vez</button>
+          </div> : <FirmaPad onChange={setFirmaA} />}
         </section>
-        <div className="flex gap-2"><Btn variant="ghost" onClick={() => setPaso('datos')}>← Corregir datos</Btn><Btn className="flex-1" onClick={firmarArrendador} disabled={!!busy || !firmaA}>Firmar como arrendador</Btn></div>
+        <div className="flex gap-2"><Btn variant="ghost" onClick={() => setPaso('datos')}>← Corregir datos</Btn>{guardada && !aMano
+          ? <Btn className="flex-1" onClick={() => firmarArrendador(true)} disabled={!!busy}>Firmar con la firma guardada</Btn>
+          : <Btn className="flex-1" onClick={() => firmarArrendador(false)} disabled={!!busy || !firmaA}>Firmar como arrendador</Btn>}</div>
       </>}
       {paso === 'entregar' && <div className="bg-black text-white rounded-2xl p-6 text-center space-y-4">
         <Check className="w-12 h-12 text-emerald-400 mx-auto" />
@@ -3392,6 +3550,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <Field label="Escriba su DNI para confirmar"><input inputMode="numeric" value={dniConf} onChange={e => setDniConf(e.target.value.replace(/\D/g, '').slice(0, 8))} className={inputCls} placeholder="8 dígitos" autoComplete="off" /></Field>
           {dniConf.length === 8 && dniConf !== row.datos.c.dni && <p className="text-red-700 font-semibold -mt-2">El DNI no coincide con el del contrato.</p>}
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={acepto} onChange={e => setAcepto(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
+          <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={autHuella} onChange={e => setAutHuella(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>Autorizo de forma expresa</b> el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.</span></label>
           <div><PhotoInput label="Huella dactilar (índice derecho): entinte el dedo, márquelo en una hoja y tómele una foto de cerca" value={huella} onChange={setHuella} /><p className="text-xs text-slate-500 mt-1">Cuando tengan el lector de huella, aquí aparecerá la opción de capturarla directamente.</p></div>
           <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} /></div>
         </section>
