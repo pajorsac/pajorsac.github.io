@@ -1779,22 +1779,62 @@ function AvisoFirmaDueno({ arr, placa, toast }) {
     {abrir && <FirmaDuenoForm d={{ arr, placas: [placa] }} onClose={() => setAbrir(false)} onDone={() => { setAbrir(false); recargar(); toast('Firma guardada'); }} />}
   </>);
 }
+/* Firma escaneada: quita el fondo del papel (queda solo la tinta) y recorta al trazo */
+async function limpiarFirma(src, nivel = 0.55) {
+  const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = src; });
+  const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)); const W = Math.round(im.naturalWidth * k), H = Math.round(im.naturalHeight * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(im, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H), px = d.data, n = W * H, g = new Uint8Array(n);
+  for (let i = 0; i < n; i++) g[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) | 0;
+  const h = new Uint32Array(256); g.forEach(v => h[v]++); let acc = 0, fondo = 255; for (let v = 255; v >= 0; v--) { acc += h[v]; if (acc > n * 0.5) { fondo = v; break; } }
+  const corte = fondo * nivel, suave = fondo * Math.min(0.95, nivel + 0.2);
+  const filas = new Uint32Array(H), cols = new Uint32Array(W);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx, v = g[i]; let a = v <= corte ? 255 : v >= suave ? 0 : Math.round(255 * (suave - v) / (suave - corte)); px[i * 4] = 18; px[i * 4 + 1] = 22; px[i * 4 + 2] = 48; px[i * 4 + 3] = a; if (a > 128) { filas[y]++; cols[xx]++; } }
+  const umbral = 2; let y0 = 0, y1 = H - 1, x0 = 0, x1 = W - 1;
+  while (y0 < H && filas[y0] < umbral) y0++; while (y1 > y0 && filas[y1] < umbral) y1--; while (x0 < W && cols[x0] < umbral) x0++; while (x1 > x0 && cols[x1] < umbral) x1--;
+  if (y0 >= y1 || x0 >= x1 || (x1 - x0) * (y1 - y0) < 400) throw new Error('No se encontró una firma en la imagen. Use una hoja blanca, con buena luz y la firma en tinta oscura.');
+  x.putImageData(d, 0, 0); const m = 12; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+  const kw = Math.min(1, 900 / (x1 - x0)); const o = document.createElement('canvas'); o.width = Math.round((x1 - x0) * kw); o.height = Math.round((y1 - y0) * kw);
+  o.getContext('2d').drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+  return o.toDataURL('image/png');
+}
+function FirmaEscaneada({ onChange }) {
+  const [orig, setOrig] = useState(null); const [nivel, setNivel] = useState(0.55); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!orig) return; let vivo = true; setErr(''); limpiarFirma(orig, nivel).then(r => { if (vivo) { setRes(r); onChange(r); } }).catch(e => { if (vivo) { setRes(null); onChange(null); setErr(e.message); } }); return () => { vivo = false; }; }, [orig, nivel]);
+  const elegir = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; setBusy(true); setErr(''); try { const u = await archivoAImagen(f, 2000); setOrig(typeof u === 'string' ? u : u.url || u); } catch (x) { setErr('No se pudo leer el archivo.'); } setBusy(false); };
+  return (
+    <div className="space-y-3">
+      <label className="flex flex-col items-center justify-center gap-1 min-h-[96px] rounded-xl border-2 border-dashed border-slate-400 bg-white cursor-pointer text-center p-3">
+        <input type="file" accept="image/*,application/pdf" className="sr-only" onChange={elegir} />
+        <FileText className="w-6 h-6 text-slate-500" /><span className="font-semibold">{busy ? 'Leyendo…' : orig ? 'Cambiar foto o escaneo' : 'Subir foto o escaneo de la firma'}</span><span className="text-xs text-slate-500">Firma en tinta oscura sobre hoja blanca. Imagen o PDF.</span>
+      </label>
+      {err && <p className="text-red-700 font-semibold text-sm">{err}</p>}
+      {res && <div className="space-y-2">
+        <p className="text-sm font-semibold">Así se verá en el contrato:</p>
+        <div className="rounded-xl border-2 border-slate-300 bg-white p-3 flex justify-center"><img src={res} alt="Firma limpia" className="max-h-40 max-w-full" /></div>
+        <label className="block text-sm"><span className="font-semibold">Ajustar trazo</span> <span className="text-slate-500">(si se ven manchas del papel, muévalo a la izquierda; si la firma sale cortada o débil, a la derecha)</span>
+          <input type="range" min="0.35" max="0.8" step="0.05" value={nivel} onChange={e => setNivel(Number(e.target.value))} className="w-full accent-[#c9962b]" /></label>
+      </div>}
+    </div>
+  );
+}
 function FirmaDuenoForm({ d, onClose, onDone }) {
-  const [firmante, setFirmante] = useState(firmanteDe(d.arr)); const [img, setImg] = useState(null); const [ok, setOk] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [firmante, setFirmante] = useState(firmanteDe(d.arr)); const [img, setImg] = useState(null); const [ok, setOk] = useState(false); const [modoF, setModoF] = useState('escaneo'); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const texto = `Yo, ${firmante.trim() || '…'}, autorizo que esta firma se use como mi firma${d.arr.tipo === 'persona' ? '' : `, en representación de ${d.arr.nombre}`}, en los contratos de arrendamiento de sus unidades que se registren en esta aplicación.`;
   const guardar = async () => {
     if (!firmante.trim()) return setErr('Escriba el nombre de quien firma.'); if (!img) return setErr('Falta la firma.'); if (!ok) return setErr('Falta marcar la autorización.');
     setBusy(true); setErr('');
     try {
       await sb.from('firmas_dueno').update({ activa: false }).eq('doc', docLimpio(d.arr.doc)).eq('firmante', firmante.trim().toUpperCase()).eq('activa', true);
-      const { error } = await sb.from('firmas_dueno').insert({ doc: docLimpio(d.arr.doc), dueno: d.arr.nombre, firmante: firmante.trim().toUpperCase(), img, autoriza: texto }); if (error) throw error;
+      const { error } = await sb.from('firmas_dueno').insert({ doc: docLimpio(d.arr.doc), dueno: d.arr.nombre, firmante: firmante.trim().toUpperCase(), img, autoriza: texto + (modoF === 'escaneo' ? ' [Firma tomada de un escaneo en papel]' : '') }); if (error) throw error;
       onDone();
     } catch (e) { setErr('No se pudo guardar. Revise la conexión.'); } finally { setBusy(false); }
   };
   return (
     <Sheet title={`Firma de ${d.arr.nombre}`} onClose={onClose} icon={PenLine}>
       <Field label="Quién firma"><input value={firmante} onChange={e => setFirmante(e.target.value)} className={inputCls} /></Field>
-      <FirmaPad onChange={setImg} />
+      <div className="grid grid-cols-2 gap-2">{[['escaneo', 'Subir escaneada'], ['mano', 'Firmar aquí']].map(([k, l]) => <button key={k} type="button" onClick={() => { setModoF(k); setImg(null); }} className={`min-h-[44px] rounded-lg border-2 font-semibold text-sm ${modoF === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>
+      {modoF === 'escaneo' ? <FirmaEscaneada onChange={setImg} /> : <FirmaPad onChange={setImg} />}
       <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span className="text-sm">{texto}</span></label>
       <p className="text-xs text-slate-500">Los contratos ya firmados no cambian. Si cambia la firma, se usa la nueva desde el próximo contrato.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
