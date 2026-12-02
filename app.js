@@ -1692,7 +1692,8 @@
                 return { v, quien: u.modo === 'devolucion' ? u.conductor : u.entregaA, contrato: u.contrato, ck: true, video: false, falla: !!u.videoPendiente, dev: u.modo === 'devolucion' };
             return null;
         }).filter(Boolean), [db.vehicles, db.records]);
-        if (!lista.length)
+        const hechas = useMemo(() => db.records.filter(r => entregaCompleta(r) && Date.now() - new Date(r.fecha).getTime() < DAY).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)), [db.records]);
+        if (!lista.length && !hechas.length)
             return null;
         const Paso = ({ ok, t }) => React.createElement("span", { className: ok ? 'text-emerald-700' : 'text-slate-500' },
             ok ? '✓' : '○',
@@ -1702,21 +1703,32 @@
             React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
                 React.createElement(ArrowLeftRight, { className: "w-6 h-6 text-amber-600" }),
                 "Entregas en curso"),
-            React.createElement("p", { className: "text-sm text-slate-600" }, "Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al veh\u00EDculo."),
-            React.createElement("div", { className: "space-y-2" }, lista.map(x => (React.createElement("button", { key: x.v.placa, onClick: () => onOpen(x.v.placa), className: "w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]" },
-                React.createElement("span", { className: "font-display font-extrabold text-lg" }, x.v.placa),
-                React.createElement("span", { className: "flex-1 min-w-[140px] text-sm" },
-                    x.dev ? 'Devolución de' : 'Entrega a',
-                    " ",
-                    React.createElement("b", null, x.quien || '—'),
-                    x.contrato ? React.createElement("span", { className: "text-slate-500" },
-                        " \u00B7 ",
-                        x.contrato) : null),
-                React.createElement("span", { className: "text-sm font-semibold flex flex-wrap gap-x-3" },
-                    !x.dev && React.createElement(Paso, { ok: true, t: "Contrato" }),
-                    React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
-                    React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
-                React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")))))));
+            lista.length > 0 && React.createElement("p", { className: "text-sm text-slate-600" }, "Contratos ya firmados a los que les falta el checklist o el video. Se pueden terminar desde el celular, junto al veh\u00EDculo."),
+            React.createElement("div", { className: "space-y-2" },
+                lista.map(x => (React.createElement("button", { key: x.v.placa, onClick: () => onOpen(x.v.placa), className: "w-full text-left rounded-xl border-2 border-slate-200 hover:border-amber-400 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[56px]" },
+                    React.createElement("span", { className: "font-display font-extrabold text-lg" }, x.v.placa),
+                    React.createElement("span", { className: "flex-1 min-w-[140px] text-sm" },
+                        x.dev ? 'Devolución de' : 'Entrega a',
+                        " ",
+                        React.createElement("b", null, x.quien || '—'),
+                        x.contrato ? React.createElement("span", { className: "text-slate-500" },
+                            " \u00B7 ",
+                            x.contrato) : null),
+                    React.createElement("span", { className: "text-sm font-semibold flex flex-wrap gap-x-3" },
+                        !x.dev && React.createElement(Paso, { ok: true, t: "Contrato" }),
+                        React.createElement(Paso, { ok: x.ck, t: "Checklist" }),
+                        React.createElement(Paso, { ok: x.video, t: x.falla ? 'Video (no llegó a Drive)' : 'Video' })),
+                    React.createElement("span", { className: "text-sm font-bold text-[#a87a1c]" }, "Continuar \u2192")))),
+                hechas.map(r => React.createElement("button", { key: r.id, onClick: () => onOpen(r.placa), className: "w-full text-left rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[52px]" },
+                    React.createElement("span", { className: "font-display font-extrabold text-lg" }, r.placa),
+                    React.createElement("span", { className: "flex-1 min-w-[140px] text-sm font-semibold text-emerald-800" },
+                        "\u2713 Veh\u00EDculo ",
+                        r.modo === 'devolucion' ? 'devuelto por' : 'entregado a',
+                        " ",
+                        r.modo === 'devolucion' ? r.conductor : r.entregaA),
+                    React.createElement("span", { className: "text-xs text-slate-600" },
+                        new Date(r.fecha).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+                        " \u00B7 se quita en 24 h"))))));
     }
     function PapeletasInicio({ db, onOpen }) {
         const [ent, setEnt] = useState('todas');
@@ -3426,6 +3438,7 @@
             d.push({ k: 'llaves', l: 'Llaves', antes: String(antes.llaves), ahora: String(ahora.llaves), nota: '' });
         return d;
     }
+    const entregaCompleta = r => r.tipo === 'entrega' && !r.anulado && !!r.checklist && !!(r.video || r.videoOmitido);
     const ultimoChecklist = (placa, records) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.checklist).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
     function NivelBtns({ value, onChange, label }) {
         return (React.createElement("div", null,
@@ -5689,16 +5702,37 @@
                     "No se guard\u00F3 en Drive (",
                     row.driveError,
                     "). Puede reintentar desde la pesta\u00F1a Contrato con \"Subir a Drive\".") : null,
-                nuevoCond && onActa && React.createElement("div", { className: "rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-2" },
-                    React.createElement("p", { className: "font-semibold" }, "Siguiente paso: acta de entrega"),
-                    React.createElement("p", { className: "text-sm text-slate-700" },
-                        "Registre con qu\u00E9 KM, combustible y estado recibe ",
-                        row.datos.c.nombre.split(' ')[0],
-                        " la unidad, con su firma. Si la entrega es otro d\u00EDa, el aviso quedar\u00E1 en la ficha del veh\u00EDculo y tambi\u00E9n lo puede hacer el personal."),
-                    React.createElement(Btn, { className: "w-full", onClick: onActa },
-                        React.createElement(ArrowLeftRight, { className: "w-5 h-5" }),
-                        "Hacer el acta de entrega ahora")),
-                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, nuevoCond ? 'La entrega es otro día' : 'Terminar'))));
+                nuevoCond && (() => {
+                    const ent = (records || []).filter(r => r.tipo === 'entrega' && !r.anulado && r.modo !== 'devolucion' && r.contrato === row.codigo).pop();
+                    const listo = ent && entregaCompleta(ent);
+                    return listo
+                        ? React.createElement("div", { className: "rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 text-center" },
+                            React.createElement("p", { className: "font-display font-extrabold text-xl text-emerald-800" }, "\u2713 Veh\u00EDculo entregado"),
+                            React.createElement("p", { className: "text-sm text-slate-700" },
+                                v.placa,
+                                " a ",
+                                row.datos.c.nombre,
+                                " \u00B7 checklist y video completos."))
+                        : React.createElement("div", { className: "rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-3" },
+                            React.createElement("p", { className: "font-semibold" }, "Falta: checklist y video, junto al veh\u00EDculo"),
+                            React.createElement("p", { className: "text-sm font-semibold flex flex-wrap gap-x-4" },
+                                React.createElement("span", { className: "text-emerald-700" }, "\u2713 Contrato"),
+                                React.createElement("span", { className: ent ? 'text-emerald-700' : 'text-slate-500' },
+                                    ent ? '✓' : '○',
+                                    " Checklist"),
+                                React.createElement("span", { className: "text-slate-500" }, "\u25CB Video")),
+                            React.createElement("p", { className: "text-sm text-slate-700" },
+                                React.createElement("b", null, "En el celular:"),
+                                " Inicio \u2192 ",
+                                React.createElement("b", null, "Entregas en curso"),
+                                " \u2192 ",
+                                v.placa,
+                                " \u2192 Continuar. Esta pantalla se actualiza sola y avisar\u00E1 cuando el veh\u00EDculo quede entregado. Puede cerrarla sin problema: el avance queda guardado."),
+                            onActa && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onActa },
+                                React.createElement(ArrowLeftRight, { className: "w-5 h-5" }),
+                                "Hacer el checklist en este equipo"));
+                })(),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, nuevoCond ? 'Cerrar (se continúa en el celular)' : 'Terminar'))));
     }
     function EditForm({ v, onClose, onSave, onDelete }) {
         const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
@@ -5907,6 +5941,23 @@
         const [msg, setMsg] = useState(null);
         const [clave, setClave] = useState(false);
         const toast = t => { setMsg(t); clearTimeout(window.__pjT); window.__pjT = setTimeout(() => setMsg(null), 3000); };
+        const [avisos, setAvisos] = useState([]);
+        const vistas = useRef(null);
+        useEffect(() => {
+            if (!db)
+                return;
+            const ok = db.records.filter(r => entregaCompleta(r) && Date.now() - new Date(r.fecha).getTime() < DAY);
+            if (!vistas.current) {
+                vistas.current = new Set(ok.map(r => r.id));
+                return;
+            }
+            const nuevas = ok.filter(r => !vistas.current.has(r.id));
+            nuevas.forEach(r => vistas.current.add(r.id));
+            if (nuevas.length)
+                setAvisos(a => [...a, ...nuevas.map(r => ({ id: r.id, placa: r.placa, txt: r.modo === 'devolucion' ? `devuelto por ${r.conductor || ''}` : `entregado a ${r.entregaA || ''}` }))]);
+        }, [db && db.records]);
+        useEffect(() => { if (!avisos.length)
+            return; const t = setTimeout(() => setAvisos(a => a.slice(1)), 20000); return () => clearTimeout(t); }, [avisos]);
         useEffect(() => {
             if (!sb) {
                 setSession(null);
@@ -6035,6 +6086,18 @@
             (view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && React.createElement(Panel, { contratos: contratos, db: db, api: api, acceso: acceso, online: online, toast: toast, onExit: api.salir, onOpen: abrirVehiculo }),
             view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && React.createElement(Vehiculo, { key: view.placa, contratos: contratos, recargarContratos: recargarContratos, db: db, placa: view.placa, foco: view.foco, api: api, acceso: acceso, online: online, toast: toast, onBack: volverPanel }),
             clave && React.createElement(CambiarClave, { onClose: () => setClave(false), toast: toast }),
+            avisos.length > 0 && React.createElement("div", { className: "fixed top-3 left-1/2 -translate-x-1/2 z-[70] w-[min(92vw,460px)] space-y-2" }, avisos.map(a => React.createElement("div", { key: a.id, role: "status", className: "rounded-2xl bg-emerald-600 text-white shadow-xl p-3 flex items-center gap-3" },
+                React.createElement(Check, { className: "w-7 h-7 shrink-0" }),
+                React.createElement("button", { className: "flex-1 text-left", onClick: () => { setAvisos(x => x.filter(y => y.id !== a.id)); abrirVehiculo(a.placa); } },
+                    React.createElement("p", { className: "font-display font-extrabold text-lg leading-tight" },
+                        "Veh\u00EDculo ",
+                        a.placa,
+                        " ",
+                        a.txt.startsWith('devuelto') ? 'devuelto' : 'entregado'),
+                    React.createElement("p", { className: "text-sm text-emerald-50" },
+                        a.txt.replace(/^(entregado a|devuelto por) /, (m) => m),
+                        " \u00B7 checklist y video completos")),
+                React.createElement("button", { "aria-label": "Cerrar aviso", onClick: () => setAvisos(x => x.filter(y => y.id !== a.id)), className: "w-10 h-10 rounded-lg hover:bg-emerald-700 text-xl" }, "\u00D7")))),
             Toast));
     }
     ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App, null));
