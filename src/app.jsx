@@ -656,7 +656,7 @@ async function flush() {
             if (cur.error) throw cur.error;
             const od = (cur.data && cur.data.datos) || {}; rest.datos = { ...od, ...rest.datos };
             ['foto', 'firma'].forEach(k => { if (rest.datos[k] == null && od[k]) rest.datos[k] = od[k]; });
-            ['video', 'pdfDrive', 'videoPendiente'].forEach(k => { if (od[k] && !rest.datos[k]) rest.datos[k] = od[k]; });
+            ['video', 'pdfDrive', 'videoPendiente', 'pdfLock', 'pdfError'].forEach(k => { if (od[k] && !rest.datos[k]) rest.datos[k] = od[k]; });
           }
           res = await sb.from('registros').update(rest).eq('id', id);
         }
@@ -1249,7 +1249,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
 function EntregasEnCurso({ db, onOpen, toast, online }) {
   const [enviando, setEnviando] = useState(null);
   const sinPdf = useMemo(() => db.records.filter(pdfPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)), [db.records]);
-  const enviar = async r => { const v = db.vehicles.find(x => x.placa === r.placa); if (!v || enviando) return; setEnviando(r.id); try { const d = await checklistADrive(r, v); toast(d && d.unidoAlContrato ? `${r.placa}: contrato + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`); } catch (e) { toast('No se pudo enviar: ' + e.message); } setEnviando(null); };
+  const enviar = async r => { const v = db.vehicles.find(x => x.placa === r.placa); if (!v || enviando) return; setEnviando(r.id); try { const d = await checklistADrive(r); toast(d && d.enCurso ? `${r.placa}: ya se está armando, espere un momento` : d && d.unidoAlContrato ? `${r.placa}: contrato completo + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`); } catch (e) { toast(e.message); } setEnviando(null); };
   const lista = useMemo(() => db.vehicles.filter(v => v.activo !== false).map(v => {
     const acta = actaPendienteDe(v, db.records);
     if (acta) return { v, quien: acta.conductor, contrato: acta.contrato, ck: false, video: false, falla: false };
@@ -1271,10 +1271,10 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
           <span className="text-sm font-semibold flex flex-wrap gap-x-3">{!x.dev && <Paso ok t="Contrato" />}<Paso ok={x.ck} t="Checklist" /><Paso ok={x.video} t={x.falla ? 'Video (no llegó a Drive)' : 'Video'} /></span>
           <span className="text-sm font-bold text-[#a87a1c]">Continuar →</span>
         </button>))}
-        {sinPdf.map(r => <div key={'p' + r.id} className="w-full rounded-xl border-2 border-red-300 bg-red-50 p-3 flex flex-wrap items-center gap-x-4 gap-y-2 min-h-[56px]">
+        {sinPdf.map(r => <div key={'p' + r.id} className={`w-full rounded-xl border-2 p-3 flex flex-wrap items-center gap-x-4 gap-y-2 min-h-[56px] ${r.pdfError ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'}`}>
           <button onClick={() => onOpen(r.placa)} className="font-display font-extrabold text-lg">{r.placa}</button>
-          <span className="flex-1 min-w-[160px] text-sm">{r.modo === 'devolucion' ? 'Devolución de' : 'Entrega a'} <b>{r.modo === 'devolucion' ? r.conductor : r.entregaA}</b><span className="block text-xs font-semibold text-red-800">✓ Checklist{r.contrato ? ' · ✓ Contrato' : ''} · ○ PDF en Drive (no llegó)</span></span>
-          <button disabled={!online || !!enviando} onClick={() => enviar(r)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm disabled:opacity-50">{enviando === r.id ? 'Enviando…' : 'Enviar a Drive'}</button>
+          <span className="flex-1 min-w-[160px] text-sm">{r.modo === 'devolucion' ? 'Devolución de' : 'Entrega a'} <b>{r.modo === 'devolucion' ? r.conductor : r.entregaA}</b><span className={`block text-xs font-semibold ${r.pdfError ? 'text-red-800' : 'text-slate-600'}`}>✓ Checklist · {r.video ? '✓' : '○'} Video · ○ PDF en Drive{r.pdfError ? ` — no se pudo armar: ${r.pdfError.msg}. Se reintenta solo cada 2 minutos.` : !r.video ? ' — se arma solo al terminar el video' : ' — se está armando, en unos minutos'}</span></span>
+          <button disabled={!online || !!enviando} onClick={() => enviar(r)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm disabled:opacity-50">{enviando === r.id ? 'Armando…' : 'Armar ahora'}</button>
         </div>)}
         {hechas.map(r => <button key={r.id} onClick={() => onOpen(r.placa)} className="w-full text-left rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex flex-wrap items-center gap-x-4 gap-y-1 min-h-[52px]">
           <span className="font-display font-extrabold text-lg">{r.placa}</span>
@@ -1562,7 +1562,6 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
         api.addRecord(rec, patch); setModal({ video: rec });
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
-        if (online) { ckEnviando.add(rec.id); } if (online) esperarSync(rec.id).then(() => checklistADrive(rec, v)).finally(() => ckEnviando.delete(rec.id)).then(d => toast(d && d.unidoAlContrato ? 'Contrato + DNI y licencia + checklist guardados en Drive en un solo PDF' : 'Checklist en PDF guardada en Google Drive')).catch(e => toast('La checklist no se envió a Drive (' + e.message + '). Puede reenviarla desde el Historial.'));
       }} />}
       {modal && modal.video && <VideoForm v={v} rec={modal.video} online={online} toast={toast} onClose={close} onListo={() => toast('Video guardado en Google Drive')} />}
       {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
@@ -2529,7 +2528,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
     const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
     const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
     borrador.borrar(claveB);
-    const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist };
+    const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: navigator.userAgent, ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
     if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
       { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
     else onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) },
@@ -2621,6 +2620,7 @@ function EntregaForm({ v, records, esGer, usuario, inicial, onClose, onSave }) {
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
         <h3 className="font-display font-extrabold text-lg">Firmas</h3>
         <div className="grid md:grid-cols-2 gap-4">
+          {modo === 'entrega' && pend && pend.firmaEnChecklist && <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3"><b>Esta firma también va al contrato {pend.contrato}</b>, en el espacio del arrendatario. Pida al conductor que firme con cuidado, como en su DNI.</p>}
           <SignaturePad key={'f' + padKey} valor={firma} label={modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`} onChange={setFirma} texto={modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.`} />
           <SignaturePad key={'r' + padKey} valor={firmaResp} label={`Responsable de Pajor: ${aUsuario(usuario) || '—'}`} onChange={setFirmaResp} texto={`${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.`} />
         </div>
@@ -2705,11 +2705,13 @@ async function pdfChecklist(r, v) {
 // Mismo formato que en Drive: ABC123 - NOMBRE (CHECKLIST DE ENTREGA)
 const nombreArchivo = (tipo, r) => `${String(r.placa).replace(/[^A-Z0-9]/gi, '').toUpperCase()} - ${String((r.modo === 'devolucion' ? r.conductor : r.entregaA) || 'SIN CONDUCTOR').toUpperCase().trim()} (${tipo === 'Video' ? 'VIDEO' : 'CHECKLIST DE'} ${r.modo === 'devolucion' ? 'DEVOLUCION' : 'ENTREGA'})`;
 const blobA64 = b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(b); });
-async function checklistADrive(r, v) {
-  const blob = await pdfChecklist(r, v);
-  const { data, error } = await sb.functions.invoke('drive', { body: { accion: 'checklist', recId: r.id, modo: r.modo === 'devolucion' ? 'devolucion' : 'entrega', placa: r.placa, conductor: r.modo === 'devolucion' ? r.conductor : r.entregaA, nombre: nombreArchivo('Checklist', r) + '.pdf', base64: await blobA64(blob) } });
+// El servidor arma el PDF (contrato con anexos + checklist + constancia) y lo sube a Drive; aquí solo se le pide.
+async function checklistADrive(r) {
+  await esperarSync(r.id);
+  const { data, error } = await sb.functions.invoke('drive', { body: { accion: 'armar', recId: r.id } });
   if (error) { let msg = error.message; try { const j = await error.context.json(); msg = j.error || msg; } catch (e) {} throw new Error(msg); }
   if (data && data.error) throw new Error(data.error);
+  if (data && data.omitido) return { ...data, enCurso: true };
   return data;
 }
 
@@ -2804,7 +2806,7 @@ function EntregaExtras({ r, v, online, toast, onVideo }) {
   const [busy, setBusy] = useState('');
   const ck = r.checklist; const n = CK_ITEMS.filter(it => ck.items[it.k] === 'obs' || ck.items[it.k] === 'falta');
   const verPdf = async () => { setBusy('pdf'); try { const b = await pdfChecklist(r, v); guardarArchivo(nombreArchivo('Checklist', r) + '.pdf', b, 'application/pdf'); } catch (e) { toast('No se pudo generar el PDF'); } setBusy(''); };
-  const aDrive = async () => { setBusy('drive'); try { await checklistADrive(r, v); toast('Checklist guardada en Google Drive'); } catch (e) { toast(e.message); } setBusy(''); };
+  const aDrive = async () => { setBusy('drive'); try { const d = await checklistADrive(r); toast(d && d.enCurso ? 'Ya se está armando, espere un momento' : 'PDF armado y guardado en Google Drive'); } catch (e) { toast(e.message); } setBusy(''); };
   const reint = async () => { setBusy('video'); try { await reintentarVideo(r); toast('Video guardado en Google Drive'); } catch (e) { toast(e.message); } setBusy(''); };
   const b = 'min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1 disabled:opacity-50';
   return (
@@ -3227,8 +3229,8 @@ function constanciaPdf(doc, ct) {
     ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
     ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
     ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
-    ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`],
-    ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}`], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
+    ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`]]),
+    ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`], ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
   ];
   doc.addPage(); let y = MT + 4, fs = 9.5;
   doc.setFont('Carlito', 'bold'); doc.setFontSize(14); doc.text('CONSTANCIA ELECTRÓNICA DE FIRMA', ML, y); y += 6;
@@ -3266,8 +3268,8 @@ async function subirDrive(accion, extra = {}) {
   if (error) { let m = 'No se pudo guardar en Google Drive'; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
   return data;
 }
-const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.espera && !c.drive.url
-  ? <span className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm text-slate-600">Va a Drive con la checklist de entrega · <button onClick={() => { if (window.confirm('¿Subir ahora solo el contrato? Cuando se haga la checklist se subirá otra versión con todo junto.')) onSubir(); }} className="font-semibold text-amber-800 underline">subir ya</button></span>
+const DriveEstado = ({ c, onSubir }) => c.drive && c.drive.espera
+  ? <span className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm text-slate-600">Esperando checklist y video: luego va a Drive completo</span>
   : c.drive && c.drive.url
   ? <a href={c.drive.url} target="_blank" rel="noopener" className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-emerald-700 underline"><Check className="w-4 h-4" />En Drive</a>
   : <button onClick={onSubir} className="min-h-[40px] px-2 inline-flex items-center gap-1 text-sm font-semibold text-amber-800 underline">Subir a Drive</button>;
@@ -3423,7 +3425,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
             <div className={`rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}`}>
               <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-600">Contrato vigente</p><p className="font-display font-extrabold text-lg">{vigente.conductor}</p><p className="text-sm text-slate-700">{fCorta(vigente.inicio + 'T12:00')} → {fCorta(vigente.fin + 'T12:00')} · {vigente.codigo}</p></div><Pill estado={diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde'}>{vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`}</Pill></div>
               <div className="flex flex-wrap gap-2 mt-3">
-                {vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
+                {vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? <span className="min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center">Falta la firma del conductor: se toma del checklist de entrega</span> : vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
                 {vigente.pdf_path && <DriveEstado c={vigente} onSubir={() => aDrive(vigente)} />}
                 <button onClick={() => nuevo(vigente)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar contrato</button>
                 <button onClick={() => online ? setTerminar(vigente) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button>
@@ -3560,6 +3562,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false); const [guardarFirma, setGuardarFirma] = useState(false); const [tablaFirmas, setTablaFirmas] = useState(false);
   useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => {}); }, [paso, row && row.id]);
   const [dniConf, setDniConf] = useState(''); const [acepto, setAcepto] = useState(false); const [huella, setHuella] = useState(null); const [firmaC, setFirmaC] = useState(null); const [abierto, setAbierto] = useState(null);
+  const [huellaModo, setHuellaModo] = useState('foto'); const [firmaDonde, setFirmaDonde] = useState('celular');
+  const esNuevoCond = !!(row && row.datos && row.datos.c && String(row.datos.c.nombre).toUpperCase() !== String(v.conductor || '').toUpperCase());
+  const firmaEnCel = esNuevoCond && firmaDonde === 'celular';
   const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
   const TEXTO_HUELLA = 'Autorizo de forma expresa el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.';
   const [autHuella, setAutHuella] = useState(false);
@@ -3613,14 +3618,15 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   };
   const firmarConductor = async () => {
     if (dniConf !== row.datos.c.dni) return setErr('El DNI no coincide con el del contrato.');
-    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC) return setErr('Falta la firma.');
+    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
       const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
-      const fc = { img: firmaC, huella, huella_modo: 'foto', dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
+      const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), huella, huella_modo: huellaModo, dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
       const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
-      setRow(data); setPaso('listo'); setBusy('Generando el PDF…');
-      try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data);
+      setRow(data); setPaso('listo'); setBusy(firmaEnCel ? 'Guardando…' : 'Generando el PDF…');
+      if (firmaEnCel) { const espera = { ...(data.drive || {}), espera: 'checklist' }; await sb.from('contratos').update({ drive: espera }).eq('id', data.id); setRow(x => ({ ...x, drive: espera })); }
+      else try { const blob = await pdfContrato(data); const path = `${v.placa}/${data.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error) throw up.error; const r2 = await sb.from('contratos').update({ pdf_path: path }).eq('id', data.id).select().single(); if (r2.data) setRow(r2.data);
         if (data.datos.c.nombre !== String(v.conductor || '').toUpperCase()) {
           // conductor nuevo: el contrato va a Drive junto con la checklist de entrega, en un solo PDF
           const espera = { ...(data.drive || {}), espera: 'checklist' }; await sb.from('contratos').update({ drive: espera }).eq('id', data.id); setRow(x => ({ ...x, drive: espera }));
@@ -3630,7 +3636,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       if (cc.cel && cc.cel !== v.telefono) patch.telefono = cc.cel;
       if (Number(cc.dia) !== v.diaRevision) patch.diaRevision = Number(cc.dia);
       if (Object.keys(patch).length) api.editVehicle(v.placa, { conductor: v.conductor, ...patch }, `Datos actualizados por el contrato ${data.codigo}`, undefined,
-        patch.conductor ? { actaPendiente: { contrato: data.codigo, conductor: cc.nombre, telefono: cc.cel || '', conductorAnterior: v.conductor || '' } } : undefined);
+        patch.conductor ? { actaPendiente: { contrato: data.codigo, conductor: cc.nombre, telefono: cc.cel || '', conductorAnterior: v.conductor || '', ...(firmaEnCel ? { firmaEnChecklist: true } : {}) } } : undefined);
       setNuevoCond(!!patch.conductor);
     } catch (e) { setErr(e.message === 'hash' ? 'El texto del contrato cambió desde que firmó el arrendador. No se puede firmar.' : 'No se pudo completar la firma. Revise la conexión e intente de nuevo.'); } finally { setBusy(''); }
   };
@@ -3711,24 +3717,27 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           {dniConf.length === 8 && dniConf !== row.datos.c.dni && <p className="text-red-700 font-semibold -mt-2">El DNI no coincide con el del contrato.</p>}
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={acepto} onChange={e => setAcepto(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={autHuella} onChange={e => setAutHuella(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>Autorizo de forma expresa</b> el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.</span></label>
-          <div className="space-y-2"><LectorHuella onCaptura={setHuella} /><PhotoInput label={ES_WINDOWS ? 'O, sin lector: entinte el dedo índice derecho, márquelo en una hoja y tómele una foto de cerca' : 'Huella dactilar (índice derecho): entinte el dedo, márquelo en una hoja y tómele una foto de cerca'} value={huella} onChange={setHuella} /></div>
-          <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} /></div>
+          <div className="space-y-2"><LectorHuella onCaptura={u => { setHuella(u); setHuellaModo('lector'); }} /><PhotoInput label={ES_WINDOWS ? 'O, sin lector: suba el escaneo o una foto de cerca de la huella del índice derecho' : 'Huella dactilar (índice derecho): suba el escaneo o una foto de cerca'} value={huella} onChange={u => { setHuella(u); setHuellaModo('foto'); }} /></div>
+          {esNuevoCond && <div className="space-y-2"><span className="block text-sm font-semibold text-slate-700">¿Dónde firma el conductor?</span>
+            <div className="grid sm:grid-cols-2 gap-2">{[['celular', 'En el celular, al final del checklist', 'Su firma del checklist se pone en el contrato'], ['aqui', 'Aquí, en este equipo', 'Firma ahora en el recuadro']].map(([k, t, d]) => <button key={k} type="button" onClick={() => setFirmaDonde(k)} className={`text-left rounded-xl border-2 p-3 min-h-[64px] ${firmaDonde === k ? 'border-black bg-black text-white' : 'border-slate-300 bg-white'}`}><span className="block font-semibold">{t}</span><span className={`block text-xs ${firmaDonde === k ? 'text-zinc-300' : 'text-slate-500'}`}>{d}</span></button>)}</div></div>}
+          {firmaEnCel ? <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3">El conductor firmará en el celular, al final del checklist de entrega. Esa firma se colocará en su espacio del contrato, y recién entonces el contrato completo (con anexos, checklist y constancia) se guardará en Google Drive.</p>
+            : <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} /></div>}
         </section>
-        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || dniConf !== row.datos.c.dni || !acepto || !huella || !firmaC}>Firmar contrato</Btn>
+        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || dniConf !== row.datos.c.dni || !acepto || !autHuella || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
       </>}
       {paso === 'listo' && row && <div className="space-y-4">
-        <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">Contrato firmado</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
-        {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
-        {row.drive && row.drive.espera && !row.drive.url ? <p className="text-center text-sm text-slate-700">Se guardará en Google Drive <b>junto con la checklist de entrega</b>, en un solo PDF: contrato + DNI y licencia + checklist.</p> : row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
+        <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente && !row.firma_arrendatario.img ? 'Contrato aceptado' : 'Contrato firmado'}</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
+        {row.pdf_path ? <Btn className="w-full" onClick={() => verArchivoContrato(row.pdf_path, toast)}><FileText className="w-5 h-5" />Ver PDF firmado</Btn> : !busy && !(row.firma_arrendatario && row.firma_arrendatario.firmaPendiente) && <p className="text-center text-sm text-slate-600">El PDF se puede generar desde la pestaña Contrato.</p>}
+        {row.drive && row.drive.espera && !row.drive.url ? <p className="text-center text-sm text-slate-700">Se guardará en Google Drive <b>junto con la checklist de entrega</b>, en un solo PDF: contrato + DNI y licencia + checklist + constancia.{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente ? ' La firma del conductor se toma del checklist.' : ''}</p> : row.drive && row.drive.url ? <a href={row.drive.url} target="_blank" rel="noopener" className="block text-center font-semibold text-emerald-700 underline min-h-[44px] py-2">✓ Guardado en Google Drive · abrir</a> : row.driveError ? <p className="text-center text-sm text-amber-800">No se guardó en Drive ({row.driveError}). Puede reintentar desde la pestaña Contrato con "Subir a Drive".</p> : null}
         {nuevoCond && (() => { const ent = (records || []).filter(r => r.tipo === 'entrega' && !r.anulado && r.modo !== 'devolucion' && r.contrato === row.codigo).pop(); const listo = ent && entregaCompleta(ent); return listo
           ? <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 text-center"><p className="font-display font-extrabold text-xl text-emerald-800">✓ Vehículo entregado</p><p className="text-sm text-slate-700">{v.placa} a {row.datos.c.nombre} · checklist y video completos.</p></div>
           : <div className="rounded-2xl border-2 border-[#c9962b] bg-[#fbf6e9] p-4 space-y-3">
-            <p className="font-semibold">Falta: checklist y video, junto al vehículo</p>
+            <p className="font-semibold">Falta: checklist{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente ? ', firma del conductor' : ''} y video, junto al vehículo</p>
             <p className="text-sm font-semibold flex flex-wrap gap-x-4"><span className="text-emerald-700">✓ Contrato</span><span className={ent ? 'text-emerald-700' : 'text-slate-500'}>{ent ? '✓' : '○'} Checklist</span><span className="text-slate-500">○ Video</span></p>
             <p className="text-sm text-slate-700"><b>En el celular:</b> Inicio → <b>Entregas en curso</b> → {v.placa} → Continuar. Esta pantalla se actualiza sola y avisará cuando el vehículo quede entregado. Puede cerrarla sin problema: el avance queda guardado.</p>
             {onActa && <Btn variant="ghost" className="w-full" onClick={onActa}><ArrowLeftRight className="w-5 h-5" />Hacer el checklist en este equipo</Btn>}
           </div>; })()}
-        <Btn variant="ghost" className="w-full" onClick={onClose}>{nuevoCond ? 'Cerrar (se continúa en el celular)' : 'Terminar'}</Btn>
+        {nuevoCond ? <Btn className="w-full text-lg" onClick={onClose}><ArrowLeftRight className="w-5 h-5" />Continuar en el celular</Btn> : <Btn variant="ghost" className="w-full" onClick={onClose}>Terminar</Btn>}
       </div>}
     </Pantalla>
   );
@@ -3877,18 +3886,6 @@ function App() {
     const nuevas = ok.filter(r => !vistas.current.has(r.id)); nuevas.forEach(r => vistas.current.add(r.id));
     if (nuevas.length) setAvisos(a => [...a, ...nuevas.map(r => ({ id: r.id, placa: r.placa, txt: r.modo === 'devolucion' ? `devuelto por ${r.conductor || ''}` : `entregado a ${r.entregaA || ''}` }))]);
   }, [db && db.records]);
-  const reint = useRef(new Set());
-  useEffect(() => {
-    if (!db || !online || !acceso || !acceso.email) return;
-    const t = setTimeout(async () => {
-      const pend = db.records.filter(r => pdfPendiente(r) && r.registradoPor === acceso.email && !ckEnviando.has(r.id) && !reint.current.has(r.id));
-      for (const r of pend) {
-        reint.current.add(r.id); const v = db.vehicles.find(x => x.placa === r.placa); if (!v) continue;
-        try { const d = await checklistADrive(r, v); toast(d && d.unidoAlContrato ? `${r.placa}: contrato + checklist guardados en Drive` : `${r.placa}: checklist guardada en Drive`); } catch (e) {}
-      }
-    }, 60000);
-    return () => clearTimeout(t);
-  }, [db && db.records, online, acceso && acceso.email]);
   useEffect(() => { if (!avisos.length) return; const t = setTimeout(() => setAvisos(a => a.slice(1)), 20000); return () => clearTimeout(t); }, [avisos]);
   useEffect(() => {
     if (!sb) { setSession(null); return; }
