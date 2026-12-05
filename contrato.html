@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pajor SAC · Su contrato</title>
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* Página pública para el conductor: solo leer y aceptar su contrato, o descargar su copia firmada.
+   Se abre desde el enlace temporal que PAJOR le envía por WhatsApp. */
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;background:#f2f2f0;color:#111;font:16px/1.5 Inter,system-ui,sans-serif}
+header{background:#000;color:#fff;padding:14px 18px;border-bottom:3px solid #c9962b;position:sticky;top:0;z-index:5}
+header b{font-family:'Exo 2',Inter,sans-serif;font-size:20px;letter-spacing:.3px}
+header b span{color:#e3b54a}
+header p{margin:2px 0 0;color:#cfcfcf;font-size:14px}
+main{max-width:760px;margin:0 auto;padding:16px 14px 40px}
+h1{font-family:'Exo 2',Inter,sans-serif;font-size:22px;margin:4px 0 8px}
+.card{background:#fff;border:2px solid #e2e2de;border-radius:16px;padding:16px;margin:12px 0}
+.texto{background:#fff;border:2px solid #d6d6d1;border-radius:14px;padding:16px;max-height:62vh;overflow-y:auto;font-family:Georgia,'Times New Roman',serif}
+.texto p{font-size:15.5px;line-height:1.65;text-align:justify;margin:0 0 10px;white-space:pre-line}
+.texto p.t{text-align:center;font-weight:bold;text-decoration:underline}
+.aviso{font-size:14px;color:#6b5a2a;background:#fff6dd;border:2px solid #e8cf87;border-radius:12px;padding:10px 12px;margin:10px 0}
+label.f{display:block;font-weight:600;font-size:14px;color:#333;margin-bottom:6px}
+input.dni{width:100%;font-size:22px;letter-spacing:3px;padding:12px 14px;border:2px solid #bdbdb6;border-radius:12px;font-family:'Exo 2',Inter,sans-serif}
+.chk{display:flex;gap:12px;align-items:flex-start;padding:12px;border:2px solid #cfcfc8;border-radius:12px;margin:10px 0;cursor:pointer;background:#fff}
+.chk input{width:26px;height:26px;margin-top:2px;flex-shrink:0;accent-color:#c9962b}
+.chk.off{opacity:.5;pointer-events:none}
+button.b{width:100%;min-height:58px;border:0;border-radius:14px;background:#000;color:#ecc35e;font:700 18px Inter,sans-serif;margin-top:8px;cursor:pointer}
+button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
+.err{color:#b42318;font-weight:600;min-height:22px;margin:8px 0 0}
+.ok{text-align:center}
+.ok .ic{width:72px;height:72px;border-radius:50%;background:#d9f2df;color:#127a35;display:flex;align-items:center;justify-content:center;margin:6px auto 10px;font-size:40px}
+.mal .ic{background:#fde4e1;color:#b42318}
+.mut{color:#666;font-size:14px}
+.fila{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eee;font-size:15px}
+.fila:last-child{border:0}
+</style>
+</head>
+<body>
+<header><b>Pajor <span>·</span> SAC</b><p id="sub">Su contrato de arrendamiento</p></header>
+<main id="app"><p class="mut">Cargando…</p></main>
+<script>
+(function () {
+  var FN = 'https://hnzckyglkkgiogrucsgs.supabase.co/functions/v1/contrato-publico';
+  var t = new URLSearchParams(location.search).get('t') || '';
+  var app = document.getElementById('app');
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var fecha = function (iso) { try { return new Date(iso).toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Lima' }); } catch (e) { return iso; } };
+  var dia = function (iso) { var p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  function llamar(datos) {
+    return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ t: t }, datos)) })
+      .then(function (r) { return r.json().then(function (j) { j._status = r.status; return j; }); });
+  }
+  function mensaje(ic, titulo, texto, mal) {
+    app.innerHTML = '<div class="card ok' + (mal ? ' mal' : '') + '"><div class="ic">' + ic + '</div><h1>' + esc(titulo) + '</h1><p class="mut">' + texto + '</p></div>';
+  }
+  function pintarTexto(texto) {
+    return texto.split('\n\n').map(function (p, i) {
+      if (i === 0) return '<p class="t">' + esc(p) + '</p>';
+      var l = p.split('\n');
+      return /^[A-ZÉÍÓÚÑ ]+$/.test(l[0]) && l.length > 1 ? '<p><b>' + esc(l[0]) + '</b>\n' + esc(l.slice(1).join('\n')) + '</p>' : '<p>' + esc(p) + '</p>';
+    }).join('');
+  }
+  function aceptado(d) {
+    mensaje('✓', '¡Listo, ' + (d.primerNombre || '') + '!', 'Aceptó su contrato <b>' + esc(d.codigo) + '</b>' + (d.fecha ? ' el ' + esc(fecha(d.fecha)).replace(/\.$/, '') : '') + '.<br><br>Avise al personal de PAJOR para continuar con su huella y la entrega de la unidad <b>' + esc(d.placa) + '</b>. Cuando el contrato esté completo, le enviaremos su copia firmada.');
+  }
+  function formulario(d) {
+    document.getElementById('sub').textContent = 'Contrato ' + d.codigo + ' · ' + d.placa;
+    app.innerHTML =
+      '<h1>Hola ' + esc(d.primerNombre) + ', lea su contrato completo</h1>' +
+      '<p class="mut">Arrendador: ' + esc(d.arrendador) + ' · Unidad ' + esc(d.placa) + ' · Este enlace vence el ' + esc(fecha(d.expira)).replace(/\.$/, '') + '.</p>' +
+      '<div class="texto" id="tx">' + pintarTexto(d.texto) + '</div>' +
+      '<p class="aviso" id="baje">Baje hasta el final del contrato para poder aceptarlo.</p>' +
+      '<div class="card"><label class="f" for="dni">Escriba su DNI para confirmar que es usted</label>' +
+      '<input class="dni" id="dni" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="8 dígitos">' +
+      '<label class="chk off" id="l1"><input type="checkbox" id="c1"><span>' + esc(d.textoAcepta).replace('acepto sus términos y condiciones', '<b>acepto sus términos y condiciones</b>') + '</span></label>' +
+      '<label class="chk off" id="l2"><input type="checkbox" id="c2"><span>' + esc(d.textoHuella).replace('Autorizo de forma expresa', '<b>Autorizo de forma expresa</b>') + '</span></label>' +
+      '<button class="b" id="ok" disabled>Acepto mi contrato</button><p class="err" id="err" role="alert"></p>' +
+      '<p class="mut">Su huella y su firma se registran después, con el personal de PAJOR.</p></div>';
+    var tx = document.getElementById('tx'), dni = document.getElementById('dni'), c1 = document.getElementById('c1'), c2 = document.getElementById('c2'), ok = document.getElementById('ok'), err = document.getElementById('err');
+    var leido = false;
+    var revisar = function () { ok.disabled = !(leido && dni.value.length === 8 && c1.checked && c2.checked); };
+    var alFinal = function () {
+      if (leido) return;
+      if (tx.scrollTop + tx.clientHeight >= tx.scrollHeight - 30) {
+        leido = true; document.getElementById('baje').style.display = 'none';
+        document.getElementById('l1').classList.remove('off'); document.getElementById('l2').classList.remove('off'); revisar();
+      }
+    };
+    tx.addEventListener('scroll', alFinal); setTimeout(alFinal, 300);
+    dni.addEventListener('input', function () { dni.value = dni.value.replace(/\D/g, '').slice(0, 8); err.textContent = ''; revisar(); });
+    c1.addEventListener('change', revisar); c2.addEventListener('change', revisar);
+    ok.addEventListener('click', function () {
+      ok.disabled = true; ok.textContent = 'Enviando…'; err.textContent = '';
+      llamar({ accion: 'aceptar', dni: dni.value, acepta: c1.checked, autHuella: c2.checked }).then(function (r) {
+        if (r.estado === 'aceptado') return aceptado(r);
+        if (r.estado) return estado(r);
+        err.textContent = r.error || 'No se pudo enviar. Intente de nuevo.'; ok.textContent = 'Acepto mi contrato';
+        if (r.bloqueado) return mensaje('!', 'Enlace bloqueado', 'Se escribió un DNI distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
+        revisar();
+      }).catch(function () { err.textContent = 'Sin conexión. Revise su internet e intente de nuevo.'; ok.textContent = 'Acepto mi contrato'; revisar(); });
+    });
+  }
+  function copia(d) {
+    document.getElementById('sub').textContent = 'Contrato ' + d.codigo + ' · ' + d.placa;
+    app.innerHTML = '<div class="card"><h1>Su contrato firmado</h1>' +
+      '<div class="fila"><span class="mut">Arrendatario</span><b>' + esc(d.nombre) + '</b></div>' +
+      '<div class="fila"><span class="mut">Unidad</span><b>' + esc(d.placa) + '</b></div>' +
+      '<div class="fila"><span class="mut">Código</span><b>' + esc(d.codigo) + '</b></div>' +
+      '<div class="fila"><span class="mut">Vigencia</span><b>' + esc(dia(d.inicio)) + ' al ' + esc(dia(d.fin)) + '</b></div>' +
+      '<button class="b" id="bajar">Descargar mi contrato (PDF)</button><p class="err" id="err" role="alert"></p>' +
+      '<p class="mut">Guarde el archivo en su celular. Este enlace funciona mientras dure su contrato.</p></div>';
+    var b = document.getElementById('bajar');
+    b.addEventListener('click', function () {
+      b.disabled = true; b.textContent = 'Preparando…';
+      llamar({ accion: 'descargar' }).then(function (r) {
+        b.disabled = false; b.textContent = 'Descargar mi contrato (PDF)';
+        if (r.url) { location.href = r.url; return; }
+        if (r.estado && r.estado !== 'copia') return estado(r);
+        document.getElementById('err').textContent = r.error || 'No se pudo preparar el PDF.';
+      }).catch(function () { b.disabled = false; b.textContent = 'Descargar mi contrato (PDF)'; document.getElementById('err').textContent = 'Sin conexión. Intente de nuevo.'; });
+    });
+  }
+  function estado(d) {
+    if (d.estado === 'listo') return formulario(d);
+    if (d.estado === 'copia') return copia(d);
+    if (d.estado === 'aceptado') return aceptado(d);
+    if (d.estado === 'vencido') return mensaje('⏱', 'Este enlace ya venció', 'Pida en la oficina de PAJOR que le envíen uno nuevo.', true);
+    if (d.estado === 'cerrado') return mensaje('✓', 'Este paso ya se completó', 'El contrato ' + esc(d.codigo) + ' ya no necesita su aceptación por este enlace. Si tiene dudas, consulte en la oficina de PAJOR.');
+    if (d.estado === 'bloqueado') return mensaje('!', 'Enlace bloqueado', 'Se escribió un DNI distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
+    if (d.estado === 'no_listo') return mensaje('…', 'Su copia aún no está lista', 'El contrato se completa con su firma en la entrega de la unidad. Vuelva a abrir este enlace después.');
+    return mensaje('!', 'Enlace no válido', 'Revise que abrió el enlace completo que le enviamos por WhatsApp, o pida uno nuevo en la oficina de PAJOR.', true);
+  }
+  if (!/^[a-f0-9]{40,64}$/.test(t)) { estado({ estado: 'invalido' }); return; }
+  llamar({ accion: 'ver' }).then(estado).catch(function () { mensaje('!', 'Sin conexión', 'Revise su internet y vuelva a abrir el enlace.', true); });
+})();
+</script>
+</body>
+</html>

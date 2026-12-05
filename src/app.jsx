@@ -28,6 +28,8 @@ const X = ico(['M18 6 6 18', 'm6 6 12 12']);
 const ChevronRight = ico(['m9 18 6-6-6-6']);
 const ChevronLeft = ico(['m15 18-6-6 6-6']);
 const Download = ico(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3']);
+const Smartphone = ico([R(5, 2, 14, 20, 2), 'M12 18h.01']);
+const Maximize = ico(['M8 3H5a2 2 0 0 0-2 2v3', 'M21 8V5a2 2 0 0 0-2-2h-3', 'M3 16v3a2 2 0 0 0 2 2h3', 'M16 21h3a2 2 0 0 0 2-2v-3']);
 const Copy = ico([R(9, 9, 13, 13), 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1']);
 const Plus = ico(['M5 12h14', 'M12 5v14']);
 const MessageCircle = ico(['M7.9 20A9 9 0 1 0 4 16.1L2 22Z']);
@@ -804,28 +806,88 @@ function PhotoInput({ value, onChange, label = 'Foto' }) {
   );
 }
 
+/* ---------- Firma en pantalla completa (celular): todo el espacio para firmar con el dedo ---------- */
+// Recorta la firma a su tamaño real (sin espacio vacío alrededor), para que en el PDF se vea grande y en su proporción
+function recortarFirma(c) {
+  const w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (d[(y * w + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.06) + 6; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+  const bw = x1 - x0, bh = y1 - y0, k = Math.min(1, 1000 / bw, 500 / bh); const o = document.createElement('canvas'); o.width = Math.round(bw * k); o.height = Math.round(bh * k);
+  o.getContext('2d').drawImage(c, x0, y0, bw, bh, 0, 0, o.width, o.height); return o.toDataURL('image/png');
+}
+// Dibuja una firma guardada dentro del recuadro sin estirarla
+function dibujarContenida(ctx, src, W, H) { const im = new Image(); im.onload = () => { const k = Math.min(W * 0.92 / im.width, H * 0.85 / im.height); const w = im.width * k, h = im.height * k; ctx.clearRect(0, 0, W, H); ctx.drawImage(im, (W - w) / 2, (H - h) / 2, w, h); }; im.src = src; }
+function FirmaPantalla({ titulo, texto, onListo, onCancelar }) {
+  const ref = useRef(null); const st = useRef({ dib: false, mov: 0, pts: [] }); const [vacio, setVacio] = useState(true); const [vertical, setVertical] = useState(window.innerHeight > window.innerWidth);
+  const preparar = (conservar) => {
+    const c = ref.current; if (!c) return; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+    let copia = null; if (conservar && st.current.mov) { copia = document.createElement('canvas'); copia.width = c.width; copia.height = c.height; copia.getContext('2d').drawImage(c, 0, 0); }
+    c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+    const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111'; x.lineWidth = Math.max(3, Math.min(r.width, r.height * 2) / 210);
+    if (copia) { const k = Math.min(c.width / copia.width, c.height / copia.height); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(copia, 0, 0, copia.width * k, copia.height * k); x.restore(); }
+  };
+  useEffect(() => {
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    try { if (matchMedia('(pointer: coarse)').matches && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+    preparar(false);
+    const rs = () => { setVertical(window.innerHeight > window.innerWidth); setTimeout(() => preparar(true), 120); };
+    window.addEventListener('resize', rs);
+    return () => { window.removeEventListener('resize', rs); document.body.style.overflow = prev; try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {} };
+  }, []);
+  const pos = e => { const b = ref.current.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  const down = e => { e.preventDefault(); try { ref.current.setPointerCapture(e.pointerId); } catch (_) {} st.current.dib = true; st.current.pts = [pos(e)]; const x = ref.current.getContext('2d'); const [a, b] = st.current.pts[0]; x.beginPath(); x.arc(a, b, x.lineWidth / 2, 0, Math.PI * 2); x.fillStyle = '#111'; x.fill(); };
+  const move = e => { if (!st.current.dib) return; const x = ref.current.getContext('2d'); const p = pos(e), q = st.current.pts; q.push(p); if (q.length < 3) return;
+    const [a, b, c2] = q.slice(-3); x.beginPath(); x.moveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); x.quadraticCurveTo(b[0], b[1], (b[0] + c2[0]) / 2, (b[1] + c2[1]) / 2); x.stroke(); st.current.mov++; };
+  const up = () => { if (!st.current.dib) return; st.current.dib = false; if (st.current.mov > 3) setVacio(false); };
+  const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); st.current.mov = 0; setVacio(true); };
+  const listo = () => { const img = recortarFirma(ref.current); if (img) onListo(img); };
+  return (
+    <div className="fixed inset-0 z-[200] bg-white flex flex-col" style={{ touchAction: 'none' }} role="dialog" aria-modal="true" aria-label={titulo}>
+      <div className="bg-black text-white px-4 py-2 flex items-center gap-3 border-b-2 border-[#c9962b]">
+        <div className="flex-1 min-w-0"><p className="font-display font-extrabold truncate">{titulo}</p>{vertical && <p className="text-xs text-[#ecc35e]">Consejo: gire el celular para tener más espacio</p>}</div>
+        <button type="button" onClick={borrar} className="min-h-[44px] px-3 rounded-lg border-2 border-zinc-600 font-semibold text-sm">Borrar</button>
+      </div>
+      <div className="relative flex-1 m-2 rounded-xl border-2 border-slate-300 bg-white">
+        <canvas ref={ref} className="absolute inset-0 w-full h-full rounded-xl" style={{ touchAction: 'none' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
+        <span className="absolute left-[8%] right-[8%] bottom-[22%] border-b-2 border-dashed border-slate-300 pointer-events-none" />
+        {vacio && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 text-lg font-medium px-6 text-center">Firme aquí, igual que en su DNI</span>}
+      </div>
+      {texto && <p className="text-xs text-slate-600 italic px-4">“{texto}”</p>}
+      <div className="grid grid-cols-2 gap-2 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <button type="button" onClick={onCancelar} className="min-h-[52px] rounded-xl border-2 border-slate-300 font-semibold">Cancelar</button>
+        <button type="button" onClick={listo} disabled={vacio} className="min-h-[52px] rounded-xl bg-black text-[#ecc35e] font-bold disabled:opacity-40">Listo, usar esta firma</button>
+      </div>
+    </div>
+  );
+}
+const esTactil = () => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
+
 function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = null }) {
   const ref = useRef(null); const st = useRef({ drawing: false, moved: 0, ctx: null });
-  const [has, setHas] = useState(!!valor);
+  const [has, setHas] = useState(!!valor); const [grande, setGrande] = useState(false);
   const setup = () => {
     const c = ref.current; if (!c) return; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111'; st.current.ctx = ctx;
   };
-  useEffect(() => { setup(); if (valor && ref.current) { const r = ref.current.getBoundingClientRect(); const im = new Image(); im.onload = () => st.current.ctx && st.current.ctx.drawImage(im, 0, 0, r.width, r.height); im.src = valor; } }, []);
+  const mostrar = src => { const r = ref.current.getBoundingClientRect(); dibujarContenida(st.current.ctx, src, r.width, r.height); };
+  useEffect(() => { setup(); if (valor && ref.current) mostrar(valor); }, []);
   const pos = e => { const r = ref.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const down = e => { e.preventDefault(); try { ref.current.setPointerCapture(e.pointerId); } catch (x) {} st.current.drawing = true; const [x, y] = pos(e); st.current.ctx.beginPath(); st.current.ctx.moveTo(x, y); };
+  const down = e => { e.preventDefault(); if (e.pointerType === 'touch') { setGrande(true); return; } try { ref.current.setPointerCapture(e.pointerId); } catch (x) {} st.current.drawing = true; const [x, y] = pos(e); st.current.ctx.beginPath(); st.current.ctx.moveTo(x, y); };
   const move = e => { if (!st.current.drawing) return; const [x, y] = pos(e); st.current.ctx.lineTo(x, y); st.current.ctx.stroke(); st.current.moved++; };
-  const up = () => { if (!st.current.drawing) return; st.current.drawing = false; if (st.current.moved > 4) { setHas(true); onChange(ref.current.toDataURL('image/png')); } };
+  const up = () => { if (!st.current.drawing) return; st.current.drawing = false; if (st.current.moved > 4) { setHas(true); onChange(recortarFirma(ref.current) || ref.current.toDataURL('image/png')); } };
   const clear = () => { setup(); st.current.moved = 0; setHas(false); onChange(null); };
   return (
     <div>
       <div className="flex items-center justify-between mb-1"><span className="text-sm font-semibold text-slate-700">{label}</span>{has && <button type="button" onClick={clear} className="text-sm font-semibold text-[#a87a1c] min-h-[44px] px-2">Borrar firma</button>}</div>
       <div className="relative rounded-xl border-2 border-slate-400 bg-white">
         <canvas ref={ref} className="sig w-full h-36 block rounded-xl" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
-        {!has && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 font-medium">Firme aquí con el dedo</span>}
+        {!has && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 font-medium">{esTactil() ? 'Toque aquí para firmar en pantalla completa' : 'Firme aquí con el dedo o el mouse'}</span>}
+        <button type="button" onClick={() => setGrande(true)} aria-label="Firmar en pantalla completa" title="Firmar en pantalla completa" className="absolute top-1 right-1 w-10 h-10 rounded-lg bg-white/90 border border-slate-300 inline-flex items-center justify-center text-slate-700"><Maximize className="w-5 h-5" /></button>
       </div>
       {texto && <p className="text-xs text-slate-600 mt-2 italic">“{texto}”</p>}
+      {grande && <FirmaPantalla titulo={label} texto={texto} onCancelar={() => setGrande(false)} onListo={img => { setGrande(false); setup(); st.current.moved = 0; mostrar(img); setHas(true); onChange(img); }} />}
     </div>
   );
 }
@@ -2488,6 +2550,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   const previa = modo === 'devolucion' ? ultimaEntregaA(v.placa, records, quienDevuelve) : null;
   const antes = previa && previa.checklist ? previa.checklist : null;
   const ult = useMemo(() => ultimoChecklist(v.placa, records), [v.placa, records]);
+  const docsV = useMemo(() => analizar(v, records).docs, [v, records]); // para revisar vencimientos sin salir del checklist
   const [items, setItems] = useState(() => { const o = {}; if (ult) CK_ITEMS.forEach(it => { if (ult.checklist.items[it.k] === 'na') o[it.k] = 'na'; }); return o; });
   const [notas, setNotas] = useState({}); const [fotos, setFotos] = useState({});
   const [gasolina, setGasolina] = useState(''); const [gasTipo, setGasTipo] = useState(() => ult && ult.checklist.gas ? ult.checklist.gas.tipo : ''); const [gasNivel, setGasNivel] = useState('');
@@ -2599,6 +2662,15 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
           </div>
         </div>
         {antes && <p className="text-xs text-slate-500">En la entrega: gasolina {nivelTxt(antes.gasolina)}{antes.gas && antes.gas.tipo !== 'no' ? ` · ${antes.gas.tipo} ${nivelTxt(antes.gas.nivel)}` : ''}{antes.llaves != null ? ` · ${antes.llaves} llave${antes.llaves === 1 ? '' : 's'}` : ''}.</p>}
+      </section>
+
+      <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2">
+        <h3 className="font-display font-extrabold text-lg">Documentos del vehículo</h3>
+        <div className="grid sm:grid-cols-2 gap-2">{docsV.filter(d => !d.na || d.auto).map(d => { const I = DOC_ICON[d.key] || FileText;
+          const txt = d.auto ? `Aún no le toca (vehículo ${v.anio || ''}). La primera es en ${d.primeraRT}.` : d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT}${d.estado === 'ambar' ? ' (le toca este año)' : ' (pendiente)'}` : !d.fecha ? 'Sin fecha registrada' : `Vence el ${fCorta(d.fecha)}`;
+          const pill = d.auto ? 'Aún no aplica' : d.pendienteRT ? (d.estado === 'ambar' ? 'Le toca este año' : 'Pendiente') : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`;
+          return <div key={d.key} className={`flex items-center gap-3 rounded-xl border-2 p-2 ${d.auto ? 'border-sky-200 bg-sky-50' : COLORS[d.estado].card}`}><span className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center border ${d.auto ? 'bg-white text-sky-700' : COLORS[d.estado].card + ' ' + COLORS[d.estado].icon}`}><I className="w-5 h-5" /></span><div className="flex-1 min-w-0"><p className="font-semibold text-sm leading-tight">{d.nombre}</p><p className="text-xs text-slate-600">{txt}</p></div>{d.auto ? <span className="text-xs font-semibold text-sky-800 text-right">{pill}</span> : <Pill estado={d.estado}>{pill}</Pill>}</div>; })}</div>
+        {docsV.some(d => !d.na && !d.auto && d.estado === 'rojo') && <p className="text-sm font-semibold text-red-800">Hay documentos vencidos o sin fecha: revíselos antes de entregar la unidad.</p>}
       </section>
 
       <div className="text-xs text-slate-600 flex flex-wrap gap-3 px-1">{Object.entries(CK_EST).map(([k, [l, s, c]]) => <span key={k} className="inline-flex items-center gap-1"><span className={`w-6 h-6 rounded-md border-2 inline-flex items-center justify-center font-bold ${c}`}>{s}</span>{l}</span>)}</div>
@@ -3074,27 +3146,29 @@ function extraerFicha(txt) {
 }
 
 /* Firma con el dedo o el mouse */
-function FirmaPad({ onChange, alto = 170, valor = null }) {
-  const ref = useRef(null); const [vacio, setVacio] = useState(!valor);
+function FirmaPad({ onChange, alto = 170, valor = null, titulo = 'Firma' }) {
+  const ref = useRef(null); const [vacio, setVacio] = useState(!valor); const [grande, setGrande] = useState(false); const dim = useRef(null);
   useEffect(() => {
-    const c = ref.current; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+    const c = ref.current; const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; dim.current = r;
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
     const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111';
     let dib = false, mov = 0; const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} dib = true; const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); };
+    c.onpointerdown = e => { e.preventDefault(); if (e.pointerType === 'touch') { setGrande(true); return; } try { c.setPointerCapture(e.pointerId); } catch (_) {} dib = true; const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); };
     c.onpointermove = e => { if (!dib) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); mov++; };
-    c.onpointerup = c.onpointercancel = () => { if (!dib) return; dib = false; if (mov > 6) { setVacio(false); onChange(c.toDataURL('image/png')); } };
-    if (valor) { const im = new Image(); im.onload = () => { x.drawImage(im, 0, 0, r.width, r.height); }; im.src = valor; }
+    c.onpointerup = c.onpointercancel = () => { if (!dib) return; dib = false; if (mov > 6) { setVacio(false); onChange(recortarFirma(c) || c.toDataURL('image/png')); } };
+    if (valor) dibujarContenida(x, valor, r.width, r.height);
   }, []);
   const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setVacio(true); onChange(null); };
   return (
     <div>
       <div className="relative rounded-xl border-2 border-slate-400 bg-white">
         <canvas ref={ref} style={{ height: alto, touchAction: 'none' }} className="w-full block rounded-xl" aria-label="Recuadro para firmar" />
-        {vacio && <span className="absolute inset-0 flex items-center justify-center text-slate-400 pointer-events-none">Firme aquí con el dedo o el mouse</span>}
+        {vacio && <span className="absolute inset-0 flex items-center justify-center text-slate-400 pointer-events-none">{esTactil() ? 'Toque aquí para firmar en pantalla completa' : 'Firme aquí con el dedo o el mouse'}</span>}
         <span className="absolute left-4 right-4 bottom-8 border-b border-dashed border-slate-300 pointer-events-none" />
+        <button type="button" onClick={() => setGrande(true)} aria-label="Firmar en pantalla completa" title="Firmar en pantalla completa" className="absolute top-1 right-1 w-10 h-10 rounded-lg bg-white/90 border border-slate-300 inline-flex items-center justify-center text-slate-700"><Maximize className="w-5 h-5" /></button>
       </div>
       <button type="button" onClick={borrar} className="mt-1 min-h-[44px] px-3 text-sm font-semibold text-slate-600 underline">Borrar y firmar de nuevo</button>
+      {grande && <FirmaPantalla titulo={titulo} onCancelar={() => setGrande(false)} onListo={img => { setGrande(false); const c = ref.current, r = dim.current; dibujarContenida(c.getContext('2d'), img, r.width, r.height); setVacio(false); onChange(img); }} />}
     </div>
   );
 }
@@ -3114,6 +3188,28 @@ function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
     </div>
   );
 }
+/* ---------- Enlaces temporales para el conductor (página pública contrato.html) ---------- */
+const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
+const urlEnlace = token => `${location.origin}/contrato.html?t=${token}`;
+async function crearEnlace(ct, tipo, expira) {
+  const token = nuevoToken(); const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+  const { error } = await sb.from('contrato_enlaces').insert({ token, contrato_id: ct.id, tipo, expira, creado_por: email });
+  if (error) throw error;
+  return { token, url: urlEnlace(token), expira };
+}
+const finDeDiaLima = iso => new Date(`${iso}T23:59:00-05:00`).toISOString();
+// Copia firmada: reutiliza el enlace vigente o crea uno que dura lo que el contrato (+30 días)
+async function enviarCopiaConductor(ct, toast) {
+  const c = ct.datos.c; if (!c.cel) return toast('El contrato no tiene celular del conductor.');
+  const ventana = window.open('', '_blank');
+  try {
+    const { data: ya } = await sb.from('contrato_enlaces').select('token, expira').eq('contrato_id', ct.id).eq('tipo', 'copia').gt('expira', new Date().toISOString()).order('creado', { ascending: false }).limit(1);
+    const e = ya && ya[0] ? { token: ya[0].token, url: urlEnlace(ya[0].token) } : await crearEnlace(ct, 'copia', finDeDiaLima(fechaISO(new Date(new Date(ct.fin + 'T12:00').getTime() + 30 * DAY))));
+    const txt = `Hola ${c.nombre.split(' ')[0]}, le saludamos de PAJOR SAC. Aquí puede ver y descargar su contrato firmado de la unidad ${ct.placa} (${ct.codigo}):\n${e.url}\n\nGuarde el PDF en su celular. El enlace funciona mientras dure su contrato.`;
+    if (ventana) ventana.location.href = waLink(c.cel, txt); else window.open(waLink(c.cel, txt), '_blank');
+  } catch (err) { if (ventana) ventana.close(); toast('No se pudo crear el enlace: ' + (err.message || err)); }
+}
+
 const TextoContrato = ({ texto, alto = '55vh' }) => (
   <div className="bg-white rounded-xl border-2 border-slate-200 p-4 overflow-y-auto" style={{ maxHeight: alto, fontFamily: 'Georgia, "Times New Roman", serif' }}>
     {texto.split('\n\n').map((p, i) => i === 0 ? <p key={i} className="text-center font-bold underline mb-3">{p}</p> : <p key={i} className="text-[15px] leading-relaxed text-justify mb-2 whitespace-pre-line">{/^[A-ZÉÍÓÚ ]+\n/.test(p) ? <><b>{p.split('\n')[0]}</b>{'\n' + p.split('\n').slice(1).join('\n')}</> : p}</p>)}
@@ -3446,6 +3542,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
               <div className="flex flex-wrap gap-2 mt-3">
                 {vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? <span className="min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center">Falta la firma del conductor: se toma del checklist de entrega</span> : vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
                 {vigente.pdf_path && <DriveEstado c={vigente} onSubir={() => aDrive(vigente)} />}
+                {vigente.pdf_path && !(vigente.drive && vigente.drive.espera) && vigente.datos && vigente.datos.c && vigente.datos.c.cel && <button onClick={() => online ? enviarCopiaConductor(vigente, toast) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center gap-1"><Smartphone className="w-4 h-4" />Enviar copia al conductor</button>}
                 <button onClick={() => nuevo(vigente)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar contrato</button>
                 <button onClick={() => online ? setTerminar(vigente) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button>
               </div>
@@ -3587,6 +3684,32 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
   const TEXTO_HUELLA = 'Autorizo de forma expresa el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.';
   const [autHuella, setAutHuella] = useState(false);
+  // Lectura en el celular del conductor: enlace temporal (24 h, un solo uso) enviado por WhatsApp
+  const [lectura, setLectura] = useState(null); const [enl, setEnl] = useState(null); const [rem, setRem] = useState(null);
+  const remoto = lectura === 'celular' && !!rem;
+  useEffect(() => { if (!row || !['entregar', 'conductor'].includes(paso) || lectura) return;
+    sb.from('contrato_enlaces').select('token, expira, usado, datos').eq('contrato_id', row.id).eq('tipo', 'aceptar').order('creado', { ascending: false }).limit(1).then(({ data }) => {
+      const e = data && data[0]; if (!e) return;
+      if (e.usado) { setEnl({ token: e.token, url: urlEnlace(e.token), expira: e.expira }); setRem(e.datos); setLectura('celular'); setPaso('conductor'); }
+      else if (new Date(e.expira).getTime() > Date.now()) { setEnl({ token: e.token, url: urlEnlace(e.token), expira: e.expira }); setLectura('celular'); setPaso('conductor'); }
+    }); }, [row && row.id, paso]);
+  useEffect(() => { if (!enl || rem || paso !== 'conductor') return; let vivo = true;
+    const mirar = () => sb.from('contrato_enlaces').select('usado, datos').eq('token', enl.token).maybeSingle().then(({ data }) => { if (vivo && data && data.usado) { setRem(data.datos); toast(`${row.datos.c.nombre.split(' ')[0]} aceptó el contrato desde su celular`); } });
+    mirar(); const iv = setInterval(mirar, 4000); return () => { vivo = false; clearInterval(iv); }; }, [enl && enl.token, !!rem, paso]);
+  const mensajeEnlace = e => `Hola ${row.datos.c.nombre.split(' ')[0]}, le saludamos de PAJOR SAC. Lea su contrato de la unidad ${v.placa} y acéptelo desde su celular en este enlace:\n${e.url}\n\nEl enlace vence en 24 horas y sirve una sola vez.`;
+  const enviarEnlace = async (nuevo = false) => {
+    if (!row.datos.c.cel) return setErr('El contrato no tiene el celular del conductor.');
+    const ventana = window.open('', '_blank'); setErr('');
+    try {
+      let e = enl;
+      if (!e || nuevo || new Date(e.expira).getTime() < Date.now()) {
+        if (e && nuevo) await sb.from('contrato_enlaces').update({ expira: new Date().toISOString() }).eq('token', e.token).is('usado', null);
+        e = await crearEnlace(row, 'aceptar', new Date(Date.now() + DAY).toISOString()); setEnl(e); setRem(null);
+      }
+      setLectura('celular'); setPaso('conductor');
+      if (ventana) ventana.location.href = waLink(row.datos.c.cel, mensajeEnlace(e)); else window.open(waLink(row.datos.c.cel, mensajeEnlace(e)), '_blank');
+    } catch (x) { if (ventana) ventana.close(); setErr('No se pudo crear el enlace: ' + (x.message || x)); }
+  };
   useEffect(() => { if (!id) return; sb.from('contratos').select('*').eq('id', id).single().then(({ data }) => { if (!data) { toast('No se encontró el borrador'); onClose(); return; } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'conductor' : 'datos'); }); }, []);
   useEffect(() => { if (paso === 'conductor' && !abierto) setAbierto(new Date().toISOString()); }, [paso]);
   const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
@@ -3637,11 +3760,13 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   };
   const firmarConductor = async () => {
     if (dniConf !== row.datos.c.dni) return setErr('El DNI no coincide con el del contrato.');
-    if (!acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
+    if (!remoto && !acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!remoto && !autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (remoto && rem.hash && rem.hash !== row.hash) return setErr('El texto del contrato cambió después de que el conductor lo aceptó. Envíele un enlace nuevo.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
       const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
-      const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), huella, huella_modo: huellaModo, dni: dniConf, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' };
+      const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
+        ? { dni: rem.dni, abierto: rem.abierto, fecha: rem.fecha, ua: firmaEnCel ? rem.ua : `${rem.ua} (aceptó en su celular) | ${navigator.userAgent} (firmó en este equipo)`, lugar: 'De forma presencial, en las oficinas del arrendador; leyó y aceptó el contrato desde su propio celular (enlace enviado por WhatsApp)', aceptoCelular: { enlace: enl.token.slice(0, 8), fecha: rem.fecha, ua: rem.ua, huellaRegistrada: new Date().toISOString() } }
+        : { dni: dniConf, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' }) };
       const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single(); if (error) throw error;
       setRow(data); setPaso('listo'); setBusy(firmaEnCel ? 'Guardando…' : 'Generando el PDF…');
       if (firmaEnCel) { const espera = { ...(data.drive || {}), espera: 'checklist' }; await sb.from('contratos').update({ drive: espera }).eq('id', data.id); setRow(x => ({ ...x, drive: espera })); }
@@ -3715,7 +3840,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           {guardada && !aMano ? <div className="space-y-2">
             <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex items-center gap-3"><img src={guardada.img} alt="Firma guardada" className="h-16 bg-white rounded border" /><p className="text-sm text-emerald-900">Firma guardada de <b>{guardada.firmante}</b> ({fCorta(guardada.created_at)}). Se usará en este contrato.</p></div>
             <button type="button" onClick={() => setAMano(true)} className="text-sm underline text-slate-600 min-h-[40px]">Firmar a mano esta vez</button>
-          </div> : <><FirmaPad onChange={setFirmaA} />
+          </div> : <><FirmaPad onChange={setFirmaA} titulo={`Firma del arrendador: ${nombreA || ''}`} />
             {!guardada && tablaFirmas && docLimpio(row.datos.arr.doc) && <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={guardarFirma} onChange={e => setGuardarFirma(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span className="text-sm"><b>Dueño nuevo.</b> Guardar esta firma para los próximos contratos de {row.datos.arr.nombre}. Quien firma autoriza que su firma se use en los contratos de las unidades de este dueño.</span></label>}</>}
         </section>
         <div className="flex gap-2"><Btn variant="ghost" onClick={() => setPaso('datos')}>← Corregir datos</Btn>{guardada && !aMano
@@ -3725,24 +3850,43 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       {paso === 'entregar' && <div className="bg-black text-white rounded-2xl p-6 text-center space-y-4">
         <Check className="w-12 h-12 text-emerald-400 mx-auto" />
         <p className="font-display font-extrabold text-xl">Firma del arrendador guardada</p>
-        <p className="text-zinc-300">Ahora entregue este equipo a <b className="text-white">{row && row.datos.c.nombre}</b> para que lea el contrato y firme.</p>
-        <Btn className="w-full text-lg" onClick={() => setPaso('conductor')}>Soy {row && row.datos.c.nombre.split(' ')[0]}: leer y firmar →</Btn>
+        <p className="text-zinc-300">Ahora <b className="text-white">{row && row.datos.c.nombre}</b> debe leer y aceptar su contrato. Lo ideal es que lo haga <b className="text-white">en su propio celular</b>.</p>
+        {row && row.datos.c.cel ? <Btn className="w-full text-lg" onClick={() => enviarEnlace()} disabled={!!busy}><Smartphone className="w-5 h-5" />Enviar a su celular por WhatsApp</Btn> : <p className="text-amber-300 text-sm">El contrato no tiene celular: corrija los datos para enviarle el enlace.</p>}
+        {row && row.datos.c.cel && <p className="text-xs text-zinc-400">Se enviará a {row.datos.c.cel}. El enlace vence en 24 horas y sirve una sola vez.</p>}
+        <button type="button" onClick={() => { setLectura('aqui'); setPaso('conductor'); }} className="w-full min-h-[48px] rounded-xl border-2 border-zinc-600 text-zinc-200 font-semibold">Si no tiene celular con WhatsApp: leer aquí, en este equipo</button>
+        {err && <p className="text-red-300 font-semibold">{err}</p>}
       </div>}
-      {paso === 'conductor' && row && <>
-        <p className="font-display font-extrabold text-lg">Hola {row.datos.c.nombre.split(' ')[0]}, lea su contrato completo:</p>
-        <TextoContrato texto={row.texto} alto="45vh" />
+      {paso === 'conductor' && row && lectura === 'celular' && !rem && <div className="space-y-3">
+        <div className="rounded-2xl bg-white border-2 border-slate-200 p-5 text-center space-y-2">
+          <Smartphone className="w-12 h-12 text-[#a87a1c] mx-auto" />
+          <p className="font-display font-extrabold text-xl">Esperando a {row.datos.c.nombre.split(' ')[0]}…</p>
+          <p className="text-slate-700">Debe abrir el enlace en su celular, leer el contrato, escribir su DNI y marcar las 2 casillas. Esta pantalla se actualiza sola.</p>
+          {enl && <p className="text-xs text-slate-500">Enviado a {row.datos.c.cel} · vence el {new Date(enl.expira).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' })}</p>}
+        </div>
+        <div className="grid sm:grid-cols-2 gap-2">
+          <Btn variant="ghost" onClick={() => enviarEnlace()}><Smartphone className="w-5 h-5" />Volver a enviar por WhatsApp</Btn>
+          <Btn variant="ghost" onClick={async () => toast((await copiar(enl ? enl.url : '')) ? 'Enlace copiado' : 'No se pudo copiar')}><Copy className="w-5 h-5" />Copiar el enlace</Btn>
+          <Btn variant="ghost" onClick={() => enviarEnlace(true)}><RefreshCw className="w-5 h-5" />Enviar un enlace nuevo</Btn>
+          <Btn variant="ghost" onClick={() => setLectura('aqui')}>Mejor leerlo aquí, en este equipo</Btn>
+        </div>
+        {err && <p className="text-red-700 font-semibold">{err}</p>}
+      </div>}
+      {paso === 'conductor' && row && (lectura !== 'celular' || rem) && <>
+        {remoto ? <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-4 flex gap-3 items-start"><Check className="w-8 h-8 text-emerald-600 shrink-0" /><div><p className="font-display font-extrabold text-lg">{row.datos.c.nombre.split(' ')[0]} aceptó el contrato desde su celular</p><p className="text-sm text-slate-700">{new Date(rem.fecha).toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Lima' })} · DNI confirmado · marcó la aceptación y la autorización de huella. Ahora registre su huella{firmaEnCel ? '' : ' y su firma'}.</p></div></div>
+        : <><p className="font-display font-extrabold text-lg">Hola {row.datos.c.nombre.split(' ')[0]}, lea su contrato completo:</p>
+        <TextoContrato texto={row.texto} alto="45vh" /></>}
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
-          <Field label="Escriba su DNI para confirmar"><input inputMode="numeric" value={dniConf} onChange={e => setDniConf(e.target.value.replace(/\D/g, '').slice(0, 8))} className={inputCls} placeholder="8 dígitos" autoComplete="off" /></Field>
+          {!remoto && <><Field label="Escriba su DNI para confirmar"><input inputMode="numeric" value={dniConf} onChange={e => setDniConf(e.target.value.replace(/\D/g, '').slice(0, 8))} className={inputCls} placeholder="8 dígitos" autoComplete="off" /></Field>
           {dniConf.length === 8 && dniConf !== row.datos.c.dni && <p className="text-red-700 font-semibold -mt-2">El DNI no coincide con el del contrato.</p>}
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={acepto} onChange={e => setAcepto(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
-          <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={autHuella} onChange={e => setAutHuella(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>Autorizo de forma expresa</b> el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.</span></label>
+          <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={autHuella} onChange={e => setAutHuella(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>Autorizo de forma expresa</b> el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.</span></label></>}
           <div className="space-y-2"><LectorHuella onCaptura={u => { setHuella(u); setHuellaModo('lector'); }} /><PhotoInput label={ES_WINDOWS ? 'O, sin lector: suba el escaneo o una foto de cerca de la huella del índice derecho' : 'Huella dactilar (índice derecho): suba el escaneo o una foto de cerca'} value={huella} onChange={u => { setHuella(u); setHuellaModo('foto'); }} /></div>
           {esNuevoCond && <div className="space-y-2"><span className="block text-sm font-semibold text-slate-700">¿Dónde firma el conductor?</span>
             <div className="grid sm:grid-cols-2 gap-2">{[['celular', 'En el celular, al final del checklist', 'Su firma del checklist se pone en el contrato'], ['aqui', 'Aquí, en este equipo', 'Firma ahora en el recuadro']].map(([k, t, d]) => <button key={k} type="button" onClick={() => setFirmaDonde(k)} className={`text-left rounded-xl border-2 p-3 min-h-[64px] ${firmaDonde === k ? 'border-black bg-black text-white' : 'border-slate-300 bg-white'}`}><span className="block font-semibold">{t}</span><span className={`block text-xs ${firmaDonde === k ? 'text-zinc-300' : 'text-slate-500'}`}>{d}</span></button>)}</div></div>}
           {firmaEnCel ? <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3">El conductor firmará en el celular, al final del checklist de entrega. Esa firma se colocará en su espacio del contrato, y recién entonces el contrato completo (con anexos, checklist y constancia) se guardará en Google Drive.</p>
-            : <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} /></div>}
+            : <div><span className="block text-sm font-semibold text-slate-700 mb-1">Su firma</span><FirmaPad onChange={setFirmaC} titulo={`Firma de ${row.datos.c.nombre}`} /></div>}
         </section>
-        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || dniConf !== row.datos.c.dni || !acepto || !autHuella || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
+        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || (!remoto && (dniConf !== row.datos.c.dni || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
       </>}
       {paso === 'listo' && row && <div className="space-y-4">
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente && !row.firma_arrendatario.img ? 'Contrato aceptado' : 'Contrato firmado'}</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
@@ -3756,6 +3900,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
             <p className="text-sm text-slate-700"><b>En el celular:</b> Inicio → <b>Entregas en curso</b> → {v.placa} → Continuar. Esta pantalla se actualiza sola y avisará cuando el vehículo quede entregado. Puede cerrarla sin problema: el avance queda guardado.</p>
             {onActa && <Btn variant="ghost" className="w-full" onClick={onActa}><ArrowLeftRight className="w-5 h-5" />Hacer el checklist en este equipo</Btn>}
           </div>; })()}
+        {row.pdf_path && !(row.drive && row.drive.espera) && row.datos.c.cel && <Btn variant="ghost" className="w-full" onClick={() => enviarCopiaConductor(row, toast)}><Smartphone className="w-5 h-5" />Enviar su copia firmada por WhatsApp</Btn>}
         {nuevoCond ? <Btn className="w-full text-lg" onClick={onClose}><ArrowLeftRight className="w-5 h-5" />Continuar en el celular</Btn> : <Btn variant="ghost" className="w-full" onClick={onClose}>Terminar</Btn>}
       </div>}
     </Pantalla>
