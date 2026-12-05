@@ -145,6 +145,8 @@ const DOC_KEYS = DOCS.map(d => d[0]);
 const POSICIONES = ['DI', 'DD', 'PI', 'PD', 'Repuesto'];
 const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
 const ENTIDADES = ['SAT', 'SUTRAN', 'ATU', 'Callao', 'Otra'];
+/* Páginas para consultar papeletas por placa (atajo en la ficha del vehículo) */
+const CONSULTA_PAPELETAS = [['SAT', 'https://www.sat.gob.pe/VirtualSAT/principal.aspx?mysession=sSIlC1iasJ47y0awAXIpIRepxwL4%2b4E3ZhcUtjZWe8w%3d'], ['ATU', 'https://pasarela.atu.gob.pe/#'], ['SUTRAN', 'https://www.sutran.gob.pe/consultas/record-de-infracciones/record-de-infracciones/'], ['Callao', 'https://pagopapeletascallao.pe/']];
 const ENTIDAD_INFO = { SAT: 'Lima (municipal)', SUTRAN: 'Carreteras', ATU: 'Transporte urbano', Callao: 'Municipalidad del Callao', Otra: 'Otra entidad' };
 const papPendiente = r => r.tipo === 'papeleta' && !r.anulado && (r.estadoPapeleta === 'Pendiente de pago' || r.estadoPapeleta === 'En descargo');
 const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
@@ -746,8 +748,8 @@ const sinCortarPlaca = t => typeof t !== 'string' ? t : t.split(/([A-Z0-9]{3}-[0
 function Sheet({ title, onClose, children, icon: Icon }) {
   useEffect(() => { const k = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto sm:rounded-2xl rounded-t-2xl" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" onClick={onClose}>
+      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 bg-white z-10 flex items-center gap-3 px-4 py-3 border-b border-slate-200">
           {Icon && <Icon className="w-6 h-6 text-[#a87a1c]" />}
           <h2 className="font-display font-extrabold text-lg flex-1 min-w-0">{sinCortarPlaca(title)}</h2>
@@ -863,12 +865,22 @@ function FirmaPantalla({ titulo, texto, onListo, onCancelar }) {
     </div>
   );
 }
-/* Fila que se desliza de lado; muestra un difuminado a la derecha cuando hay más */
-function Deslizable({ className = '', fondo = '#f2f2f0', children, ...rest }) {
-  const ref = useRef(null); const [mas, setMas] = useState(false);
-  const medir = () => { const e = ref.current; if (e) setMas(e.scrollLeft + e.clientWidth < e.scrollWidth - 4); };
-  useEffect(() => { medir(); window.addEventListener('resize', medir); const e = ref.current; const sel = e && e.querySelector('[aria-selected="true"],[aria-pressed="true"]'); if (sel && sel.scrollIntoView && e.scrollWidth > e.clientWidth) e.scrollLeft = Math.max(0, sel.offsetLeft - 24); medir(); return () => window.removeEventListener('resize', medir); });
-  return <div className="relative"><div ref={ref} onScroll={medir} className={'overflow-x-auto ' + className} {...rest}>{children}</div>{mas && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-10" style={{ background: `linear-gradient(to right, transparent, ${fondo})` }} />}</div>;
+/* Fila que se desliza de lado; muestra un difuminado en el lado donde hay más.
+   "foco" = la opción elegida: solo cuando cambia se acerca para que se vea entera (nunca al deslizar). */
+function Deslizable({ className = '', fondo = '#f2f2f0', foco, children, ...rest }) {
+  const ref = useRef(null); const [lados, setLados] = useState([false, false]);
+  const medir = () => { const e = ref.current; if (!e) return; const izq = e.scrollLeft > 4, der = e.scrollLeft + e.clientWidth < e.scrollWidth - 4; setLados(p => p[0] === izq && p[1] === der ? p : [izq, der]); };
+  useEffect(() => { medir(); window.addEventListener('resize', medir); return () => window.removeEventListener('resize', medir); }, []);
+  useEffect(() => { medir(); });
+  useEffect(() => {
+    const e = ref.current; if (!e || foco == null || e.scrollWidth <= e.clientWidth) return;
+    const sel = e.querySelector('[aria-selected="true"],[aria-pressed="true"]'); if (!sel) return;
+    const a = sel.offsetLeft - e.offsetLeft, b = a + sel.offsetWidth;
+    if (a < e.scrollLeft + 8) e.scrollTo({ left: Math.max(0, a - 24), behavior: 'smooth' });
+    else if (b > e.scrollLeft + e.clientWidth - 8) e.scrollTo({ left: b - e.clientWidth + 24, behavior: 'smooth' });
+  }, [foco]);
+  const sombra = lado => <div aria-hidden="true" className={`pointer-events-none absolute inset-y-0 ${lado} w-10`} style={{ background: `linear-gradient(to ${lado === 'right-0' ? 'right' : 'left'}, transparent, ${fondo})` }} />;
+  return <div className="relative"><div ref={ref} onScroll={medir} className={'overflow-x-auto overscroll-x-contain ' + className} {...rest}>{children}</div>{lados[0] && sombra('left-0')}{lados[1] && sombra('right-0')}</div>;
 }
 /* Verdadero cuando la página bajó más de "px" (para mostrar barras compactas en celular) */
 function useBajo(px) {
@@ -1221,12 +1233,12 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         <section>
           <div className="flex items-center justify-between gap-2 mb-2"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Car className="w-6 h-6 text-[#a87a1c]" />Vehículos <span className="text-slate-500 text-base font-sans font-semibold">({lista.length} de {data.length})</span></h2><button onClick={() => setModal('alta')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
           <Buscador data={data} onOpen={onOpen} q={q} setQ={setQ} />
-          <Deslizable className="flex gap-2 py-2">
+          <Deslizable foco={fil} className="flex gap-2 py-2">
             {[['todos', 'Todos', data.length], ['rojo', 'Críticos', cuenta('rojo')], ['ambar', 'Atención', cuenta('ambar')], ['verde', 'Al día', cuenta('verde')]].map(([k, l, c]) => (
               <button key={k} onClick={() => setFil(k)} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{k !== 'todos' ? <EstadoIcon estado={k} className="w-4 h-4" /> : <Car className="w-4 h-4" />}{l} <span className="opacity-70">{c}</span></button>
             ))}
           </Deslizable>
-          <Deslizable className="flex items-center gap-2 pb-2">
+          <Deslizable foco={prob} className="flex items-center gap-2 pb-2">
             <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1">Ver solo</span>
             {PROBS.map(p => { const c = cuentaProb(p); const on = prob === p[0]; const I = p[2] || FileText; return (
               <button key={p[0]} onClick={() => setProb(on ? '' : p[0])} aria-pressed={on} className={`shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-red-300 text-slate-900' : 'bg-white border-slate-200 text-slate-400'}`}>
@@ -1375,7 +1387,7 @@ function PapeletasInicio({ db, onOpen }) {
         <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Receipt className="w-6 h-6 text-red-700" />Papeletas pendientes</h2>
         <p className="text-sm text-slate-700"><b>{pend.length}</b> en <b>{placas}</b> unidad{placas === 1 ? '' : 'es'} · <b className="text-red-700">{soles(total)}</b></p>
       </div>
-      <Deslizable fondo="#ffffff" className="flex gap-2 pb-1">
+      <Deslizable foco={ent} fondo="#ffffff" className="flex gap-2 pb-1">
         <button onClick={() => setEnt('todas')} className={`shrink-0 min-h-[44px] px-3 rounded-full text-sm font-semibold border-2 ${ent === 'todas' ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>Todas ({pend.length})</button>
         {grupos.map(g => <button key={g.e} onClick={() => setEnt(g.e)} className={`shrink-0 min-h-[44px] px-3 rounded-full text-sm font-semibold border-2 ${ent === g.e ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{g.e} · {g.n} · {soles(g.v)}</button>)}
       </Deslizable>
@@ -1587,16 +1599,20 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
           <ActionBtn icon={Fuel} title="Combustible / Papeletas" sub="Incidencias" onClick={() => setModal('comb')} />
           <ActionBtn icon={ArrowLeftRight} title="Entrega o devolución" sub="Acta de la unidad" onClick={() => setModal({ entrega: {} })} hot={!!pendActa} />
         </section>
-        <div className="flex flex-wrap gap-2">
-          {esGer && <button onClick={() => setModal('editar')} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Settings2 className="w-4 h-4" />Editar vehículo</button>}
-          <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Copy className="w-4 h-4" />Copiar placa</button>
-          <a href="https://www.sat.gob.pe/" target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1">SAT<ExternalLink className="w-3.5 h-3.5" /></a>
-          <a href="https://slcp.mtc.gob.pe/" target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1">MTC<ExternalLink className="w-3.5 h-3.5" /></a>
-          {v.telefono && <a href={waLink(v.telefono, `Hola ${v.conductor.split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center gap-1"><MessageCircle className="w-4 h-4" />Conductor</a>}
-        </div>
+        <section className="space-y-2">
+          <div className="grid grid-flow-col auto-cols-fr sm:flex sm:flex-wrap gap-2">
+            {esGer && <button onClick={() => setModal('editar')} className="min-h-[48px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-1.5"><Settings2 className="w-4 h-4 shrink-0" /><span className="sm:hidden">Editar</span><span className="hidden sm:inline">Editar vehículo</span></button>}
+            {v.telefono && <a href={waLink(v.telefono, `Hola ${(v.conductor || '').split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[48px] px-3 rounded-xl bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5"><MessageCircle className="w-4 h-4 shrink-0" />Conductor</a>}
+            <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[48px] px-3 rounded-xl bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5"><Copy className="w-4 h-4 shrink-0" /><span className="sm:hidden">Copiar</span><span className="hidden sm:inline nowrap">Copiar placa</span></button>
+          </div>
+          <div className="rounded-2xl border-2 border-slate-200 bg-white p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3"><p className="font-display font-extrabold flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Consultar papeletas</p><p className="text-xs text-slate-500">Al tocar, la placa se copia sola para pegarla.</p></div>
+            <div className="grid grid-cols-4 gap-2 mt-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+          </div>
+        </section>
 
         <div className="pt-1">
-          <Deslizable fondo="#ffffff" className={`flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
+          <Deslizable foco={vtab} fondo="#ffffff" className={`flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
             {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[48px] px-3 lg:px-1 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="nowrap lg:truncate">{l}</span></button>)}
           </Deslizable>
         </div>
@@ -1790,7 +1806,7 @@ function Historial({ a, esGer, onAnular, onCorregir, onResponsable, extra }) {
   return (
     <section>
       <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><History className="w-5 h-5 text-[#a87a1c]" />Historial completo</h3>
-      <Deslizable fondo="#ffffff" className="flex gap-2 pb-2">
+      <Deslizable foco={tipo} fondo="#ffffff" className="flex gap-2 pb-2">
         {Object.entries(TIPOS).map(([k, [l]]) => <button key={k} onClick={() => { setTipo(k); if (k !== 'mant' && k !== 'todo') setPieza(''); }} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}
       </Deslizable>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1">
@@ -2216,7 +2232,7 @@ function CorregirKmForm({ v, db, rec, onClose, onSave }) {
         <p className="text-xs text-slate-500">{fLarga(rec.fecha)}{rec.registradoPor ? ' · registró ' + aUsuario(rec.registradoPor) : ''}{rec.nota ? ' · ' + rec.nota : ''}</p>
       </div>
       <Field label="KM correcto (el de la foto del odómetro)">
-        <input inputMode="numeric" autoFocus value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} />
+        <input inputMode="numeric" autoFocus={!esTactil()} value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} />
       </Field>
       {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
       {val && !val.error && val.aviso && <p className="text-amber-700 text-sm -mt-2">Atención: {val.aviso}.</p>}
@@ -2258,7 +2274,7 @@ function LecturaForm({ v, db, onClose, onSave }) {
   return (
     <Sheet title={`Revisión / KM · ${v.placa}`} onClose={onClose} icon={CalendarCheck}>
       <Field label="KM del odómetro" hint={`Último registrado: ${fmt(v.kmActual)} km`}>
-        <input inputMode="numeric" autoFocus value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} placeholder={String(v.kmActual)} />
+        <input inputMode="numeric" autoFocus={!esTactil()} value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} placeholder={String(v.kmActual)} />
       </Field>
       {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
       {val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">Recorrido desde la lectura anterior: <b>{fmt(kmN - val.prev.km)} km</b>{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
@@ -3233,7 +3249,7 @@ function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
         <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-base sm:text-lg leading-tight line-clamp-2 sm:line-clamp-none sm:truncate">{sinCortarPlaca(titulo)}</h2>{sub && <p className={`${placa ? 'text-sm text-white font-semibold' : 'text-xs text-zinc-300'} truncate`}>{sub}</p>}</div>
         <button onClick={onClose} className="min-h-[44px] px-3 rounded-lg bg-zinc-800 font-semibold text-sm">Cerrar</button>
       </div>
-      <div className="flex-1 overflow-y-auto"><div className={`${ancho ? 'max-w-6xl' : 'max-w-3xl'} mx-auto p-4 space-y-4`}>{children}</div></div>
+      <div className="flex-1 overflow-y-auto overscroll-contain"><div className={`${ancho ? 'max-w-6xl' : 'max-w-3xl'} mx-auto p-4 space-y-4`}>{children}</div></div>
       {pie && <div className="bg-white border-t-2 border-slate-200 p-3"><div className={`${ancho ? 'max-w-6xl' : 'max-w-3xl'} mx-auto`}>{pie}</div></div>}
     </div>
   );
