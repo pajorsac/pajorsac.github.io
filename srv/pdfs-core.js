@@ -30,6 +30,7 @@ const CK_SECCIONES = [
 ];
 const CK_ITEMS = CK_SECCIONES.flatMap(s => s.items.map(([k, l]) => ({ k, l, s: s.s, carro: !!s.carro })));
 const nivelTxt = n => ({ E: 'Vacío', F: 'Lleno' }[n] || n);
+const puntosTxt = n => ({ E: '0 puntos (vacío)', '1/4': '1 punto', '1/2': '2 puntos', '3/4': '3 puntos', F: '4 puntos (lleno)' }[n] || n);
 const sinTildes = t => String(t == null ? '' : t);
 async function pdfChecklist(r, v) {
   const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -48,7 +49,7 @@ async function pdfChecklist(r, v) {
   const dato = (l, val, x, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(l.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text(doc.splitTextToSize(sinTildes(val) || '—', w - 2)[0], x, y + 5); };
   const cw = (W - 2 * M) / 4;
   dato('Conductor', r.modo === 'devolucion' ? r.conductor : r.entregaA, M, cw * 2); dato('Responsable Pajor', ck.responsableNombre || aUsuario(ck.responsable), M + cw * 2, cw); dato('Fecha y hora', fLarga(r.fecha), M + cw * 3, cw); y += 12;
-  dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw); dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw); dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw); dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${nivelTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw); y += 12;
+  dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw); dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw); dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw); dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${puntosTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw); y += 12;
   dato('Llaves', ck.llaves != null ? String(ck.llaves) : '—', M, cw); dato('Estado general', r.estadoFisico, M + cw, cw); dato(r.contrato ? 'Contrato' : 'Contrato', r.contrato || (r.sinContrato ? 'Sin contrato en la app' : '—'), M + cw * 2, cw * 2); y += 10;
   doc.setDrawColor(220); doc.line(M, y, W - M, y); y += 5;
   // ítems en dos columnas

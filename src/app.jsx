@@ -2484,13 +2484,15 @@ const CK_EST = { ok: ['Bien', '✓', 'bg-emerald-600 border-emerald-600 text-whi
 const CK_RANGO = { ok: 0, na: 0, obs: 1, falta: 2 };
 const NIVELES = ['E', '1/4', '1/2', '3/4', 'F'];
 const nivelTxt = n => ({ E: 'Vacío', F: 'Lleno' }[n] || n);
+// El gas se mide en puntos: de 0 (vacío) a 4 (lleno). Se guarda con la misma escala de 5 niveles que la gasolina.
+const puntosTxt = n => ({ E: '0 puntos (vacío)', '1/4': '1 punto', '1/2': '2 puntos', '3/4': '3 puntos', F: '4 puntos (lleno)' }[n] || n);
 // Qué empeoró entre la entrega y la devolución
 function diferenciasCk(antes, ahora) {
   if (!antes || !antes.items || !ahora || !ahora.items) return [];
   const d = [];
   CK_ITEMS.forEach(it => { const a = antes.items[it.k], b = ahora.items[it.k]; if (a && b && a !== 'na' && CK_RANGO[b] > CK_RANGO[a]) d.push({ k: it.k, l: it.l, antes: a, ahora: b, nota: (ahora.notas || {})[it.k] || '' }); });
   if (antes.gasolina && ahora.gasolina && NIVELES.indexOf(ahora.gasolina) < NIVELES.indexOf(antes.gasolina)) d.push({ k: 'gasolina', l: 'Gasolina', antes: nivelTxt(antes.gasolina), ahora: nivelTxt(ahora.gasolina), nota: '' });
-  if (antes.gas && ahora.gas && antes.gas.tipo !== 'no' && antes.gas.nivel && ahora.gas.nivel && NIVELES.indexOf(ahora.gas.nivel) < NIVELES.indexOf(antes.gas.nivel)) d.push({ k: 'gas', l: 'Gas ' + antes.gas.tipo, antes: nivelTxt(antes.gas.nivel), ahora: nivelTxt(ahora.gas.nivel), nota: '' });
+  if (antes.gas && ahora.gas && antes.gas.tipo !== 'no' && antes.gas.nivel && ahora.gas.nivel && NIVELES.indexOf(ahora.gas.nivel) < NIVELES.indexOf(antes.gas.nivel)) d.push({ k: 'gas', l: 'Gas ' + antes.gas.tipo, antes: puntosTxt(antes.gas.nivel), ahora: puntosTxt(ahora.gas.nivel), nota: '' });
   if (antes.llaves != null && ahora.llaves != null && ahora.llaves < antes.llaves) d.push({ k: 'llaves', l: 'Llaves', antes: String(antes.llaves), ahora: String(ahora.llaves), nota: '' });
   return d;
 }
@@ -2499,10 +2501,11 @@ const ckEnviando = new Set();
 const entregaCompleta = r => r.tipo === 'entrega' && !r.anulado && !!r.checklist && !!(r.video || r.videoOmitido);
 const ultimoChecklist = (placa, records) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.checklist).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
 
-function NivelBtns({ value, onChange, label }) {
+function NivelBtns({ value, onChange, label, puntos = false }) {
   return (
     <div><span className="block text-sm font-semibold text-slate-700 mb-1">{label}</span>
-      <div className="grid grid-cols-5 gap-1">{NIVELES.map(n => <button key={n} type="button" onClick={() => onChange(n)} className={`min-h-[52px] rounded-xl font-bold border-2 ${value === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{n}</button>)}</div>
+      <div className="grid grid-cols-5 gap-1">{NIVELES.map((n, i) => <button key={n} type="button" onClick={() => onChange(n)} aria-label={puntos ? puntosTxt(n) : nivelTxt(n)} className={`min-h-[52px] rounded-xl font-bold border-2 ${value === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{puntos ? i : n}</button>)}</div>
+      {puntos && <p className="text-xs text-slate-500 mt-1">En puntos: 0 = vacío · 4 = lleno</p>}
     </div>
   );
 }
@@ -2631,6 +2634,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   return (
     <Pantalla placa={v.placa} titulo={titulo} sub={[v.marca, v.modelo, v.anio, v.color].filter(Boolean).join(' · ')} onClose={onClose} ancho
       pie={<div className="flex items-center gap-3"><div className="flex-1"><div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-emerald-600 transition-all" style={{ width: `${hechos / CK_ITEMS.length * 100}%` }} /></div><p className="text-xs text-slate-600 mt-1">Revisados {hechos} de {CK_ITEMS.length}{err ? '' : hechos < CK_ITEMS.length ? ' · toque "Guardar" y le llevo al que falta' : ' · completo'}</p>{err && <p className="text-red-700 font-semibold text-sm">{err}</p>}</div><Btn className="text-lg px-6" onClick={submit}><Check className="w-5 h-5" />Guardar</Btn></div>}>
+      {!ini.modo && !pend && <button type="button" onClick={() => { if (!hechos || window.confirm('¿Volver a elegir? Se borrará lo que marcó en este checklist.')) { descartar(); setModo(null); setSinCt(false); } }} className="self-start min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">← Volver a elegir: entrega o devolución</button>}
       {recuperado && <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3"><span className="flex-1 min-w-[200px]"><b>Se recuperó lo que había avanzado</b> ({new Date(recuperado).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}). Continúe donde se quedó.</span><button type="button" onClick={() => { if (window.confirm('¿Borrar lo avanzado y empezar el checklist de nuevo?')) descartar(); }} className="min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white font-semibold">Empezar de nuevo</button></div>}
       {!recuperado && listoB && <p className="text-xs text-slate-500">Lo que marque se guarda solo en este equipo: si sale de la página, al volver continúa donde se quedó.</p>}
       {modo === 'entrega' && pend && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm flex flex-wrap gap-x-4 gap-y-1 items-center">
@@ -2643,7 +2647,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
       </div>}
       {modo === 'devolucion' && <div className="rounded-xl bg-white border-2 border-slate-200 p-3 text-sm">
         <p><span className="text-slate-600">Devuelve:</span> <b className="font-display text-lg">{quienDevuelve}</b></p>
-        {previa ? <p className="text-slate-700">Entrega del {fCorta(previa.fecha)}: <b>{fmt(previa.km)} km</b> · gasolina <b>{nivelTxt(previa.combustibleNivel)}</b>{antes && antes.gas && antes.gas.tipo !== 'no' ? <> · {antes.gas.tipo} <b>{nivelTxt(antes.gas.nivel)}</b></> : ''} · estado <b>{previa.estadoFisico}</b>{antes ? ' · cada ítem muestra cómo estaba al entregarla' : ' · esa entrega no tuvo checklist'}.</p> : <p className="text-slate-500">No hay acta de entrega de este conductor para comparar.</p>}
+        {previa ? <p className="text-slate-700">Entrega del {fCorta(previa.fecha)}: <b>{fmt(previa.km)} km</b> · gasolina <b>{nivelTxt(previa.combustibleNivel)}</b>{antes && antes.gas && antes.gas.tipo !== 'no' ? <> · {antes.gas.tipo} <b>{puntosTxt(antes.gas.nivel)}</b></> : ''} · estado <b>{previa.estadoFisico}</b>{antes ? ' · cada ítem muestra cómo estaba al entregarla' : ' · esa entrega no tuvo checklist'}.</p> : <p className="text-slate-500">No hay acta de entrega de este conductor para comparar.</p>}
       </div>}
 
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
@@ -2658,10 +2662,10 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
           <div className="space-y-2">
             <span className="block text-sm font-semibold text-slate-700">Gas</span>
             <div className="grid grid-cols-3 gap-1">{[['GNV', 'GNV'], ['GLP', 'GLP'], ['no', 'No tiene']].map(([k, l]) => <button key={k} type="button" onClick={() => { setGasTipo(k); setErr(''); }} className={`min-h-[52px] rounded-xl font-bold border-2 ${gasTipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>
-            {gasTipo && gasTipo !== 'no' && <NivelBtns label={`Nivel de ${gasTipo}`} value={gasNivel} onChange={g => { setGasNivel(g); setErr(''); }} />}
+            {gasTipo && gasTipo !== 'no' && <NivelBtns puntos label={`Nivel de ${gasTipo} (puntos)`} value={gasNivel} onChange={g => { setGasNivel(g); setErr(''); }} />}
           </div>
         </div>
-        {antes && <p className="text-xs text-slate-500">En la entrega: gasolina {nivelTxt(antes.gasolina)}{antes.gas && antes.gas.tipo !== 'no' ? ` · ${antes.gas.tipo} ${nivelTxt(antes.gas.nivel)}` : ''}{antes.llaves != null ? ` · ${antes.llaves} llave${antes.llaves === 1 ? '' : 's'}` : ''}.</p>}
+        {antes && <p className="text-xs text-slate-500">En la entrega: gasolina {nivelTxt(antes.gasolina)}{antes.gas && antes.gas.tipo !== 'no' ? ` · ${antes.gas.tipo} ${puntosTxt(antes.gas.nivel)}` : ''}{antes.llaves != null ? ` · ${antes.llaves} llave${antes.llaves === 1 ? '' : 's'}` : ''}.</p>}
       </section>
 
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2">
@@ -2731,7 +2735,7 @@ async function pdfChecklist(r, v) {
   const dato = (l, val, x, w) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(l.toUpperCase(), x, y); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text(doc.splitTextToSize(sinTildes(val) || '—', w - 2)[0], x, y + 5); };
   const cw = (W - 2 * M) / 4;
   dato('Conductor', r.modo === 'devolucion' ? r.conductor : r.entregaA, M, cw * 2); dato('Responsable Pajor', ck.responsableNombre || aUsuario(ck.responsable), M + cw * 2, cw); dato('Fecha y hora', fLarga(r.fecha), M + cw * 3, cw); y += 12;
-  dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw); dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw); dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw); dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${nivelTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw); y += 12;
+  dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw); dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw); dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw); dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${puntosTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw); y += 12;
   dato('Llaves', ck.llaves != null ? String(ck.llaves) : '—', M, cw); dato('Estado general', r.estadoFisico, M + cw, cw); dato(r.contrato ? 'Contrato' : 'Contrato', r.contrato || (r.sinContrato ? 'Sin contrato en la app' : '—'), M + cw * 2, cw * 2); y += 10;
   doc.setDrawColor(220); doc.line(M, y, W - M, y); y += 5;
   // ítems en dos columnas
@@ -2891,7 +2895,7 @@ function EntregaExtras({ r, v, online, toast, onVideo }) {
   const b = 'min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1 disabled:opacity-50';
   return (
     <div className="space-y-2">
-      <p className="text-slate-700">Checklist: {CK_ITEMS.length - n.length} bien o no aplica{n.length ? ` · ${n.length} observado${n.length === 1 ? '' : 's'} o faltante${n.length === 1 ? '' : 's'}: ${n.map(it => it.l).join(', ')}` : ''} · gasolina {nivelTxt(ck.gasolina)}{ck.gas && ck.gas.tipo !== 'no' ? ` · ${ck.gas.tipo} ${nivelTxt(ck.gas.nivel)}` : ''} · {ck.llaves} llave{ck.llaves === 1 ? '' : 's'}</p>
+      <p className="text-slate-700">Checklist: {CK_ITEMS.length - n.length} bien o no aplica{n.length ? ` · ${n.length} observado${n.length === 1 ? '' : 's'} o faltante${n.length === 1 ? '' : 's'}: ${n.map(it => it.l).join(', ')}` : ''} · gasolina {nivelTxt(ck.gasolina)}{ck.gas && ck.gas.tipo !== 'no' ? ` · ${ck.gas.tipo} ${puntosTxt(ck.gas.nivel)}` : ''} · {ck.llaves} llave{ck.llaves === 1 ? '' : 's'}</p>
       {ck.diferencias && ck.diferencias.length > 0 && <p className="text-red-800"><b>Diferencias con la entrega:</b> {ck.diferencias.map(d => d.l).join(', ')}</p>}
       <div className="flex flex-wrap gap-2">
         <button onClick={verPdf} disabled={!!busy} className={b}><FileText className="w-4 h-4" />{busy === 'pdf' ? 'Generando…' : 'Descargar PDF'}</button>

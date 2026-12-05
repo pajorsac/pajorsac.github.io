@@ -3782,6 +3782,8 @@
     const CK_RANGO = { ok: 0, na: 0, obs: 1, falta: 2 };
     const NIVELES = ['E', '1/4', '1/2', '3/4', 'F'];
     const nivelTxt = n => ({ E: 'Vacío', F: 'Lleno' }[n] || n);
+    // El gas se mide en puntos: de 0 (vacío) a 4 (lleno). Se guarda con la misma escala de 5 niveles que la gasolina.
+    const puntosTxt = n => ({ E: '0 puntos (vacío)', '1/4': '1 punto', '1/2': '2 puntos', '3/4': '3 puntos', F: '4 puntos (lleno)' }[n] || n);
     // Qué empeoró entre la entrega y la devolución
     function diferenciasCk(antes, ahora) {
         if (!antes || !antes.items || !ahora || !ahora.items)
@@ -3792,7 +3794,7 @@
         if (antes.gasolina && ahora.gasolina && NIVELES.indexOf(ahora.gasolina) < NIVELES.indexOf(antes.gasolina))
             d.push({ k: 'gasolina', l: 'Gasolina', antes: nivelTxt(antes.gasolina), ahora: nivelTxt(ahora.gasolina), nota: '' });
         if (antes.gas && ahora.gas && antes.gas.tipo !== 'no' && antes.gas.nivel && ahora.gas.nivel && NIVELES.indexOf(ahora.gas.nivel) < NIVELES.indexOf(antes.gas.nivel))
-            d.push({ k: 'gas', l: 'Gas ' + antes.gas.tipo, antes: nivelTxt(antes.gas.nivel), ahora: nivelTxt(ahora.gas.nivel), nota: '' });
+            d.push({ k: 'gas', l: 'Gas ' + antes.gas.tipo, antes: puntosTxt(antes.gas.nivel), ahora: puntosTxt(ahora.gas.nivel), nota: '' });
         if (antes.llaves != null && ahora.llaves != null && ahora.llaves < antes.llaves)
             d.push({ k: 'llaves', l: 'Llaves', antes: String(antes.llaves), ahora: String(ahora.llaves), nota: '' });
         return d;
@@ -3801,10 +3803,11 @@
     const ckEnviando = new Set();
     const entregaCompleta = r => r.tipo === 'entrega' && !r.anulado && !!r.checklist && !!(r.video || r.videoOmitido);
     const ultimoChecklist = (placa, records) => records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'entrega' && r.checklist).sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).pop() || null;
-    function NivelBtns({ value, onChange, label }) {
+    function NivelBtns({ value, onChange, label, puntos = false }) {
         return (React.createElement("div", null,
             React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, label),
-            React.createElement("div", { className: "grid grid-cols-5 gap-1" }, NIVELES.map(n => React.createElement("button", { key: n, type: "button", onClick: () => onChange(n), className: `min-h-[52px] rounded-xl font-bold border-2 ${value === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, n)))));
+            React.createElement("div", { className: "grid grid-cols-5 gap-1" }, NIVELES.map((n, i) => React.createElement("button", { key: n, type: "button", onClick: () => onChange(n), "aria-label": puntos ? puntosTxt(n) : nivelTxt(n), className: `min-h-[52px] rounded-xl font-bold border-2 ${value === n ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, puntos ? i : n))),
+            puntos && React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, "En puntos: 0 = vac\u00EDo \u00B7 4 = lleno")));
     }
     function CkFila({ it, est, nota, foto, antes, onEst, onNota, onFoto }) {
         const peor = antes && est && antes !== 'na' && CK_RANGO[est] > CK_RANGO[antes];
@@ -4014,6 +4017,11 @@
                 React.createElement(Btn, { className: "text-lg px-6", onClick: submit },
                     React.createElement(Check, { className: "w-5 h-5" }),
                     "Guardar")) },
+            !ini.modo && !pend && React.createElement("button", { type: "button", onClick: () => { if (!hechos || window.confirm('¿Volver a elegir? Se borrará lo que marcó en este checklist.')) {
+                    descartar();
+                    setModo(null);
+                    setSinCt(false);
+                } }, className: "self-start min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm" }, "\u2190 Volver a elegir: entrega o devoluci\u00F3n"),
             recuperado && React.createElement("div", { className: "rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3" },
                 React.createElement("span", { className: "flex-1 min-w-[200px]" },
                     React.createElement("b", null, "Se recuper\u00F3 lo que hab\u00EDa avanzado"),
@@ -4056,7 +4064,7 @@
                         " \u00B7 ",
                         antes.gas.tipo,
                         " ",
-                        React.createElement("b", null, nivelTxt(antes.gas.nivel))) : '',
+                        React.createElement("b", null, puntosTxt(antes.gas.nivel))) : '',
                     " \u00B7 estado ",
                     React.createElement("b", null, previa.estadoFisico),
                     antes ? ' · cada ítem muestra cómo estaba al entregarla' : ' · esa entrega no tuvo checklist',
@@ -4076,11 +4084,11 @@
                     React.createElement("div", { className: "space-y-2" },
                         React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "Gas"),
                         React.createElement("div", { className: "grid grid-cols-3 gap-1" }, [['GNV', 'GNV'], ['GLP', 'GLP'], ['no', 'No tiene']].map(([k, l]) => React.createElement("button", { key: k, type: "button", onClick: () => { setGasTipo(k); setErr(''); }, className: `min-h-[52px] rounded-xl font-bold border-2 ${gasTipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
-                        gasTipo && gasTipo !== 'no' && React.createElement(NivelBtns, { label: `Nivel de ${gasTipo}`, value: gasNivel, onChange: g => { setGasNivel(g); setErr(''); } }))),
+                        gasTipo && gasTipo !== 'no' && React.createElement(NivelBtns, { puntos: true, label: `Nivel de ${gasTipo} (puntos)`, value: gasNivel, onChange: g => { setGasNivel(g); setErr(''); } }))),
                 antes && React.createElement("p", { className: "text-xs text-slate-500" },
                     "En la entrega: gasolina ",
                     nivelTxt(antes.gasolina),
-                    antes.gas && antes.gas.tipo !== 'no' ? ` · ${antes.gas.tipo} ${nivelTxt(antes.gas.nivel)}` : '',
+                    antes.gas && antes.gas.tipo !== 'no' ? ` · ${antes.gas.tipo} ${puntosTxt(antes.gas.nivel)}` : '',
                     antes.llaves != null ? ` · ${antes.llaves} llave${antes.llaves === 1 ? '' : 's'}` : '',
                     ".")),
             React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2" },
@@ -4200,7 +4208,7 @@
         dato('Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim(), M, cw);
         dato('Kilometraje', fmt(r.km) + ' km', M + cw, cw);
         dato('Gasolina', nivelTxt(ck.gasolina || r.combustibleNivel), M + cw * 2, cw);
-        dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${nivelTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw);
+        dato('Gas', ck.gas ? (ck.gas.tipo === 'no' ? 'No tiene' : `${ck.gas.tipo} · ${puntosTxt(ck.gas.nivel)}`) : '—', M + cw * 3, cw);
         y += 12;
         dato('Llaves', ck.llaves != null ? String(ck.llaves) : '—', M, cw);
         dato('Estado general', r.estadoFisico, M + cw, cw);
@@ -4544,7 +4552,7 @@
                 n.length ? ` · ${n.length} observado${n.length === 1 ? '' : 's'} o faltante${n.length === 1 ? '' : 's'}: ${n.map(it => it.l).join(', ')}` : '',
                 " \u00B7 gasolina ",
                 nivelTxt(ck.gasolina),
-                ck.gas && ck.gas.tipo !== 'no' ? ` · ${ck.gas.tipo} ${nivelTxt(ck.gas.nivel)}` : '',
+                ck.gas && ck.gas.tipo !== 'no' ? ` · ${ck.gas.tipo} ${puntosTxt(ck.gas.nivel)}` : '',
                 " \u00B7 ",
                 ck.llaves,
                 " llave",
