@@ -3710,7 +3710,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       if (ventana) ventana.location.href = waLink(row.datos.c.cel, mensajeEnlace(e)); else window.open(waLink(row.datos.c.cel, mensajeEnlace(e)), '_blank');
     } catch (x) { if (ventana) ventana.close(); setErr('No se pudo crear el enlace: ' + (x.message || x)); }
   };
-  useEffect(() => { if (!id) return; sb.from('contratos').select('*').eq('id', id).single().then(({ data }) => { if (!data) { toast('No se encontró el borrador'); onClose(); return; } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'conductor' : 'datos'); }); }, []);
+  useEffect(() => { if (!id) return; sb.from('contratos').select('*').eq('id', id).single().then(({ data }) => { if (!data) { toast('No se encontró el borrador'); onClose(); return; } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'entregar' : 'datos'); }); }, []);
   useEffect(() => { if (paso === 'conductor' && !abierto) setAbierto(new Date().toISOString()); }, [paso]);
   const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
   const s = row ? row.datos : snap();
