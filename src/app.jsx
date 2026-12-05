@@ -1561,8 +1561,17 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
             <button onClick={onBack} className="min-h-[44px] pr-3 rounded-lg font-semibold inline-flex items-center gap-1"><ChevronLeft className="w-6 h-6 text-[#e3b54a]" />Flota</button>
             <OfflineBadge online={online} />
           </div>
-          <div className="flex items-end justify-between mt-2 gap-3">
-            <div className="flex items-end gap-3 min-w-0"><FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} /><div className="min-w-0"><Plate placa={v.placa} big /><p className="sm:hidden mt-1 font-display font-extrabold text-xl nowrap">{fmt(v.kmActual)} <span className="text-xs font-sans font-normal text-zinc-400">km actual</span></p><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div></div>
+          {(() => { const modelo = [v.marca, v.modelo, v.anio].filter(Boolean).join(' '); const dato = (t, val, grande) => <div className="min-w-0 rounded-xl bg-white/[0.07] ring-1 ring-white/10 px-3 py-2"><p className="text-[11px] uppercase tracking-wide text-zinc-400 font-semibold">{t}</p><p className={`${grande ? 'font-display font-extrabold text-xl' : 'font-semibold text-[15px]'} leading-tight truncate`}>{val}</p></div>; return (
+          <div className="sm:hidden mt-2 space-y-3">
+            <div className="flex items-center gap-3">
+              <FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} />
+              <div className="min-w-0 flex-1"><Plate placa={v.placa} big />{(modelo || v.color) && <p className="mt-1.5 text-[15px] font-semibold text-white leading-tight">{modelo}{v.color && <span className="font-normal text-zinc-400">{modelo ? ' · ' : ''}{v.color}</span>}</p>}</div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">{dato('KM actual', fmt(v.kmActual), true)}{dato('Conductor', v.conductor || 'Sin conductor')}</div>
+            {(v.propietario || v.tarjeta) && <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-zinc-400">{v.propietario && <span>Propietario: <b className="text-zinc-200 font-semibold">{v.propietario}</b></span>}{v.tarjeta && v.tarjeta !== v.propietario && <span>Tarjeta a nombre de: <b className="text-zinc-200 font-semibold">{v.tarjeta}</b></span>}</div>}
+          </div>); })()}
+          <div className="hidden sm:flex items-end justify-between mt-2 gap-3">
+            <div className="flex items-end gap-3 min-w-0"><FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} /><div className="min-w-0"><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div></div>
             <div className="hidden sm:block text-right"><p className="text-xs text-zinc-400">KM actual</p><p className="font-display font-extrabold text-2xl nowrap">{fmt(v.kmActual)}</p></div>
           </div>
         </div>
