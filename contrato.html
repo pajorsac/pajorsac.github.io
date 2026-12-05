@@ -116,7 +116,7 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
       '<div class="fila"><span class="mut">Código</span><b>' + esc(d.codigo) + '</b></div>' +
       '<div class="fila"><span class="mut">Vigencia</span><b>' + esc(dia(d.inicio)) + ' al ' + esc(dia(d.fin)) + '</b></div>' +
       '<button class="b" id="bajar">Descargar mi contrato (PDF)</button><p class="err" id="err" role="alert"></p>' +
-      '<p class="mut">Guarde el archivo en su celular. Este enlace funciona mientras dure su contrato.</p></div>';
+      '<p class="mut">Guarde el archivo en su celular. Este enlace funciona por 7 días; si lo necesita después, pídalo en la oficina de PAJOR.</p></div>';
     var b = document.getElementById('bajar');
     b.addEventListener('click', function () {
       b.disabled = true; b.textContent = 'Preparando…';

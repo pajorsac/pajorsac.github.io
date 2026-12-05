@@ -4969,7 +4969,7 @@
         return { token, url: urlEnlace(token), expira };
     }
     const finDeDiaLima = iso => new Date(`${iso}T23:59:00-05:00`).toISOString();
-    // Copia firmada: reutiliza el enlace vigente o crea uno que dura lo que el contrato (+30 días)
+    // Copia firmada: reutiliza el enlace vigente o crea uno nuevo que dura 7 días (el PDF lleva DNI y licencia: si se reenvía, que no quede abierto mucho tiempo)
     async function enviarCopiaConductor(ct, toast) {
         const c = ct.datos.c;
         if (!c.cel)
@@ -4977,8 +4977,8 @@
         const ventana = window.open('', '_blank');
         try {
             const { data: ya } = await sb.from('contrato_enlaces').select('token, expira').eq('contrato_id', ct.id).eq('tipo', 'copia').gt('expira', new Date().toISOString()).order('creado', { ascending: false }).limit(1);
-            const e = ya && ya[0] ? { token: ya[0].token, url: urlEnlace(ya[0].token) } : await crearEnlace(ct, 'copia', finDeDiaLima(fechaISO(new Date(new Date(ct.fin + 'T12:00').getTime() + 30 * DAY))));
-            const txt = `Hola ${c.nombre.split(' ')[0]}, le saludamos de PAJOR SAC. Aquí puede ver y descargar su contrato firmado de la unidad ${ct.placa} (${ct.codigo}):\n${e.url}\n\nGuarde el PDF en su celular. El enlace funciona mientras dure su contrato.`;
+            const e = ya && ya[0] ? { token: ya[0].token, url: urlEnlace(ya[0].token) } : await crearEnlace(ct, 'copia', finDeDiaLima(fechaISO(new Date(Date.now() + 7 * DAY))));
+            const txt = `Hola ${c.nombre.split(' ')[0]}, le saludamos de PAJOR SAC. Aquí puede ver y descargar su contrato firmado de la unidad ${ct.placa} (${ct.codigo}):\n${e.url}\n\nDescargue el PDF y guárdelo en su celular: el enlace funciona 7 días. Si lo necesita después, pídalo en la oficina.`;
             if (ventana)
                 ventana.location.href = waLink(c.cel, txt);
             else
