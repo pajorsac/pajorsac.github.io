@@ -1714,17 +1714,22 @@ function ControlKm({ v, a }) {
     <section className={`rounded-2xl p-4 border-2 ${a.kmEstado === 'rojo' ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-white'}`}>
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <h3 className="font-display font-extrabold flex items-center gap-2"><Gauge className="w-5 h-5 text-[#a87a1c]" />Límite de kilometraje</h3>
-        <span className="text-xs text-slate-600 text-right">{fmt(LIMITE_DIA)} km × días entre revisiones<br />Día de revisión: <b>{dia || 'sin definir'}</b></span>
+        <span className="hidden sm:inline text-xs text-slate-600 text-right">{fmt(LIMITE_DIA)} km × días entre revisiones<br />Día de revisión: <b>{dia || 'sin definir'}</b></span>
+      </div>
+      <div className="sm:hidden mt-2 flex flex-wrap gap-1.5 text-xs">
+        <span className="rounded-lg bg-white/80 ring-1 ring-slate-200 px-2 py-1 text-slate-600">Límite: <b className="text-slate-900">{fmt(LIMITE_DIA)} km por día</b></span>
+        <span className="rounded-lg bg-white/80 ring-1 ring-slate-200 px-2 py-1 text-slate-600">Día de revisión: <b className="text-slate-900">{dia || 'sin definir'}</b></span>
       </div>
       <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 ${COLORS[a.revEstado].card} ${COLORS[a.revEstado].text}`}><CalendarCheck className="w-5 h-5 shrink-0" />
         {a.diasDesdeRev == null ? 'Sin revisiones registradas' : a.tocaHoy ? `Le toca revisión hoy (${dia}). Última: ${fCorta(a.ultimaRev.t)}` : a.diasDesdeRev > 7 ? `Revisión atrasada: ${a.diasDesdeRev} días desde la última (${fCorta(a.ultimaRev.t)})` : `Última revisión: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})`}
       </div>
       {up && (
         <div className="mt-3">
-          <div className="flex justify-between gap-2 text-sm"><span className="font-semibold">Última revisión · {fDM(up.desde)} → {fDM(up.hasta)} ({up.dias} días)</span>{!up.enDia && <span className="text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
+          <p className="sm:hidden text-[11px] uppercase tracking-wide font-semibold text-slate-500">Último periodo revisado</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="font-semibold"><span className="hidden sm:inline">Última revisión · </span><span className="nowrap">{fDM(up.desde)} → {fDM(up.hasta)}</span> <span className="nowrap">({up.dias} días)</span></span>{!up.enDia && <span className="self-center text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
           <p className="mt-1"><span className={`font-display font-extrabold text-3xl ${up.exceso > 0 ? 'text-red-700' : 'text-slate-900'}`}>{fmt(up.km)}</span><span className="text-slate-600 font-semibold"> / {fmt(up.limite)} km</span></p>
           <Barra km={up.km} limite={up.limite} />
-          <p className={`text-sm mt-1 font-semibold ${up.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{up.exceso > 0 ? `🚨 Excedió ${fmt(up.exceso)} km (${fmt(up.km / up.dias)} km/día)` : `Dentro del límite · sobraron ${fmt(-up.exceso)} km (${fmt(up.km / up.dias)} km/día)`}</p>
+          <p className={`text-sm mt-1 font-semibold ${up.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{up.exceso > 0 ? <>🚨 Excedió {fmt(up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></> : <>Dentro del límite · sobraron {fmt(-up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></>}</p>
         </div>
       )}
       {ec && (
