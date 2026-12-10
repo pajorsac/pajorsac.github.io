@@ -579,6 +579,31 @@
         }
         return compressImage(file, max);
     }
+    // Varias hojas: cada página de un PDF (hasta `tope`) o cada foto se vuelve una imagen
+    async function archivoAImagenes(file, max, tope) {
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+            await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+            const lib = window.pdfjsLib;
+            lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+            const out = [];
+            for (let i = 1; i <= Math.min(pdf.numPages, tope); i++) {
+                const pg = await pdf.getPage(i);
+                const v0 = pg.getViewport({ scale: 1 });
+                const vp = pg.getViewport({ scale: max / Math.max(v0.width, v0.height) });
+                const c = document.createElement('canvas');
+                c.width = Math.round(vp.width);
+                c.height = Math.round(vp.height);
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, c.width, c.height);
+                await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+                out.push(c.toDataURL('image/jpeg', 0.82));
+            }
+            return { hojas: out, total: pdf.numPages };
+        }
+        return { hojas: [await compressImage(file, max)], total: 1 };
+    }
     async function copiar(texto) { try {
         await navigator.clipboard.writeText(texto);
         return true;
@@ -5422,6 +5447,11 @@
             encajar(doc, im, 12, 12, W - 24, 297 - 26);
         };
         const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
+        if (Array.isArray(d.juntas) && d.juntas.length) {
+            for (let i = 0; i < d.juntas.length; i++)
+                await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: DNI Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`);
+            return;
+        }
         if (d.dniHoja)
             await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`);
         else if (d.dniA || d.dniR)
@@ -5763,7 +5793,6 @@
         const xml = await zip.file('word/document.xml').async('string');
         return xml.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
     }
-    window.__pruebaAnterior = { extraerConductor, fechaDeTexto }; // solo para las pruebas automáticas
     const ARCH_MAX = 20 * 1024 * 1024;
     async function sha256Archivo(file) { try {
         const b = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
@@ -6161,14 +6190,26 @@
     }
     /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
     const DOCS_COND = [['dniA', 'DNI · frente'], ['dniR', 'DNI · reverso'], ['licA', 'Licencia · frente'], ['licR', 'Licencia · reverso']];
-    const faltaDocCond = d => !(d.dniHoja || (d.dniA && d.dniR)) ? 'Falta el DNI (frente y reverso, o una hoja escaneada).' : !(d.licHoja || (d.licA && d.licR)) ? 'Falta la licencia (frente y reverso, o la licencia electrónica).' : '';
+    const JUNTAS_MAX = 4;
+    const faltaDocCond = d => Array.isArray(d.juntas) ? (!d.juntas.length ? 'Suba las hojas escaneadas con el DNI y la licencia.' : !d.juntasOk ? 'Confirme que en las hojas se ven el DNI y la licencia (frente y reverso).' : '') : !(d.dniHoja || (d.dniA && d.dniR)) ? 'Falta el DNI (frente y reverso, o una hoja escaneada).' : !(d.licHoja || (d.licA && d.licR)) ? 'Falta la licencia (frente y reverso, o la licencia electrónica).' : '';
+    window.__pruebaAnterior = { extraerConductor, fechaDeTexto, faltaDocCond }; // solo para las pruebas automáticas
     function DocsConductor({ docs, setDocs, placa, dni, toast }) {
         const [mDni, setMDni] = useState(docs.dniHoja ? 'hoja' : 'fotos');
         const [mLic, setMLic] = useState(docs.licHoja ? 'hoja' : 'fotos');
         const cambiar = (set, val, quitar) => { set(val); setDocs(d => { const n = { ...d }; quitar.forEach(k => delete n[k]); return n; }); };
         const Tog = ({ val, set, ops, quitar }) => React.createElement("div", { className: "grid grid-cols-2 gap-2" }, ops.map(([k, l]) => React.createElement("button", { key: k, type: "button", onClick: () => k !== val && cambiar(set, k, quitar[k]), className: `min-h-[48px] rounded-xl border-2 px-2 text-sm font-semibold ${val === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l)));
         const F = (k, l, hoja) => React.createElement(DocFoto, { key: k, label: l, hoja: hoja, path: docs[k], placa: placa, clave: `${dni || 'sin-dni'}-${k}`, toast: toast, onChange: pth => setDocs(d => ({ ...d, [k]: pth })) });
+        const juntas = Array.isArray(docs.juntas);
+        const modo = m => { if (m === 'juntas' && !juntas)
+            setDocs(d => { const n = { ...d, juntas: [] }; ['dniA', 'dniR', 'dniHoja', 'licA', 'licR', 'licHoja'].forEach(k => delete n[k]); return n; }); if (m === 'separados' && juntas)
+            setDocs(d => { const n = { ...d }; delete n.juntas; delete n.juntasOk; return n; }); };
+        const Modo = React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [['separados', 'Cada documento por separado'], ['juntas', 'Hojas con DNI y licencia juntos']].map(([k, l]) => React.createElement("button", { key: k, type: "button", "aria-pressed": (k === 'juntas') === juntas, onClick: () => modo(k), className: `min-h-[48px] rounded-xl border-2 px-2 text-sm font-semibold ${(k === 'juntas') === juntas ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l)));
+        if (juntas)
+            return (React.createElement("div", { className: "space-y-4" },
+                Modo,
+                React.createElement(HojasJuntas, { docs: docs, setDocs: setDocs, placa: placa, dni: dni, toast: toast })));
         return (React.createElement("div", { className: "space-y-4" },
+            Modo,
             React.createElement("div", { className: "space-y-2" },
                 React.createElement("p", { className: "font-semibold" }, "DNI"),
                 React.createElement(Tog, { val: mDni, set: setMDni, ops: [['fotos', 'Fotos: frente y reverso'], ['hoja', 'Una hoja escaneada']], quitar: { fotos: ['dniHoja'], hoja: ['dniA', 'dniR'] } }),
@@ -6183,6 +6224,76 @@
                     F('licR', 'Reverso')) : F('licHoja', 'Licencia electrónica del MTC (foto, captura o PDF)', true))));
     }
     const MTC_LINKS = [['Licencia, puntos y papeletas (MTC)', 'https://licencias.mtc.gob.pe/'], ['Récord del conductor (MTC)', 'https://recordconductor.mtc.gob.pe/']];
+    // Hojas escaneadas donde vienen juntos el DNI y la licencia (por ejemplo: una hoja con los frentes y otra con los reversos)
+    function HojasJuntas({ docs, setDocs, placa, dni, toast }) {
+        const hojas = docs.juntas || [];
+        const [prev, setPrev] = useState({});
+        const [busy, setBusy] = useState('');
+        const subir = async (files) => {
+            const lista = Array.from(files || []);
+            if (!lista.length)
+                return;
+            let libres = JUNTAS_MAX - hojas.length;
+            if (libres <= 0)
+                return toast(`Máximo ${JUNTAS_MAX} hojas.`);
+            setBusy('Subiendo…');
+            let sobran = 0;
+            try {
+                for (const f of lista) {
+                    if (libres <= 0) {
+                        sobran++;
+                        continue;
+                    }
+                    const { hojas: imgs, total } = await archivoAImagenes(f, 1900, libres);
+                    if (total > imgs.length)
+                        sobran += total - imgs.length;
+                    for (const data of imgs) {
+                        const blob = await (await fetch(data)).blob();
+                        const pth = `${placa}/docs/${dni || 'sin-dni'}-juntas-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
+                        const up = await sb.storage.from('contratos').upload(pth, blob, { contentType: 'image/jpeg', upsert: false });
+                        if (up.error)
+                            throw up.error;
+                        setPrev(p => ({ ...p, [pth]: data }));
+                        setDocs(d => ({ ...d, juntas: [...(d.juntas || []), pth], juntasOk: false }));
+                        libres--;
+                    }
+                }
+                if (sobran)
+                    toast(`Se guardaron ${JUNTAS_MAX} hojas como máximo; ${sobran} no se agregaron.`);
+            }
+            catch (e) {
+                toast('No se pudo subir. Revise la conexión.');
+            }
+            setBusy('');
+        };
+        const quitar = p => setDocs(d => ({ ...d, juntas: (d.juntas || []).filter(x => x !== p), juntasOk: false }));
+        const mover = (i, k) => setDocs(d => { const a = [...(d.juntas || [])]; const j = i + k; if (j < 0 || j >= a.length)
+            return d; [a[i], a[j]] = [a[j], a[i]]; return { ...d, juntas: a }; });
+        return (React.createElement("div", { className: "space-y-3" },
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Suba las hojas tal como est\u00E1n escaneadas (por ejemplo, una con los frentes del DNI y la licencia, y otra con los reversos). Puede ser un PDF de varias p\u00E1ginas o fotos. Cada hoja va completa al contrato, en este orden."),
+            hojas.length > 0 && React.createElement("div", { className: "grid grid-cols-2 gap-3" }, hojas.map((p, i) => React.createElement("div", { key: p, className: "space-y-1" },
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" },
+                    "Hoja ",
+                    i + 1),
+                React.createElement("div", { className: "h-44 rounded-xl border-2 border-emerald-400 bg-emerald-50 overflow-hidden flex items-center justify-center" }, prev[p] ? React.createElement("img", { src: prev[p], alt: `Hoja ${i + 1}`, className: "w-full h-full object-contain" }) : React.createElement("span", { className: "text-emerald-800 font-semibold text-sm" }, "\u2713 Hoja cargada")),
+                React.createElement("div", { className: "flex flex-wrap gap-x-3 text-xs" },
+                    React.createElement("button", { type: "button", onClick: () => verArchivoContrato(p, toast), className: "underline text-[#a87a1c] min-h-[32px]" }, "Ver"),
+                    i > 0 && React.createElement("button", { type: "button", onClick: () => mover(i, -1), className: "underline min-h-[32px]" }, "Subir"),
+                    i < hojas.length - 1 && React.createElement("button", { type: "button", onClick: () => mover(i, 1), className: "underline min-h-[32px]" }, "Bajar"),
+                    React.createElement("button", { type: "button", onClick: () => quitar(p), className: "underline text-red-700 min-h-[32px]" }, "Quitar"))))),
+            hojas.length < JUNTAS_MAX && React.createElement("label", { className: `min-h-[56px] rounded-xl border-2 border-dashed border-slate-400 bg-slate-50 flex items-center justify-center gap-2 font-semibold cursor-pointer text-sm px-3 text-center ${busy ? 'opacity-60' : ''}` },
+                React.createElement(Camera, { className: "w-5 h-5" }),
+                busy || (hojas.length ? 'Agregar otra hoja (foto o PDF)' : 'Subir las hojas escaneadas (PDF o fotos)'),
+                React.createElement("input", { type: "file", "data-prueba": "hojas-juntas", multiple: true, accept: "image/*,application/pdf", className: "sr-only", disabled: !!busy, onChange: e => { subir(e.target.files); e.target.value = ''; } })),
+            hojas.length > 0 && React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
+                React.createElement("input", { type: "checkbox", checked: !!docs.juntasOk, onChange: e => setDocs(d => ({ ...d, juntasOk: e.target.checked })), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                React.createElement("span", null,
+                    "Revis\u00E9 las hojas: se ven ",
+                    React.createElement("b", null, "el DNI"),
+                    " y ",
+                    React.createElement("b", null, "la licencia"),
+                    ", por los dos lados, y se leen bien."))));
+    }
     function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
         const [prev, setPrev] = useState(null);
         const [busy, setBusy] = useState(false);

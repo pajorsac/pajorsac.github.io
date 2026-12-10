@@ -197,6 +197,7 @@ async function anexosDocs(doc, ct) {
     encajar(doc, im, 12, 12, W - 24, 297 - 26);
   };
   const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
+  if (Array.isArray(d.juntas) && d.juntas.length) { for (let i = 0; i < d.juntas.length; i++) await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: DNI Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`); return; }
   if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, 'ANEXO 1: DNI DEL ARRENDATARIO', sub);
   if (d.licHoja) await hojaEntera(d.licHoja, `ANEXO 2: LICENCIA DE CONDUCIR (ELECTRÓNICA) · ${sub}`); else if (d.licA || d.licR) await dosCaras(d.licA, d.licR, 'ANEXO 2: LICENCIA DE CONDUCIR', sub);
 }
