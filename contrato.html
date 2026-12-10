@@ -48,8 +48,11 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
 <main id="app"><p class="mut">Cargando…</p></main>
 <script>
 (function () {
-  var FN = 'https://hnzckyglkkgiogrucsgs.supabase.co/functions/v1/contrato-publico';
-  var t = new URLSearchParams(location.search).get('t') || '';
+  // cada gerencia tiene su propia base; el enlace dice cuál (sin "b" = base del Sr. Oscar)
+  var BASES = { minaya: 'https://yasbouqlmvvcikhjxpfj.supabase.co' };
+  var q = new URLSearchParams(location.search);
+  var FN = (BASES[q.get('b')] || 'https://hnzckyglkkgiogrucsgs.supabase.co') + '/functions/v1/contrato-publico';
+  var t = q.get('t') || '';
   var app = document.getElementById('app');
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fecha = function (iso) { try { return new Date(iso).toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Lima' }); } catch (e) { return iso; } };

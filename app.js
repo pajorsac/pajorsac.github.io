@@ -66,7 +66,26 @@
     const DAY = 86400000;
     const LIMITE_DIA = 200;
     const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const STORE_KEY = 'pajor_flota_v3';
+    /* ---------- bases de datos por gerencia (totalmente separadas: cada una con sus vehículos, registros, contratos y usuarios) ---------- */
+    const BASES = {
+        oscar: { nombre: 'Sr. Oscar', url: 'https://hnzckyglkkgiogrucsgs.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhuemNreWdsa2tnaW9ncnVjc2dzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MDU2ODgsImV4cCI6MjExMTI4MTY4OH0.AhkqBVcjjyjI6wYhDKpqO_9i3xw63bSrt-n4y94RAX4', sfx: '' },
+        minaya: { nombre: 'Sr. Minaya', url: 'https://yasbouqlmvvcikhjxpfj.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inlhc2JvdXFsbXZ2Y2lraGp4cGZqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTcyNTEsImV4cCI6MjExMjQ5MzI1MX0.MKxlWBHHpRB8MrlpXn7WQzDVkzVUg4Qx5GeFwrfUqjA', sfx: '_minaya' },
+    };
+    const BASE_ID = (() => { try {
+        const b = localStorage.getItem('pajor_base');
+        return BASES[b] ? b : 'oscar';
+    }
+    catch (e) {
+        return 'oscar';
+    } })();
+    const BASE = BASES[BASE_ID];
+    const cambiarBase = id => { if (!BASES[id] || id === BASE_ID)
+        return; try {
+        localStorage.setItem('pajor_base', id);
+        sessionStorage.clear();
+    }
+    catch (e) { } location.reload(); };
+    const STORE_KEY = 'pajor_flota_v3' + BASE.sfx;
     const pad = n => String(n).padStart(2, '0');
     const dayKey = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
     const monthKey = d => dayKey(d).slice(0, 7);
@@ -598,8 +617,11 @@
     }
     /* ---------- exportación Excel ---------- */
     const csvHistorial = db => toCSV([['Fecha', 'Hora', 'Placa', 'Conductor', 'Tipo', 'Categoria', 'Pieza', 'KM', 'Detalle', 'Costo S/', 'Estado'],
-        ...db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => { var _a; return [dayKey(r.fecha), hhmm(r.fecha), r.placa, r.conductor || '', TIPO_LABEL[r.tipo], r.categoria || '', r.pieza || '', (_a = r.km) !== null && _a !== void 0 ? _a : '', detalle(r),
-            r.anulado ? '' : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.anulado ? 'ANULADO: ' + (r.anulado.motivo || '') : r.estado || r.estadoPapeleta || '']; })]);
+        ...db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => {
+            var _a;
+            return [dayKey(r.fecha), hhmm(r.fecha), r.placa, r.conductor || '', TIPO_LABEL[r.tipo], r.categoria || '', r.pieza || '', (_a = r.km) !== null && _a !== void 0 ? _a : '', detalle(r),
+                r.anulado ? '' : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.anulado ? 'ANULADO: ' + (r.anulado.motivo || '') : r.estado || r.estadoPapeleta || ''];
+        })]);
     let excelP = null;
     const cargarExcelJS = () => excelP || (excelP = new Promise((res, rej) => {
         if (window.ExcelJS)
@@ -751,14 +773,14 @@
         return await wb.xlsx.writeBuffer();
     }
     /* ---------- nube (Supabase) ---------- */
-    const SB_URL = 'https://hnzckyglkkgiogrucsgs.supabase.co';
-    const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhuemNreWdsa2tnaW9ncnVjc2dzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MDU2ODgsImV4cCI6MjExMTI4MTY4OH0.AhkqBVcjjyjI6wYhDKpqO_9i3xw63bSrt-n4y94RAX4';
-    const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pajor-auth' } }) : null;
+    const SB_URL = BASE.url;
+    const SB_KEY = BASE.key;
+    const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pajor-auth' + (BASE.sfx ? '-' + BASE_ID : '') } }) : null;
     const DOMINIO_USR = '@usuarios.pajorsac.invalid';
     const aEmailUsr = v => { const t = String(v || '').trim().toLowerCase(); return t.includes('@') ? t : t + DOMINIO_USR; };
     const aUsuario = e => { const t = String(e || ''); return t.endsWith(DOMINIO_USR) ? t.slice(0, -DOMINIO_USR.length) : t; };
     const USR_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/;
-    const CACHE_KEY = 'pajor_cache_v1', OUTBOX_KEY = 'pajor_outbox_v1', ACCESO_KEY = 'pajor_acceso_v1';
+    const CACHE_KEY = 'pajor_cache_v1' + BASE.sfx, OUTBOX_KEY = 'pajor_outbox_v1' + BASE.sfx, ACCESO_KEY = 'pajor_acceso_v1' + BASE.sfx;
     const cacheGet = k => { try {
         const r = localStorage.getItem(k);
         return r ? JSON.parse(r) : null;
@@ -1310,6 +1332,11 @@
             "Sincronizado");
     }
     /* ---------- acceso ---------- */
+    function SelectorBase() {
+        return (React.createElement("div", { className: "mt-5", role: "group", "aria-label": "Gerencia" },
+            React.createElement("p", { className: "text-sm text-zinc-300 mb-1 text-center" }, "Veh\u00EDculos de"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/10" }, Object.entries(BASES).map(([id, b]) => React.createElement("button", { key: id, type: "button", onClick: () => cambiarBase(id), "aria-pressed": id === BASE_ID, className: `min-h-[44px] rounded-lg font-semibold text-sm ${id === BASE_ID ? 'bg-[#ecc35e] text-black' : 'text-zinc-300 hover:text-white'}` }, b.nombre)))));
+    }
     function Login({ online }) {
         const [usr, setUsr] = useState('');
         const [pass, setPass] = useState('');
@@ -1346,7 +1373,8 @@
                 React.createElement("img", { src: LOGO, alt: "Pajor \u2013 Dios gu\u00EDa el camino, nosotros el volante", className: "w-64 mx-auto mt-4 drop-shadow-[0_8px_30px_rgba(212,166,74,.28)]" }),
                 React.createElement("h1", { className: "font-display font-extrabold text-[28px] leading-[1.05] mt-3 text-center chrome" }, "Control de flota"),
                 React.createElement("p", { className: "text-zinc-400 mt-1 text-center text-sm" }, "Uso interno \u00B7 Pajor SAC"),
-                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-6" },
+                React.createElement(SelectorBase, null),
+                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-4" },
                     React.createElement("label", { className: "block" },
                         React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Usuario"),
                         React.createElement("input", { autoComplete: "username", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, value: usr, onChange: e => setUsr(e.target.value), className: inp, placeholder: "ej. oscar" })),
@@ -1366,8 +1394,12 @@
             React.createElement("p", { className: "text-zinc-300 mt-2 max-w-sm mx-auto" },
                 "El usuario ",
                 React.createElement("b", null, aUsuario(email)),
-                " no est\u00E1 habilitado en Pajor SAC. Pida a Gerencia que lo revise."),
-            React.createElement("button", { onClick: () => sb.auth.signOut(), className: "mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold" }, "Salir")));
+                " no est\u00E1 habilitado en la base del ",
+                BASE.nombre,
+                ". Pida a Gerencia que lo revise."),
+            React.createElement("button", { onClick: () => sb.auth.signOut(), className: "mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold" }, "Salir"),
+            React.createElement("div", { className: "max-w-xs mx-auto mt-6" },
+                React.createElement(SelectorBase, null))));
     }
     function CambiarClave({ onClose, toast }) {
         const [p1, setP1] = useState('');
@@ -1492,7 +1524,7 @@
             }
             setBusy(false);
         };
-        const textoAcceso = f => `Acceso Pajor SAC · Control de flota\n${location.origin}\nUsuario: ${(f.usuario || '').trim().toLowerCase()}\nContraseña temporal: ${f.password}\nPuede cambiarla en el menú, opción "Cambiar mi contraseña".`;
+        const textoAcceso = f => `Acceso Pajor SAC · Control de flota · vehículos del ${BASE.nombre}\n${location.origin}\n(Al entrar, elija "${BASE.nombre}")\nUsuario: ${(f.usuario || '').trim().toLowerCase()}\nContraseña temporal: ${f.password}\nPuede cambiarla en el menú, opción "Cambiar mi contraseña".`;
         return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
             React.createElement("div", { className: "flex items-center justify-between gap-2" },
                 React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
@@ -1685,7 +1717,9 @@
                     React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                         React.createElement("img", { src: LOGO, alt: "Pajor", className: "w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" }),
                         React.createElement("div", { className: "min-w-0" },
-                            React.createElement("p", { className: "text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight" }, "Pajor SAC"),
+                            React.createElement("p", { className: "text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight nowrap" },
+                                "Pajor SAC \u00B7 ",
+                                BASE.nombre),
                             React.createElement("h1", { className: "font-display font-extrabold text-lg sm:text-xl chrome leading-tight nowrap" }, "Control de flota"))),
                     React.createElement("div", { className: "flex items-center gap-2" },
                         React.createElement("span", { className: "hidden sm:inline" },
@@ -1704,6 +1738,13 @@
                                 React.createElement("button", { onClick: () => { setMenu(false); api.clave(); }, className: "w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2" },
                                     React.createElement(Lock, { className: "w-4 h-4" }),
                                     "Cambiar mi contrase\u00F1a"),
+                                Object.entries(BASES).filter(([id]) => id !== BASE_ID).map(([id, b]) => React.createElement("button", { key: id, onClick: () => { setMenu(false); if (outbox.length) {
+                                        toast(`Hay ${outbox.length} cambio(s) sin enviar en esta base. Espere a que se envíen antes de cambiar.`);
+                                        return;
+                                    } cambiarBase(id); }, className: "w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2" },
+                                    React.createElement(RefreshCw, { className: "w-4 h-4" }),
+                                    "Ir a los veh\u00EDculos del ",
+                                    b.nombre)),
                                 React.createElement("button", { onClick: () => { setMenu(false); onExit(); }, className: "w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2 text-red-700" },
                                     React.createElement(LogOut, { className: "w-4 h-4" }),
                                     "Cerrar sesi\u00F3n"))))),
@@ -5125,7 +5166,8 @@
     }
     /* ---------- Enlaces temporales para el conductor (página pública contrato.html) ---------- */
     const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
-    const urlEnlace = token => `${location.origin}/contrato.html?t=${token}`;
+    const urlEnlace = token => `${location.origin}/contrato.html?t=${token}${BASE.sfx ? '&b=' + BASE_ID : ''}`;
+    window.__pajorBase = { id: BASE_ID, url: SB_URL, claves: [CACHE_KEY, OUTBOX_KEY, ACCESO_KEY, STORE_KEY], urlEnlace }; // para revisar qué base está activa
     async function crearEnlace(ct, tipo, expira) {
         const token = nuevoToken();
         const email = ((await sb.auth.getUser()).data.user || {}).email || '';
