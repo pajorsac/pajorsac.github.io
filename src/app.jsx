@@ -962,7 +962,7 @@ function SelectorBase() {
 function Login({ online }) {
   const [usr, setUsr] = useState(''); const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(null); const [ver, setVer] = useState(false);
-  const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a Gerencia.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
+  const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a la administración.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
   const submit = async e => {
     e.preventDefault(); setMsg(null);
     if (!sb) return setMsg({ t: 'err', m: 'No se pudo cargar el sistema. Revise su conexión y recargue.' });
@@ -991,7 +991,7 @@ function Login({ online }) {
           {msg && <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{msg.m}</p>}
           <button type="submit" disabled={busy} className="w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60">{busy ? 'Un momento…' : 'Ingresar'}</button>
         </form>
-        <p className="text-xs text-zinc-500 text-center mt-4">¿No tiene usuario u olvidó su contraseña? Pida a Gerencia que se lo asigne.</p>
+        <p className="text-xs text-zinc-500 text-center mt-4">¿No tiene usuario u olvidó su contraseña? Pida a la administración que se lo asigne.</p>
       </div>
     </div>
   );
@@ -1002,7 +1002,7 @@ function NoAutorizado({ email }) {
     <div className="hero min-h-[100dvh] text-white px-5 pt-16 text-center">
       <img src={LOGO} alt="Pajor" className="w-48 mx-auto" />
       <h1 className="font-display font-extrabold text-2xl mt-6">Acceso no autorizado</h1>
-      <p className="text-zinc-300 mt-2 max-w-sm mx-auto">El usuario <b>{aUsuario(email)}</b> no está habilitado en la base del {BASE.nombre}. Pida a Gerencia que lo revise.</p>
+      <p className="text-zinc-300 mt-2 max-w-sm mx-auto">El usuario <b>{aUsuario(email)}</b> no está habilitado en la base del {BASE.nombre}. Pida a la administración que lo revise.</p>
       <button onClick={() => sb.auth.signOut()} className="mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold">Salir</button>
       <div className="max-w-xs mx-auto mt-6"><SelectorBase /></div>
     </div>
@@ -1091,20 +1091,19 @@ function Usuarios({ acceso, toast }) {
   const textoAcceso = f => `Acceso Pajor SAC · Control de flota · vehículos del ${BASE.nombre}\n${location.origin}\n(Al entrar, elija "${BASE.nombre}")\nUsuario: ${(f.usuario || '').trim().toLowerCase()}\nContraseña temporal: ${f.password}\nPuede cambiarla en el menú, opción "Cambiar mi contraseña".`;
   return (
     <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Usuarios con acceso</h2><button onClick={() => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'personal', password: genClave() }); }} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Usuarios con acceso</h2><button onClick={() => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'gerencia', password: genClave() }); }} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
       {!lista ? <p className="text-sm text-slate-500">Cargando…</p> : (
         <div className="divide-y">
           {lista.map(u => { const usr = aUsuario(u.email); const esCorreo = usr.includes('@'); return (
             <div key={u.email} className="py-2 flex flex-wrap items-center gap-2">
               <div className="basis-full sm:basis-0 sm:flex-1 min-w-0 sm:min-w-[170px]"><p className="font-semibold">{u.nombre || usr}</p><p className="text-xs text-slate-500 break-all">Usuario: <b>{usr}</b>{u.email === acceso.email ? ' (usted)' : ''}</p>{esCorreo && <p className="text-xs text-amber-700">Entra con correo. Puede cambiarlo a un usuario simple.</p>}</div>
-              <span className={`text-xs font-bold rounded-full px-2 py-1 ${u.rol === 'gerencia' ? 'bg-black text-[#ecc35e]' : 'bg-slate-100 text-slate-700'}`}>{u.rol === 'gerencia' ? 'Gerencia' : 'Personal'}</span>
               <button onClick={() => { setErr(''); setForm({ accion: 'clave', usuario: u.email, nombre: u.nombre, password: genClave() }); }} className="min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold">Nueva contraseña</button>
               <button onClick={() => { setErr(''); setForm({ accion: 'renombrar', usuario: u.email, nombre: u.nombre, nuevo: esCorreo ? sugerir(u.nombre || usr.split('@')[0]) : usr }); }} className="min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold">Cambiar usuario</button>
               {u.email !== acceso.email && <button onClick={() => setQuitar(u.email)} className="min-h-[40px] px-2 rounded-lg text-red-700 text-xs font-semibold">Quitar</button>}
             </div>); })}
         </div>
       )}
-      <p className="text-xs text-slate-500">Cada persona entra con un usuario y contraseña; no se necesita correo. Gerencia aprueba presupuestos, edita o retira vehículos y administra usuarios. Personal registra revisiones, mantenimientos, combustible e incidencias.</p>
+      <p className="text-xs text-slate-500">Cada persona entra con su propio usuario y contraseña (no se comparte); no se necesita correo. Todos tienen acceso completo y el historial muestra quién hizo cada cambio. </p>
       {form && (
         <Sheet title={form.accion === 'crear' ? 'Agregar usuario' : form.accion === 'renombrar' ? 'Cambiar nombre de usuario' : 'Nueva contraseña'} onClose={() => setForm(null)} icon={Users}>
           {form.hecho ? <>
@@ -1119,7 +1118,6 @@ function Usuarios({ acceso, toast }) {
             {form.accion === 'crear' && <>
               <Field label="Nombre completo"><input value={form.nombre} onChange={e => { const n = e.target.value; setForm(f => ({ ...f, nombre: n, usuario: f.tocado ? f.usuario : sugerir(n) })); }} className={inputCls} placeholder="Ej. Oscar Pajuelo" /></Field>
               <Field label="Usuario" hint="Con este nombre ingresará. Solo minúsculas, números, punto o guion, sin espacios ni tildes."><input value={form.usuario} autoCapitalize="none" onChange={e => setForm({ ...form, usuario: e.target.value.toLowerCase().replace(/\s/g, ''), tocado: true })} className={inputCls + ' font-mono'} placeholder="oscar" /></Field>
-              <Field label="Rol"><select value={form.rol} onChange={e => setForm({ ...form, rol: e.target.value })} className={inputCls}><option value="personal">Personal</option><option value="gerencia">Gerencia</option></select></Field>
             </>}
             {form.accion !== 'crear' && <p className="text-sm text-slate-700">Usuario actual: <b className="break-all">{aUsuario(form.usuario)}</b>{form.nombre ? ' · ' + form.nombre : ''}</p>}
             {form.accion === 'renombrar' && <Field label="Nuevo usuario" hint={form.usuario === acceso.email ? 'Es su propia cuenta: al guardar se cerrará la sesión y deberá ingresar con el nuevo usuario y su misma contraseña.' : 'La contraseña no cambia.'}><input value={form.nuevo} autoCapitalize="none" onChange={e => setForm({ ...form, nuevo: e.target.value.toLowerCase().replace(/\s/g, '') })} className={inputCls + ' font-mono'} /></Field>}
@@ -1176,7 +1174,7 @@ function Buscador({ data, onOpen, q, setQ }) {
 
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
 function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
-  const esGer = acceso && acceso.rol === 'gerencia'; const [menu, setMenu] = useState(false);
+  const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
   const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
   const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
@@ -1222,7 +1220,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
       <header className="bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight nowrap">Pajor SAC · {BASE.nombre}</p><h1 className="font-display font-extrabold text-lg sm:text-xl chrome leading-tight nowrap">Control de flota</h1></div></div>
-          <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{esGer ? 'Gerencia' : 'Personal'}</button>
+          <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>
               <button onClick={() => { setMenu(false); api.clave(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2"><Lock className="w-4 h-4" />Cambiar mi contraseña</button>
@@ -1337,7 +1335,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
 
           <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2">
             <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Lock className="w-5 h-5 text-[#a87a1c]" />Mi cuenta</h2>
-            <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b> · {esGer ? 'Gerencia' : 'Personal'}</p>
+            <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b></p>
             <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={api.clave}><Lock className="w-5 h-5" />Cambiar contraseña</Btn><Btn variant="ghost" className="text-red-700" onClick={onExit}><LogOut className="w-5 h-5" />Cerrar sesión</Btn></div>
           </section>
         </div>}
@@ -1569,7 +1567,7 @@ const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <
 
 /* ---------- ficha del vehículo ---------- */
 function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contratos, recargarContratos }) {
-  const esGer = acceso && acceso.rol === 'gerencia';
+  const esGer = !!(acceso && acceso.autorizado); // sin roles: acceso completo
   const v = db.vehicles.find(x => x.placa === placa);
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
   const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
@@ -1708,7 +1706,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
       }} />}
       {modal && modal.video && <VideoForm v={v} rec={modal.video} online={online} toast={toast} onClose={close} onListo={() => toast('Video guardado en Google Drive')} />}
-      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
+      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} onCorregir={r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
       {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
@@ -2712,9 +2710,9 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
     <Sheet title={`Entrega · ${v.placa}`} onClose={onClose} icon={ArrowLeftRight}>
       <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950">
         <p className="font-semibold">No hay un contrato nuevo firmado para esta unidad.</p>
-        <p className="text-sm mt-1">Cada conductor debe tener su contrato. Primero Gerencia verifica al conductor y firma su contrato en la pestaña <b>Contrato</b>; después la checklist de entrega aparece aquí lista, con el nombre y el celular ya puestos.</p>
+        <p className="text-sm mt-1">Cada conductor debe tener su contrato. Primero se verifica al conductor y firma su contrato en la pestaña <b>Contrato</b>; después la checklist de entrega aparece aquí lista, con el nombre y el celular ya puestos.</p>
       </div>
-      {esGer && <button type="button" onClick={() => setSinCt(true)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline">Registrar la entrega sin contrato en la app (solo Gerencia)</button>}
+      {esGer && <button type="button" onClick={() => setSinCt(true)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline">Registrar la entrega sin contrato en la app</button>}
       <Btn variant="ghost" className="w-full" onClick={() => inicial ? onClose() : setModo(null)}>{inicial ? 'Entendido' : '← Volver'}</Btn>
     </Sheet>
   );
@@ -3023,18 +3021,41 @@ function PhoneInput({ value, onChange }) {
     </div>
   );
 }
-function RenovarDocForm({ v, d, onClose, onSave }) {
+// Documentos cuya fecha se movió hacia atrás en el formulario Editar (necesitan motivo).
+const docsRetrocedidos = (docsAntes, f) => DOC_KEYS.filter(k => { const a = (docsAntes || {})[k]; return a && a !== 'NA' && f[k] && f[k] !== 'NA' && f[k] < a; });
+// Corrección de una fecha de vencimiento mal cargada (p. ej. al importar el Excel): puede ser anterior, pide motivo y guarda el valor de antes.
+function corregirDocFecha(v, key, nombre, fecha, motivo) {
+  const antes = (v.docs || {})[key] || '';
+  if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: 'Indique la fecha correcta de vencimiento.' };
+  if (fecha === antes) return { error: 'La fecha correcta es igual a la que ya figura. No hay nada que corregir.' };
+  if (!motivo || motivo.trim().length < 3) return { error: 'Escriba el motivo de la corrección (queda en el historial).' };
+  const txtAntes = antes && antes !== 'NA' ? fCorta(antes + 'T12:00') : 'sin fecha';
+  return { patch: { docs: { ...(v.docs || {}), [key]: fecha } }, desc: `Corrección de fecha · ${nombre}: vencía ${txtAntes} → ahora ${fCorta(fecha + 'T12:00')} (${motivo.trim()})`, extra: { conductor: v.conductor, docCorreccion: { key, antes, ahora: fecha, motivo: motivo.trim() } } };
+}
+function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
   const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
   const [fecha, setFecha] = useState(''); const [costo, setCosto] = useState(''); const [lugar, setLugar] = useState(''); const [foto, setFoto] = useState(null); const [err, setErr] = useState('');
+  const [corr, setCorr] = useState(false); const [motivo, setMotivo] = useState('');
   const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
   const submit = () => {
+    if (corr) { const r = corregirDocFecha(v, d.key, d.nombre, fecha, motivo); if (r.error) return setErr(r.error); return onCorregir(r); }
     if (!fecha) return setErr('Indique la nueva fecha de vencimiento.');
     if (actual && fecha <= actual) return setErr(`La nueva fecha debe ser posterior al vencimiento actual (${fCorta(actual + 'T12:00')}).`);
     if (costo !== '' && !(Number(costo) >= 0)) return setErr('Costo inválido.');
     onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
   };
   return (
-    <Sheet title={`Actualizar ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
+    <Sheet title={`${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
+      {corr ? <>
+      <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Use esto solo si la fecha que figura está mal (por ejemplo, se cargó mal del Excel). No es una renovación: no suma gasto. En el historial quedan la fecha anterior y el motivo.</div>
+      <p className="text-sm text-slate-600">Fecha que figura ahora: <b>{fCorta(actual + 'T12:00')}</b>.</p>
+      <Field label="Fecha correcta de vencimiento" hint="Puede ser anterior a la actual, incluso ya vencida."><input type="date" value={fecha} onChange={e => { setFecha(e.target.value); setErr(''); }} className={inputCls} /></Field>
+      {fecha && fecha < dayKey(Date.now()) && <p className="text-sm font-semibold text-red-800">Con esta fecha el documento queda VENCIDO y la unidad pasa a rojo.</p>}
+      <Field label="Motivo de la corrección"><input value={motivo} onChange={e => { setMotivo(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: error al importar el Excel" /></Field>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar corrección</Btn>
+      <button type="button" onClick={() => { setCorr(false); setFecha(''); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-slate-600">Volver: ya tengo el documento nuevo</button>
+      </> : <>
       <p className="text-sm text-slate-600">Úselo cuando ya tenga el documento nuevo en mano. {actual ? <>Vencimiento actual: <b>{fCorta(actual + 'T12:00')}</b>.</> : 'Aún no tiene fecha registrada.'}</p>
       <Field label="Nueva fecha de vencimiento" hint={d.key === 'citv' ? `Esta unidad es de uso ${v.uso === 'servicio' ? 'servicio: la revisión técnica es cada 6 meses' : 'particular: la revisión técnica es cada año'}.` : undefined}><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
       <div className="grid grid-cols-2 gap-3">
@@ -3045,6 +3066,8 @@ function RenovarDocForm({ v, d, onClose, onSave }) {
       <p className="text-xs text-slate-500">Queda en el historial del vehículo y, si pone un costo, se suma a sus gastos.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar nueva fecha</Btn>
+      {actual && onCorregir && <button type="button" onClick={() => { setCorr(true); setFecha(''); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]">¿La fecha actual está mal? Corregir fecha</button>}
+      </>}
     </Sheet>
   );
 }
@@ -4004,8 +4027,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
 function EditForm({ v, onClose, onSave, onDelete }) {
   const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
-  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false);
+  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false); const [motivoDocs, setMotivoDocs] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
+  const docsAtras = docsRetrocedidos(v.docs, f);
   const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
   const kmN = Number(f.km); const kmCambio = f.km !== String(v.kmActual);
   const submit = () => {
@@ -4013,6 +4037,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (f.km === '' || isNaN(kmN)) return setErr('KM inválido.');
     if (kmCambio && !motivo.trim()) return setErr('Indique el motivo de la corrección de KM.');
     if (telError(f.telefono)) return setErr(telError(f.telefono));
+    if (docsAtras.length && motivoDocs.trim().length < 3) return setErr('Indique el motivo de la corrección de fechas de documentos.');
     if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === '')) return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
     const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]]));
@@ -4025,7 +4050,8 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (String(patch.diaRevision) !== String(v.diaRevision ?? '')) cambios.push(`Día de revisión: ${patch.diaRevision === '' ? 'sin definir' : DIAS_SEM[patch.diaRevision]}`);
     if (f.uso !== (v.uso || 'particular')) cambios.push(`Uso: ${f.uso === 'servicio' ? 'servicio (taxi)' : 'particular'}`);
     if (kmCambio) cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
-    DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+    DOCS.forEach(([k, n]) => { const antes = (v.docs || {})[k] || ''; if (antes !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : docsAtras.includes(k) ? `${n}: corregido, vencía ${antes} → vence ${docs[k] || 'sin fecha'}` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+    if (docsAtras.length) cambios.push(`Motivo de la corrección de fechas: ${motivoDocs.trim()}`);
     comps.forEach(c => { const o = v.componentes[c.key]; if ((Number(c.frecuencia) || 0) !== (o.frecuencia || 0)) cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia || 0)} km`); const tViejo = o.tiempo ? `${o.tiempo.n}${o.tiempo.u}` : ''; const tNuevo = Number(c.tN) > 0 ? `${Number(c.tN)}${c.tU}` : ''; if (tViejo !== tNuevo) cambios.push(`${c.nombre}: ${tNuevo ? 'o cada ' + tiempoTxt({ n: Number(c.tN), u: c.tU }) : 'sin control por tiempo'}`); if (Number(c.ultimoKm) !== o.ultimoKm) cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
     if (patch.marca !== v.marca || patch.modelo !== v.modelo || String(patch.anio) !== String(v.anio)) cambios.push(`Vehículo: ${patch.marca} ${patch.modelo} ${patch.anio}`);
     onSave(patch, cambios.join(' · '), kmCambio ? kmN : null);
@@ -4054,6 +4080,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
           {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio, uso: f.uso }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio, f.uso); const na = auto || f[k] === 'NA'; return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego ${reglaRT(f.uso).txt}.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={na ? '' : f[k]} disabled={na} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={na} disabled={auto} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
         </div>
       </div>
+      {docsAtras.length > 0 && <Field label="Motivo de la corrección de fechas" hint="Va a poner una fecha anterior a la que figura. El motivo y la fecha de antes quedan en el historial."><input value={motivoDocs} onChange={e => setMotivoDocs(e.target.value)} className={inputCls} placeholder="Ej.: error al importar el Excel" /></Field>}
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-1">Componentes de esta unidad</span>
         <p className="text-xs text-slate-500 mb-2">Las frecuencias aplican solo a {v.placa}. Si pone km y tiempo, avisa con lo que ocurra primero.</p>
@@ -4161,7 +4188,7 @@ function App() {
   }, [userId]);
   const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
   const [contratos, setContratos] = useState(null);
-  const esGerApp = autorizado && acceso.rol === 'gerencia';
+  const esGerApp = autorizado; // sin roles: acceso completo
   const recargarContratos = () => { if (!sb || !esGerApp) return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data) setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
   useEffect(() => { if (esGerApp && online) recargarContratos(); }, [esGerApp, online]);
   useEffect(() => {

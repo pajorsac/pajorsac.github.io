@@ -1343,7 +1343,7 @@
         const [busy, setBusy] = useState(false);
         const [msg, setMsg] = useState(null);
         const [ver, setVer] = useState(false);
-        const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a Gerencia.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
+        const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a la administración.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
         const submit = async (e) => {
             e.preventDefault();
             setMsg(null);
@@ -1385,7 +1385,7 @@
                             React.createElement("button", { type: "button", onClick: () => setVer(!ver), className: "absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] px-3 text-sm text-[#e3b54a] font-semibold" }, ver ? 'Ocultar' : 'Ver'))),
                     msg && React.createElement("p", { className: `text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}` }, msg.m),
                     React.createElement("button", { type: "submit", disabled: busy, className: "w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60" }, busy ? 'Un momento…' : 'Ingresar')),
-                React.createElement("p", { className: "text-xs text-zinc-500 text-center mt-4" }, "\u00BFNo tiene usuario u olvid\u00F3 su contrase\u00F1a? Pida a Gerencia que se lo asigne."))));
+                React.createElement("p", { className: "text-xs text-zinc-500 text-center mt-4" }, "\u00BFNo tiene usuario u olvid\u00F3 su contrase\u00F1a? Pida a la administraci\u00F3n que se lo asigne."))));
     }
     function NoAutorizado({ email }) {
         return (React.createElement("div", { className: "hero min-h-[100dvh] text-white px-5 pt-16 text-center" },
@@ -1396,7 +1396,7 @@
                 React.createElement("b", null, aUsuario(email)),
                 " no est\u00E1 habilitado en la base del ",
                 BASE.nombre,
-                ". Pida a Gerencia que lo revise."),
+                ". Pida a la administraci\u00F3n que lo revise."),
             React.createElement("button", { onClick: () => sb.auth.signOut(), className: "mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold" }, "Salir"),
             React.createElement("div", { className: "max-w-xs mx-auto mt-6" },
                 React.createElement(SelectorBase, null))));
@@ -1530,7 +1530,7 @@
                 React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
                     React.createElement(Users, { className: "w-5 h-5 text-[#a87a1c]" }),
                     "Usuarios con acceso"),
-                React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'personal', password: genClave() }); }, className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'gerencia', password: genClave() }); }, className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                     React.createElement(Plus, { className: "w-4 h-4" }),
                     "Agregar")),
             !lista ? React.createElement("p", { className: "text-sm text-slate-500" }, "Cargando\u2026") : (React.createElement("div", { className: "divide-y" }, lista.map(u => {
@@ -1544,12 +1544,11 @@
                             React.createElement("b", null, usr),
                             u.email === acceso.email ? ' (usted)' : ''),
                         esCorreo && React.createElement("p", { className: "text-xs text-amber-700" }, "Entra con correo. Puede cambiarlo a un usuario simple.")),
-                    React.createElement("span", { className: `text-xs font-bold rounded-full px-2 py-1 ${u.rol === 'gerencia' ? 'bg-black text-[#ecc35e]' : 'bg-slate-100 text-slate-700'}` }, u.rol === 'gerencia' ? 'Gerencia' : 'Personal'),
                     React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'clave', usuario: u.email, nombre: u.nombre, password: genClave() }); }, className: "min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold" }, "Nueva contrase\u00F1a"),
                     React.createElement("button", { onClick: () => { setErr(''); setForm({ accion: 'renombrar', usuario: u.email, nombre: u.nombre, nuevo: esCorreo ? sugerir(u.nombre || usr.split('@')[0]) : usr }); }, className: "min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold" }, "Cambiar usuario"),
                     u.email !== acceso.email && React.createElement("button", { onClick: () => setQuitar(u.email), className: "min-h-[40px] px-2 rounded-lg text-red-700 text-xs font-semibold" }, "Quitar")));
             }))),
-            React.createElement("p", { className: "text-xs text-slate-500" }, "Cada persona entra con un usuario y contrase\u00F1a; no se necesita correo. Gerencia aprueba presupuestos, edita o retira veh\u00EDculos y administra usuarios. Personal registra revisiones, mantenimientos, combustible e incidencias."),
+            React.createElement("p", { className: "text-xs text-slate-500" }, "Cada persona entra con su propio usuario y contrase\u00F1a (no se comparte); no se necesita correo. Todos tienen acceso completo y el historial muestra qui\u00E9n hizo cada cambio. "),
             form && (React.createElement(Sheet, { title: form.accion === 'crear' ? 'Agregar usuario' : form.accion === 'renombrar' ? 'Cambiar nombre de usuario' : 'Nueva contraseña', onClose: () => setForm(null), icon: Users }, form.hecho ? React.createElement(React.Fragment, null,
                 React.createElement("p", { className: "text-emerald-800 font-semibold bg-emerald-50 rounded-lg p-3" }, "Listo. Env\u00EDe estos datos a la persona por WhatsApp u otro medio privado:"),
                 React.createElement("pre", { className: "bg-slate-100 rounded-lg p-3 text-sm whitespace-pre-wrap" }, textoAcceso({ ...form, usuario: aUsuario(form.usuario.includes('@') ? form.usuario : aEmailUsr(form.usuario)) })),
@@ -1565,11 +1564,7 @@
                     React.createElement(Field, { label: "Nombre completo" },
                         React.createElement("input", { value: form.nombre, onChange: e => { const n = e.target.value; setForm(f => ({ ...f, nombre: n, usuario: f.tocado ? f.usuario : sugerir(n) })); }, className: inputCls, placeholder: "Ej. Oscar Pajuelo" })),
                     React.createElement(Field, { label: "Usuario", hint: "Con este nombre ingresar\u00E1. Solo min\u00FAsculas, n\u00FAmeros, punto o guion, sin espacios ni tildes." },
-                        React.createElement("input", { value: form.usuario, autoCapitalize: "none", onChange: e => setForm({ ...form, usuario: e.target.value.toLowerCase().replace(/\s/g, ''), tocado: true }), className: inputCls + ' font-mono', placeholder: "oscar" })),
-                    React.createElement(Field, { label: "Rol" },
-                        React.createElement("select", { value: form.rol, onChange: e => setForm({ ...form, rol: e.target.value }), className: inputCls },
-                            React.createElement("option", { value: "personal" }, "Personal"),
-                            React.createElement("option", { value: "gerencia" }, "Gerencia")))),
+                        React.createElement("input", { value: form.usuario, autoCapitalize: "none", onChange: e => setForm({ ...form, usuario: e.target.value.toLowerCase().replace(/\s/g, ''), tocado: true }), className: inputCls + ' font-mono', placeholder: "oscar" }))),
                 form.accion !== 'crear' && React.createElement("p", { className: "text-sm text-slate-700" },
                     "Usuario actual: ",
                     React.createElement("b", { className: "break-all" }, aUsuario(form.usuario)),
@@ -1639,8 +1634,8 @@
     }
     const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
     function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
-        const esGer = acceso && acceso.rol === 'gerencia';
-        const [menu, setMenu] = useState(false);
+        const esGer = !!(acceso && acceso.autorizado);
+        const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
         const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
         const [modal, setModal] = useState(null);
         const [q, setQ] = useState('');
@@ -1729,7 +1724,7 @@
                         React.createElement("div", { className: "relative" },
                             React.createElement("button", { onClick: () => setMenu(!menu), "aria-expanded": menu, className: "min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5" },
                                 React.createElement(Users, { className: "w-4 h-4" }),
-                                esGer ? 'Gerencia' : 'Personal'),
+                                acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'),
                             menu && React.createElement("div", { className: "absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden" },
                                 React.createElement("p", { className: "px-3 py-2 text-xs text-slate-500 border-b break-all" },
                                     acceso.nombre ? acceso.nombre + ' · ' : '',
@@ -1935,9 +1930,7 @@
                         React.createElement("p", { className: "text-sm text-slate-600" },
                             acceso.nombre ? acceso.nombre + ' · ' : '',
                             "usuario ",
-                            React.createElement("b", null, aUsuario(acceso.email)),
-                            " \u00B7 ",
-                            esGer ? 'Gerencia' : 'Personal'),
+                            React.createElement("b", null, aUsuario(acceso.email))),
                         React.createElement("div", { className: "grid grid-cols-2 gap-2" },
                             React.createElement(Btn, { variant: "ghost", onClick: api.clave },
                                 React.createElement(Lock, { className: "w-5 h-5" }),
@@ -2287,7 +2280,7 @@
             children)); };
     /* ---------- ficha del vehículo ---------- */
     function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contratos, recargarContratos }) {
-        const esGer = acceso && acceso.rol === 'gerencia';
+        const esGer = !!(acceso && acceso.autorizado); // sin roles: acceso completo
         const v = db.vehicles.find(x => x.placa === placa);
         const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
         const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
@@ -2539,7 +2532,7 @@
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
                 } }),
             modal && modal.video && React.createElement(VideoForm, { v: v, rec: modal.video, online: online, toast: toast, onClose: close, onListo: () => toast('Video guardado en Google Drive') }),
-            renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
+            renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }, onCorregir: r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); } }),
             verFoto && React.createElement(VisorFotos, { v: v, vista: verFoto, esGer: esGer, online: online, onClose: () => setVerFoto(null), onCambio: (vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj)
                     fotos[vista] = obj;
                 else
@@ -4200,10 +4193,10 @@
                 React.createElement("div", { className: "rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950" },
                     React.createElement("p", { className: "font-semibold" }, "No hay un contrato nuevo firmado para esta unidad."),
                     React.createElement("p", { className: "text-sm mt-1" },
-                        "Cada conductor debe tener su contrato. Primero Gerencia verifica al conductor y firma su contrato en la pesta\u00F1a ",
+                        "Cada conductor debe tener su contrato. Primero se verifica al conductor y firma su contrato en la pesta\u00F1a ",
                         React.createElement("b", null, "Contrato"),
                         "; despu\u00E9s la checklist de entrega aparece aqu\u00ED lista, con el nombre y el celular ya puestos.")),
-                esGer && React.createElement("button", { type: "button", onClick: () => setSinCt(true), className: "w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline" }, "Registrar la entrega sin contrato en la app (solo Gerencia)"),
+                esGer && React.createElement("button", { type: "button", onClick: () => setSinCt(true), className: "w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline" }, "Registrar la entrega sin contrato en la app"),
                 React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => inicial ? onClose() : setModo(null) }, inicial ? 'Entendido' : '← Volver')));
         // 3) checklist completa
         const titulo = modo === 'entrega' ? `Checklist de entrega · ${persona || 'nuevo conductor'}` : `Checklist de devolución · ${persona}`;
@@ -4823,15 +4816,37 @@
                         React.createElement(Bandera, { iso: "" }),
                         React.createElement("span", { className: "flex-1" }, "Otro pa\u00EDs"))))));
     }
-    function RenovarDocForm({ v, d, onClose, onSave }) {
+    // Documentos cuya fecha se movió hacia atrás en el formulario Editar (necesitan motivo).
+    const docsRetrocedidos = (docsAntes, f) => DOC_KEYS.filter(k => { const a = (docsAntes || {})[k]; return a && a !== 'NA' && f[k] && f[k] !== 'NA' && f[k] < a; });
+    // Corrección de una fecha de vencimiento mal cargada (p. ej. al importar el Excel): puede ser anterior, pide motivo y guarda el valor de antes.
+    function corregirDocFecha(v, key, nombre, fecha, motivo) {
+        const antes = (v.docs || {})[key] || '';
+        if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha))
+            return { error: 'Indique la fecha correcta de vencimiento.' };
+        if (fecha === antes)
+            return { error: 'La fecha correcta es igual a la que ya figura. No hay nada que corregir.' };
+        if (!motivo || motivo.trim().length < 3)
+            return { error: 'Escriba el motivo de la corrección (queda en el historial).' };
+        const txtAntes = antes && antes !== 'NA' ? fCorta(antes + 'T12:00') : 'sin fecha';
+        return { patch: { docs: { ...(v.docs || {}), [key]: fecha } }, desc: `Corrección de fecha · ${nombre}: vencía ${txtAntes} → ahora ${fCorta(fecha + 'T12:00')} (${motivo.trim()})`, extra: { conductor: v.conductor, docCorreccion: { key, antes, ahora: fecha, motivo: motivo.trim() } } };
+    }
+    function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
         const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
         const [fecha, setFecha] = useState('');
         const [costo, setCosto] = useState('');
         const [lugar, setLugar] = useState('');
         const [foto, setFoto] = useState(null);
         const [err, setErr] = useState('');
+        const [corr, setCorr] = useState(false);
+        const [motivo, setMotivo] = useState('');
         const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
         const submit = () => {
+            if (corr) {
+                const r = corregirDocFecha(v, d.key, d.nombre, fecha, motivo);
+                if (r.error)
+                    return setErr(r.error);
+                return onCorregir(r);
+            }
             if (!fecha)
                 return setErr('Indique la nueva fecha de vencimiento.');
             if (actual && fecha <= actual)
@@ -4840,7 +4855,22 @@
                 return setErr('Costo inválido.');
             onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
         };
-        return (React.createElement(Sheet, { title: `Actualizar ${d.nombre} · ${v.placa}`, onClose: onClose, icon: RefreshCw },
+        return (React.createElement(Sheet, { title: `${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`, onClose: onClose, icon: RefreshCw }, corr ? React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" }, "Use esto solo si la fecha que figura est\u00E1 mal (por ejemplo, se carg\u00F3 mal del Excel). No es una renovaci\u00F3n: no suma gasto. En el historial quedan la fecha anterior y el motivo."),
+            React.createElement("p", { className: "text-sm text-slate-600" },
+                "Fecha que figura ahora: ",
+                React.createElement("b", null, fCorta(actual + 'T12:00')),
+                "."),
+            React.createElement(Field, { label: "Fecha correcta de vencimiento", hint: "Puede ser anterior a la actual, incluso ya vencida." },
+                React.createElement("input", { type: "date", value: fecha, onChange: e => { setFecha(e.target.value); setErr(''); }, className: inputCls })),
+            fecha && fecha < dayKey(Date.now()) && React.createElement("p", { className: "text-sm font-semibold text-red-800" }, "Con esta fecha el documento queda VENCIDO y la unidad pasa a rojo."),
+            React.createElement(Field, { label: "Motivo de la correcci\u00F3n" },
+                React.createElement("input", { value: motivo, onChange: e => { setMotivo(e.target.value); setErr(''); }, className: inputCls, placeholder: "Ej.: error al importar el Excel" })),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                React.createElement(Check, { className: "w-5 h-5" }),
+                "Guardar correcci\u00F3n"),
+            React.createElement("button", { type: "button", onClick: () => { setCorr(false); setFecha(''); setErr(''); }, className: "w-full min-h-[44px] text-sm font-semibold underline text-slate-600" }, "Volver: ya tengo el documento nuevo")) : React.createElement(React.Fragment, null,
             React.createElement("p", { className: "text-sm text-slate-600" },
                 "\u00DAselo cuando ya tenga el documento nuevo en mano. ",
                 actual ? React.createElement(React.Fragment, null,
@@ -4859,7 +4889,8 @@
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
                 React.createElement(Check, { className: "w-5 h-5" }),
-                "Guardar nueva fecha")));
+                "Guardar nueva fecha"),
+            actual && onCorregir && React.createElement("button", { type: "button", onClick: () => { setCorr(true); setFecha(''); setErr(''); }, className: "w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]" }, "\u00BFLa fecha actual est\u00E1 mal? Corregir fecha"))));
     }
     const fotoUrls = {};
     function useFotoUrl(path) {
@@ -6589,7 +6620,9 @@
         const [motivo, setMotivo] = useState('');
         const [err, setErr] = useState('');
         const [del, setDel] = useState(false);
+        const [motivoDocs, setMotivoDocs] = useState('');
         const set = k => e => setF({ ...f, [k]: e.target.value });
+        const docsAtras = docsRetrocedidos(v.docs, f);
         const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
         const kmN = Number(f.km);
         const kmCambio = f.km !== String(v.kmActual);
@@ -6603,6 +6636,8 @@
                 return setErr('Indique el motivo de la corrección de KM.');
             if (telError(f.telefono))
                 return setErr(telError(f.telefono));
+            if (docsAtras.length && motivoDocs.trim().length < 3)
+                return setErr('Indique el motivo de la corrección de fechas de documentos.');
             if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === ''))
                 return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
             const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
@@ -6623,8 +6658,10 @@
                 cambios.push(`Uso: ${f.uso === 'servicio' ? 'servicio (taxi)' : 'particular'}`);
             if (kmCambio)
                 cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
-            DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k])
-                cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+            DOCS.forEach(([k, n]) => { const antes = (v.docs || {})[k] || ''; if (antes !== docs[k])
+                cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : docsAtras.includes(k) ? `${n}: corregido, vencía ${antes} → vence ${docs[k] || 'sin fecha'}` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+            if (docsAtras.length)
+                cambios.push(`Motivo de la corrección de fechas: ${motivoDocs.trim()}`);
             comps.forEach(c => { const o = v.componentes[c.key]; if ((Number(c.frecuencia) || 0) !== (o.frecuencia || 0))
                 cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia || 0)} km`); const tViejo = o.tiempo ? `${o.tiempo.n}${o.tiempo.u}` : ''; const tNuevo = Number(c.tN) > 0 ? `${Number(c.tN)}${c.tU}` : ''; if (tViejo !== tNuevo)
                 cambios.push(`${c.nombre}: ${tNuevo ? 'o cada ' + tiempoTxt({ n: Number(c.tN), u: c.tU }) : 'sin control por tiempo'}`); if (Number(c.ultimoKm) !== o.ultimoKm)
@@ -6672,6 +6709,8 @@
                         React.createElement("label", { className: "shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]" },
                             React.createElement("input", { type: "checkbox", className: "w-5 h-5", checked: na, disabled: auto, onChange: e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' }) }),
                             "No aplica"))); }))),
+            docsAtras.length > 0 && React.createElement(Field, { label: "Motivo de la correcci\u00F3n de fechas", hint: "Va a poner una fecha anterior a la que figura. El motivo y la fecha de antes quedan en el historial." },
+                React.createElement("input", { value: motivoDocs, onChange: e => setMotivoDocs(e.target.value), className: inputCls, placeholder: "Ej.: error al importar el Excel" })),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Componentes de esta unidad"),
                 React.createElement("p", { className: "text-xs text-slate-500 mb-2" },
@@ -6832,7 +6871,7 @@
         }, [userId]);
         const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
         const [contratos, setContratos] = useState(null);
-        const esGerApp = autorizado && acceso.rol === 'gerencia';
+        const esGerApp = autorizado; // sin roles: acceso completo
         const recargarContratos = () => { if (!sb || !esGerApp)
             return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data)
             setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
