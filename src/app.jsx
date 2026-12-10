@@ -943,7 +943,7 @@ function OfflineBadge({ online, corto }) {
 function Login({ online }) {
   const [usr, setUsr] = useState(''); const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(null); const [ver, setVer] = useState(false);
-  const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a Gerencia.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
+  const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a la administración.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
   const submit = async e => {
     e.preventDefault(); setMsg(null);
     if (!sb) return setMsg({ t: 'err', m: 'No se pudo cargar el sistema. Revise su conexión y recargue.' });
@@ -971,7 +971,7 @@ function Login({ online }) {
           {msg && <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{msg.m}</p>}
           <button type="submit" disabled={busy} className="w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60">{busy ? 'Un momento…' : 'Ingresar'}</button>
         </form>
-        <p className="text-xs text-zinc-500 text-center mt-4">¿No tiene usuario u olvidó su contraseña? Pida a Gerencia que se lo asigne.</p>
+        <p className="text-xs text-zinc-500 text-center mt-4">¿No tiene usuario u olvidó su contraseña? Pida a la administración que se lo asigne.</p>
       </div>
     </div>
   );
@@ -982,7 +982,7 @@ function NoAutorizado({ email }) {
     <div className="hero min-h-[100dvh] text-white px-5 pt-16 text-center">
       <img src={LOGO} alt="Pajor" className="w-48 mx-auto" />
       <h1 className="font-display font-extrabold text-2xl mt-6">Acceso no autorizado</h1>
-      <p className="text-zinc-300 mt-2 max-w-sm mx-auto">El usuario <b>{aUsuario(email)}</b> no está habilitado en Pajor SAC. Pida a Gerencia que lo revise.</p>
+      <p className="text-zinc-300 mt-2 max-w-sm mx-auto">El usuario <b>{aUsuario(email)}</b> no está habilitado en Pajor SAC. Pida a la administración que lo revise.</p>
       <button onClick={() => sb.auth.signOut()} className="mt-6 min-h-[48px] px-5 rounded-xl bg-white/10 font-semibold">Salir</button>
     </div>
   );
@@ -1070,20 +1070,19 @@ function Usuarios({ acceso, toast }) {
   const textoAcceso = f => `Acceso Pajor SAC · Control de flota\n${location.origin}\nUsuario: ${(f.usuario || '').trim().toLowerCase()}\nContraseña temporal: ${f.password}\nPuede cambiarla en el menú, opción "Cambiar mi contraseña".`;
   return (
     <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Usuarios con acceso</h2><button onClick={() => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'personal', password: genClave() }); }} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Usuarios con acceso</h2><button onClick={() => { setErr(''); setForm({ accion: 'crear', usuario: '', nombre: '', rol: 'gerencia', password: genClave() }); }} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>
       {!lista ? <p className="text-sm text-slate-500">Cargando…</p> : (
         <div className="divide-y">
           {lista.map(u => { const usr = aUsuario(u.email); const esCorreo = usr.includes('@'); return (
             <div key={u.email} className="py-2 flex flex-wrap items-center gap-2">
               <div className="basis-full sm:basis-0 sm:flex-1 min-w-0 sm:min-w-[170px]"><p className="font-semibold">{u.nombre || usr}</p><p className="text-xs text-slate-500 break-all">Usuario: <b>{usr}</b>{u.email === acceso.email ? ' (usted)' : ''}</p>{esCorreo && <p className="text-xs text-amber-700">Entra con correo. Puede cambiarlo a un usuario simple.</p>}</div>
-              <span className={`text-xs font-bold rounded-full px-2 py-1 ${u.rol === 'gerencia' ? 'bg-black text-[#ecc35e]' : 'bg-slate-100 text-slate-700'}`}>{u.rol === 'gerencia' ? 'Gerencia' : 'Personal'}</span>
               <button onClick={() => { setErr(''); setForm({ accion: 'clave', usuario: u.email, nombre: u.nombre, password: genClave() }); }} className="min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold">Nueva contraseña</button>
               <button onClick={() => { setErr(''); setForm({ accion: 'renombrar', usuario: u.email, nombre: u.nombre, nuevo: esCorreo ? sugerir(u.nombre || usr.split('@')[0]) : usr }); }} className="min-h-[40px] px-2 rounded-lg bg-slate-100 text-xs font-semibold">Cambiar usuario</button>
               {u.email !== acceso.email && <button onClick={() => setQuitar(u.email)} className="min-h-[40px] px-2 rounded-lg text-red-700 text-xs font-semibold">Quitar</button>}
             </div>); })}
         </div>
       )}
-      <p className="text-xs text-slate-500">Cada persona entra con un usuario y contraseña; no se necesita correo. Gerencia aprueba presupuestos, edita o retira vehículos y administra usuarios. Personal registra revisiones, mantenimientos, combustible e incidencias.</p>
+      <p className="text-xs text-slate-500">Cada persona entra con su propio usuario y contraseña (no se comparte); no se necesita correo. Todos tienen acceso completo y el historial muestra quién hizo cada cambio. </p>
       {form && (
         <Sheet title={form.accion === 'crear' ? 'Agregar usuario' : form.accion === 'renombrar' ? 'Cambiar nombre de usuario' : 'Nueva contraseña'} onClose={() => setForm(null)} icon={Users}>
           {form.hecho ? <>
@@ -1098,7 +1097,6 @@ function Usuarios({ acceso, toast }) {
             {form.accion === 'crear' && <>
               <Field label="Nombre completo"><input value={form.nombre} onChange={e => { const n = e.target.value; setForm(f => ({ ...f, nombre: n, usuario: f.tocado ? f.usuario : sugerir(n) })); }} className={inputCls} placeholder="Ej. Oscar Pajuelo" /></Field>
               <Field label="Usuario" hint="Con este nombre ingresará. Solo minúsculas, números, punto o guion, sin espacios ni tildes."><input value={form.usuario} autoCapitalize="none" onChange={e => setForm({ ...form, usuario: e.target.value.toLowerCase().replace(/\s/g, ''), tocado: true })} className={inputCls + ' font-mono'} placeholder="oscar" /></Field>
-              <Field label="Rol"><select value={form.rol} onChange={e => setForm({ ...form, rol: e.target.value })} className={inputCls}><option value="personal">Personal</option><option value="gerencia">Gerencia</option></select></Field>
             </>}
             {form.accion !== 'crear' && <p className="text-sm text-slate-700">Usuario actual: <b className="break-all">{aUsuario(form.usuario)}</b>{form.nombre ? ' · ' + form.nombre : ''}</p>}
             {form.accion === 'renombrar' && <Field label="Nuevo usuario" hint={form.usuario === acceso.email ? 'Es su propia cuenta: al guardar se cerrará la sesión y deberá ingresar con el nuevo usuario y su misma contraseña.' : 'La contraseña no cambia.'}><input value={form.nuevo} autoCapitalize="none" onChange={e => setForm({ ...form, nuevo: e.target.value.toLowerCase().replace(/\s/g, '') })} className={inputCls + ' font-mono'} /></Field>}
@@ -1155,7 +1153,7 @@ function Buscador({ data, onOpen, q, setQ }) {
 
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
 function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
-  const esGer = acceso && acceso.rol === 'gerencia'; const [menu, setMenu] = useState(false);
+  const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
   const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
   const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
@@ -1201,7 +1199,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
       <header className="bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight">Pajor SAC</p><h1 className="font-display font-extrabold text-lg sm:text-xl chrome leading-tight nowrap">Control de flota</h1></div></div>
-          <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{esGer ? 'Gerencia' : 'Personal'}</button>
+          <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" />{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>
               <button onClick={() => { setMenu(false); api.clave(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2"><Lock className="w-4 h-4" />Cambiar mi contraseña</button>
@@ -1315,7 +1313,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
 
           <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2">
             <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Lock className="w-5 h-5 text-[#a87a1c]" />Mi cuenta</h2>
-            <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b> · {esGer ? 'Gerencia' : 'Personal'}</p>
+            <p className="text-sm text-slate-600">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario <b>{aUsuario(acceso.email)}</b></p>
             <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={api.clave}><Lock className="w-5 h-5" />Cambiar contraseña</Btn><Btn variant="ghost" className="text-red-700" onClick={onExit}><LogOut className="w-5 h-5" />Cerrar sesión</Btn></div>
           </section>
         </div>}
@@ -1547,7 +1545,7 @@ const Cell = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <
 
 /* ---------- ficha del vehículo ---------- */
 function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contratos, recargarContratos }) {
-  const esGer = acceso && acceso.rol === 'gerencia';
+  const esGer = !!(acceso && acceso.autorizado); // sin roles: acceso completo
   const v = db.vehicles.find(x => x.placa === placa);
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
   const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
@@ -2690,9 +2688,9 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
     <Sheet title={`Entrega · ${v.placa}`} onClose={onClose} icon={ArrowLeftRight}>
       <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950">
         <p className="font-semibold">No hay un contrato nuevo firmado para esta unidad.</p>
-        <p className="text-sm mt-1">Cada conductor debe tener su contrato. Primero Gerencia verifica al conductor y firma su contrato en la pestaña <b>Contrato</b>; después la checklist de entrega aparece aquí lista, con el nombre y el celular ya puestos.</p>
+        <p className="text-sm mt-1">Cada conductor debe tener su contrato. Primero se verifica al conductor y firma su contrato en la pestaña <b>Contrato</b>; después la checklist de entrega aparece aquí lista, con el nombre y el celular ya puestos.</p>
       </div>
-      {esGer && <button type="button" onClick={() => setSinCt(true)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline">Registrar la entrega sin contrato en la app (solo Gerencia)</button>}
+      {esGer && <button type="button" onClick={() => setSinCt(true)} className="w-full min-h-[44px] text-sm font-semibold text-[#a87a1c] underline">Registrar la entrega sin contrato en la app</button>}
       <Btn variant="ghost" className="w-full" onClick={() => inicial ? onClose() : setModo(null)}>{inicial ? 'Entendido' : '← Volver'}</Btn>
     </Sheet>
   );
@@ -4167,7 +4165,7 @@ function App() {
   }, [userId]);
   const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
   const [contratos, setContratos] = useState(null);
-  const esGerApp = autorizado && acceso.rol === 'gerencia';
+  const esGerApp = autorizado; // sin roles: acceso completo
   const recargarContratos = () => { if (!sb || !esGerApp) return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data) setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
   useEffect(() => { if (esGerApp && online) recargarContratos(); }, [esGerApp, online]);
   useEffect(() => {
