@@ -598,8 +598,11 @@
     }
     /* ---------- exportación Excel ---------- */
     const csvHistorial = db => toCSV([['Fecha', 'Hora', 'Placa', 'Conductor', 'Tipo', 'Categoria', 'Pieza', 'KM', 'Detalle', 'Costo S/', 'Estado'],
-        ...db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => { var _a; return [dayKey(r.fecha), hhmm(r.fecha), r.placa, r.conductor || '', TIPO_LABEL[r.tipo], r.categoria || '', r.pieza || '', (_a = r.km) !== null && _a !== void 0 ? _a : '', detalle(r),
-            r.anulado ? '' : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.anulado ? 'ANULADO: ' + (r.anulado.motivo || '') : r.estado || r.estadoPapeleta || '']; })]);
+        ...db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => {
+            var _a;
+            return [dayKey(r.fecha), hhmm(r.fecha), r.placa, r.conductor || '', TIPO_LABEL[r.tipo], r.categoria || '', r.pieza || '', (_a = r.km) !== null && _a !== void 0 ? _a : '', detalle(r),
+                r.anulado ? '' : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : '', r.anulado ? 'ANULADO: ' + (r.anulado.motivo || '') : r.estado || r.estadoPapeleta || ''];
+        })]);
     let excelP = null;
     const cargarExcelJS = () => excelP || (excelP = new Promise((res, rej) => {
         if (window.ExcelJS)
@@ -2498,7 +2501,7 @@
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
                 } }),
             modal && modal.video && React.createElement(VideoForm, { v: v, rec: modal.video, online: online, toast: toast, onClose: close, onListo: () => toast('Video guardado en Google Drive') }),
-            renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); } }),
+            renovar && React.createElement(RenovarDocForm, { v: v, d: renovar, onClose: () => setRenovar(null), onSave: rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }, onCorregir: r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); } }),
             verFoto && React.createElement(VisorFotos, { v: v, vista: verFoto, esGer: esGer, online: online, onClose: () => setVerFoto(null), onCambio: (vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj)
                     fotos[vista] = obj;
                 else
@@ -4782,15 +4785,37 @@
                         React.createElement(Bandera, { iso: "" }),
                         React.createElement("span", { className: "flex-1" }, "Otro pa\u00EDs"))))));
     }
-    function RenovarDocForm({ v, d, onClose, onSave }) {
+    // Documentos cuya fecha se movió hacia atrás en el formulario Editar (necesitan motivo).
+    const docsRetrocedidos = (docsAntes, f) => DOC_KEYS.filter(k => { const a = (docsAntes || {})[k]; return a && a !== 'NA' && f[k] && f[k] !== 'NA' && f[k] < a; });
+    // Corrección de una fecha de vencimiento mal cargada (p. ej. al importar el Excel): puede ser anterior, pide motivo y guarda el valor de antes.
+    function corregirDocFecha(v, key, nombre, fecha, motivo) {
+        const antes = (v.docs || {})[key] || '';
+        if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha))
+            return { error: 'Indique la fecha correcta de vencimiento.' };
+        if (fecha === antes)
+            return { error: 'La fecha correcta es igual a la que ya figura. No hay nada que corregir.' };
+        if (!motivo || motivo.trim().length < 3)
+            return { error: 'Escriba el motivo de la corrección (queda en el historial).' };
+        const txtAntes = antes && antes !== 'NA' ? fCorta(antes + 'T12:00') : 'sin fecha';
+        return { patch: { docs: { ...(v.docs || {}), [key]: fecha } }, desc: `Corrección de fecha · ${nombre}: vencía ${txtAntes} → ahora ${fCorta(fecha + 'T12:00')} (${motivo.trim()})`, extra: { conductor: v.conductor, docCorreccion: { key, antes, ahora: fecha, motivo: motivo.trim() } } };
+    }
+    function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
         const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
         const [fecha, setFecha] = useState('');
         const [costo, setCosto] = useState('');
         const [lugar, setLugar] = useState('');
         const [foto, setFoto] = useState(null);
         const [err, setErr] = useState('');
+        const [corr, setCorr] = useState(false);
+        const [motivo, setMotivo] = useState('');
         const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
         const submit = () => {
+            if (corr) {
+                const r = corregirDocFecha(v, d.key, d.nombre, fecha, motivo);
+                if (r.error)
+                    return setErr(r.error);
+                return onCorregir(r);
+            }
             if (!fecha)
                 return setErr('Indique la nueva fecha de vencimiento.');
             if (actual && fecha <= actual)
@@ -4799,7 +4824,22 @@
                 return setErr('Costo inválido.');
             onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
         };
-        return (React.createElement(Sheet, { title: `Actualizar ${d.nombre} · ${v.placa}`, onClose: onClose, icon: RefreshCw },
+        return (React.createElement(Sheet, { title: `${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`, onClose: onClose, icon: RefreshCw }, corr ? React.createElement(React.Fragment, null,
+            React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" }, "Use esto solo si la fecha que figura est\u00E1 mal (por ejemplo, se carg\u00F3 mal del Excel). No es una renovaci\u00F3n: no suma gasto. En el historial quedan la fecha anterior y el motivo."),
+            React.createElement("p", { className: "text-sm text-slate-600" },
+                "Fecha que figura ahora: ",
+                React.createElement("b", null, fCorta(actual + 'T12:00')),
+                "."),
+            React.createElement(Field, { label: "Fecha correcta de vencimiento", hint: "Puede ser anterior a la actual, incluso ya vencida." },
+                React.createElement("input", { type: "date", value: fecha, onChange: e => { setFecha(e.target.value); setErr(''); }, className: inputCls })),
+            fecha && fecha < dayKey(Date.now()) && React.createElement("p", { className: "text-sm font-semibold text-red-800" }, "Con esta fecha el documento queda VENCIDO y la unidad pasa a rojo."),
+            React.createElement(Field, { label: "Motivo de la correcci\u00F3n" },
+                React.createElement("input", { value: motivo, onChange: e => { setMotivo(e.target.value); setErr(''); }, className: inputCls, placeholder: "Ej.: error al importar el Excel" })),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                React.createElement(Check, { className: "w-5 h-5" }),
+                "Guardar correcci\u00F3n"),
+            React.createElement("button", { type: "button", onClick: () => { setCorr(false); setFecha(''); setErr(''); }, className: "w-full min-h-[44px] text-sm font-semibold underline text-slate-600" }, "Volver: ya tengo el documento nuevo")) : React.createElement(React.Fragment, null,
             React.createElement("p", { className: "text-sm text-slate-600" },
                 "\u00DAselo cuando ya tenga el documento nuevo en mano. ",
                 actual ? React.createElement(React.Fragment, null,
@@ -4818,7 +4858,8 @@
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
                 React.createElement(Check, { className: "w-5 h-5" }),
-                "Guardar nueva fecha")));
+                "Guardar nueva fecha"),
+            actual && onCorregir && React.createElement("button", { type: "button", onClick: () => { setCorr(true); setFecha(''); setErr(''); }, className: "w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]" }, "\u00BFLa fecha actual est\u00E1 mal? Corregir fecha"))));
     }
     const fotoUrls = {};
     function useFotoUrl(path) {
@@ -6547,7 +6588,9 @@
         const [motivo, setMotivo] = useState('');
         const [err, setErr] = useState('');
         const [del, setDel] = useState(false);
+        const [motivoDocs, setMotivoDocs] = useState('');
         const set = k => e => setF({ ...f, [k]: e.target.value });
+        const docsAtras = docsRetrocedidos(v.docs, f);
         const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
         const kmN = Number(f.km);
         const kmCambio = f.km !== String(v.kmActual);
@@ -6561,6 +6604,8 @@
                 return setErr('Indique el motivo de la corrección de KM.');
             if (telError(f.telefono))
                 return setErr(telError(f.telefono));
+            if (docsAtras.length && motivoDocs.trim().length < 3)
+                return setErr('Indique el motivo de la corrección de fechas de documentos.');
             if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === ''))
                 return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
             const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
@@ -6581,8 +6626,10 @@
                 cambios.push(`Uso: ${f.uso === 'servicio' ? 'servicio (taxi)' : 'particular'}`);
             if (kmCambio)
                 cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
-            DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k])
-                cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+            DOCS.forEach(([k, n]) => { const antes = (v.docs || {})[k] || ''; if (antes !== docs[k])
+                cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : docsAtras.includes(k) ? `${n}: corregido, vencía ${antes} → vence ${docs[k] || 'sin fecha'}` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+            if (docsAtras.length)
+                cambios.push(`Motivo de la corrección de fechas: ${motivoDocs.trim()}`);
             comps.forEach(c => { const o = v.componentes[c.key]; if ((Number(c.frecuencia) || 0) !== (o.frecuencia || 0))
                 cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia || 0)} km`); const tViejo = o.tiempo ? `${o.tiempo.n}${o.tiempo.u}` : ''; const tNuevo = Number(c.tN) > 0 ? `${Number(c.tN)}${c.tU}` : ''; if (tViejo !== tNuevo)
                 cambios.push(`${c.nombre}: ${tNuevo ? 'o cada ' + tiempoTxt({ n: Number(c.tN), u: c.tU }) : 'sin control por tiempo'}`); if (Number(c.ultimoKm) !== o.ultimoKm)
@@ -6630,6 +6677,8 @@
                         React.createElement("label", { className: "shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]" },
                             React.createElement("input", { type: "checkbox", className: "w-5 h-5", checked: na, disabled: auto, onChange: e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' }) }),
                             "No aplica"))); }))),
+            docsAtras.length > 0 && React.createElement(Field, { label: "Motivo de la correcci\u00F3n de fechas", hint: "Va a poner una fecha anterior a la que figura. El motivo y la fecha de antes quedan en el historial." },
+                React.createElement("input", { value: motivoDocs, onChange: e => setMotivoDocs(e.target.value), className: inputCls, placeholder: "Ej.: error al importar el Excel" })),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Componentes de esta unidad"),
                 React.createElement("p", { className: "text-xs text-slate-500 mb-2" },

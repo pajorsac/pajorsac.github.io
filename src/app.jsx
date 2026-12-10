@@ -1686,7 +1686,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
       }} />}
       {modal && modal.video && <VideoForm v={v} rec={modal.video} online={online} toast={toast} onClose={close} onListo={() => toast('Video guardado en Google Drive')} />}
-      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} />}
+      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} onCorregir={r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
       {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
@@ -3001,18 +3001,41 @@ function PhoneInput({ value, onChange }) {
     </div>
   );
 }
-function RenovarDocForm({ v, d, onClose, onSave }) {
+// Documentos cuya fecha se movió hacia atrás en el formulario Editar (necesitan motivo).
+const docsRetrocedidos = (docsAntes, f) => DOC_KEYS.filter(k => { const a = (docsAntes || {})[k]; return a && a !== 'NA' && f[k] && f[k] !== 'NA' && f[k] < a; });
+// Corrección de una fecha de vencimiento mal cargada (p. ej. al importar el Excel): puede ser anterior, pide motivo y guarda el valor de antes.
+function corregirDocFecha(v, key, nombre, fecha, motivo) {
+  const antes = (v.docs || {})[key] || '';
+  if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: 'Indique la fecha correcta de vencimiento.' };
+  if (fecha === antes) return { error: 'La fecha correcta es igual a la que ya figura. No hay nada que corregir.' };
+  if (!motivo || motivo.trim().length < 3) return { error: 'Escriba el motivo de la corrección (queda en el historial).' };
+  const txtAntes = antes && antes !== 'NA' ? fCorta(antes + 'T12:00') : 'sin fecha';
+  return { patch: { docs: { ...(v.docs || {}), [key]: fecha } }, desc: `Corrección de fecha · ${nombre}: vencía ${txtAntes} → ahora ${fCorta(fecha + 'T12:00')} (${motivo.trim()})`, extra: { conductor: v.conductor, docCorreccion: { key, antes, ahora: fecha, motivo: motivo.trim() } } };
+}
+function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
   const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
   const [fecha, setFecha] = useState(''); const [costo, setCosto] = useState(''); const [lugar, setLugar] = useState(''); const [foto, setFoto] = useState(null); const [err, setErr] = useState('');
+  const [corr, setCorr] = useState(false); const [motivo, setMotivo] = useState('');
   const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
   const submit = () => {
+    if (corr) { const r = corregirDocFecha(v, d.key, d.nombre, fecha, motivo); if (r.error) return setErr(r.error); return onCorregir(r); }
     if (!fecha) return setErr('Indique la nueva fecha de vencimiento.');
     if (actual && fecha <= actual) return setErr(`La nueva fecha debe ser posterior al vencimiento actual (${fCorta(actual + 'T12:00')}).`);
     if (costo !== '' && !(Number(costo) >= 0)) return setErr('Costo inválido.');
     onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
   };
   return (
-    <Sheet title={`Actualizar ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
+    <Sheet title={`${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
+      {corr ? <>
+      <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Use esto solo si la fecha que figura está mal (por ejemplo, se cargó mal del Excel). No es una renovación: no suma gasto. En el historial quedan la fecha anterior y el motivo.</div>
+      <p className="text-sm text-slate-600">Fecha que figura ahora: <b>{fCorta(actual + 'T12:00')}</b>.</p>
+      <Field label="Fecha correcta de vencimiento" hint="Puede ser anterior a la actual, incluso ya vencida."><input type="date" value={fecha} onChange={e => { setFecha(e.target.value); setErr(''); }} className={inputCls} /></Field>
+      {fecha && fecha < dayKey(Date.now()) && <p className="text-sm font-semibold text-red-800">Con esta fecha el documento queda VENCIDO y la unidad pasa a rojo.</p>}
+      <Field label="Motivo de la corrección"><input value={motivo} onChange={e => { setMotivo(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: error al importar el Excel" /></Field>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar corrección</Btn>
+      <button type="button" onClick={() => { setCorr(false); setFecha(''); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-slate-600">Volver: ya tengo el documento nuevo</button>
+      </> : <>
       <p className="text-sm text-slate-600">Úselo cuando ya tenga el documento nuevo en mano. {actual ? <>Vencimiento actual: <b>{fCorta(actual + 'T12:00')}</b>.</> : 'Aún no tiene fecha registrada.'}</p>
       <Field label="Nueva fecha de vencimiento" hint={d.key === 'citv' ? `Esta unidad es de uso ${v.uso === 'servicio' ? 'servicio: la revisión técnica es cada 6 meses' : 'particular: la revisión técnica es cada año'}.` : undefined}><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
       <div className="grid grid-cols-2 gap-3">
@@ -3023,6 +3046,8 @@ function RenovarDocForm({ v, d, onClose, onSave }) {
       <p className="text-xs text-slate-500">Queda en el historial del vehículo y, si pone un costo, se suma a sus gastos.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar nueva fecha</Btn>
+      {actual && onCorregir && <button type="button" onClick={() => { setCorr(true); setFecha(''); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]">¿La fecha actual está mal? Corregir fecha</button>}
+      </>}
     </Sheet>
   );
 }
@@ -3981,8 +4006,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
 function EditForm({ v, onClose, onSave, onDelete }) {
   const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
-  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false);
+  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false); const [motivoDocs, setMotivoDocs] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
+  const docsAtras = docsRetrocedidos(v.docs, f);
   const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
   const kmN = Number(f.km); const kmCambio = f.km !== String(v.kmActual);
   const submit = () => {
@@ -3990,6 +4016,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (f.km === '' || isNaN(kmN)) return setErr('KM inválido.');
     if (kmCambio && !motivo.trim()) return setErr('Indique el motivo de la corrección de KM.');
     if (telError(f.telefono)) return setErr(telError(f.telefono));
+    if (docsAtras.length && motivoDocs.trim().length < 3) return setErr('Indique el motivo de la corrección de fechas de documentos.');
     if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === '')) return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
     const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
     const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]]));
@@ -4002,7 +4029,8 @@ function EditForm({ v, onClose, onSave, onDelete }) {
     if (String(patch.diaRevision) !== String(v.diaRevision ?? '')) cambios.push(`Día de revisión: ${patch.diaRevision === '' ? 'sin definir' : DIAS_SEM[patch.diaRevision]}`);
     if (f.uso !== (v.uso || 'particular')) cambios.push(`Uso: ${f.uso === 'servicio' ? 'servicio (taxi)' : 'particular'}`);
     if (kmCambio) cambios.push(`KM corregido: ${fmt(v.kmActual)} → ${fmt(kmN)} (${motivo.trim()})`);
-    DOCS.forEach(([k, n]) => { if (((v.docs || {})[k] || '') !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+    DOCS.forEach(([k, n]) => { const antes = (v.docs || {})[k] || ''; if (antes !== docs[k]) cambios.push(docs[k] === 'NA' ? `${n}: no aplica` : docsAtras.includes(k) ? `${n}: corregido, vencía ${antes} → vence ${docs[k] || 'sin fecha'}` : `${n}: vence ${docs[k] || 'sin fecha'}`); });
+    if (docsAtras.length) cambios.push(`Motivo de la corrección de fechas: ${motivoDocs.trim()}`);
     comps.forEach(c => { const o = v.componentes[c.key]; if ((Number(c.frecuencia) || 0) !== (o.frecuencia || 0)) cambios.push(`${c.nombre}: cada ${fmt(c.frecuencia || 0)} km`); const tViejo = o.tiempo ? `${o.tiempo.n}${o.tiempo.u}` : ''; const tNuevo = Number(c.tN) > 0 ? `${Number(c.tN)}${c.tU}` : ''; if (tViejo !== tNuevo) cambios.push(`${c.nombre}: ${tNuevo ? 'o cada ' + tiempoTxt({ n: Number(c.tN), u: c.tU }) : 'sin control por tiempo'}`); if (Number(c.ultimoKm) !== o.ultimoKm) cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
     if (patch.marca !== v.marca || patch.modelo !== v.modelo || String(patch.anio) !== String(v.anio)) cambios.push(`Vehículo: ${patch.marca} ${patch.modelo} ${patch.anio}`);
     onSave(patch, cambios.join(' · '), kmCambio ? kmN : null);
@@ -4031,6 +4059,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
           {DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio, uso: f.uso }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio, f.uso); const na = auto || f[k] === 'NA'; return <Field key={k} label={n} hint={k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego ${reglaRT(f.uso).txt}.`) : undefined}><div className="flex items-center gap-2"><input type="date" value={na ? '' : f[k]} disabled={na} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /><label className="shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]"><input type="checkbox" className="w-5 h-5" checked={na} disabled={auto} onChange={e => setF({ ...f, [k]: e.target.checked ? 'NA' : '' })} />No aplica</label></div></Field>; })}
         </div>
       </div>
+      {docsAtras.length > 0 && <Field label="Motivo de la corrección de fechas" hint="Va a poner una fecha anterior a la que figura. El motivo y la fecha de antes quedan en el historial."><input value={motivoDocs} onChange={e => setMotivoDocs(e.target.value)} className={inputCls} placeholder="Ej.: error al importar el Excel" /></Field>}
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-1">Componentes de esta unidad</span>
         <p className="text-xs text-slate-500 mb-2">Las frecuencias aplican solo a {v.placa}. Si pone km y tiempo, avisa con lo que ocurra primero.</p>
