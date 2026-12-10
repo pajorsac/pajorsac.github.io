@@ -5698,11 +5698,268 @@
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Terminar contrato')));
     }
+    /* ---------- Contrato anterior: firmado en papel antes de usar la app. Se registra una sola vez, sin derrotero (sin firma, checklist ni video) ---------- */
+    const esSubido = c => !!(c && c.datos && c.datos.origen === 'subido');
+    // Lee una fecha escrita en el contrato: "15 de mayo de 2026", "15 días del mes de Mayo de 2026" o "15/05/2026"
+    function fechaDeTexto(t) {
+        const s = norm(t).replace(/setiembre/g, 'septiembre');
+        let m = s.match(/(\d{1,2})\s*(?:dias?\s+)?(?:del?\s+)?(?:mes\s+de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s*(?:de[l]?\s+)?(?:ano\s+)?(\d{4})/);
+        let d, mo, y;
+        if (m) {
+            d = +m[1];
+            mo = MESES_C.indexOf(m[2]) + 1;
+            y = +m[3];
+        }
+        else {
+            m = s.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+            if (!m)
+                return '';
+            d = +m[1];
+            mo = +m[2];
+            y = +m[3];
+        }
+        if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000))
+            return '';
+        return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    // Saca los datos del conductor de un contrato Word con el formato de PAJOR
+    function extraerConductor(txt) {
+        const t = String(txt || '').replace(/\s+/g, ' ');
+        const m = (re, i = 1) => { const x = t.match(re); return x ? x[i].trim().replace(/[.,;]+$/, '') : ''; };
+        const parte = m(/de otra parte\s+(?:don|doña|don\(ña\)|el señor|la señora|señor|señora)?\s*(.+?)\s*,?\s*a quien en lo sucesivo se denominar[áa] EL ARRENDATARIO/i) || m(/de otra parte\s+(.{10,400}?)EL ARRENDATARIO/i);
+        const r = { nombre: '', dni: '', domicilio: '', cel: '', renta: '', garantia: '', inicio: '', fin: '', dia: null };
+        if (parte) {
+            r.nombre = parte.split(/,|\s+identificad|\s+con D\.?N\.?I/i)[0].replace(/^(don|doña|señor|señora)\s+/i, '').trim().toUpperCase();
+            const dni = parte.match(/D\.?\s*N\.?\s*I\.?\s*(?:N\.?\s*[°º.]?\s*)?[:\s]*(\d{8})/i);
+            if (dni)
+                r.dni = dni[1];
+            const dom = parte.match(/domicilio\s+(?:en\s+)?(.+?)(?:,?\s*con n[úu]mero|,?\s*celular|,?\s*tel[ée]fono|,?\s*y con|$)/i);
+            if (dom)
+                r.domicilio = dom[1].trim().replace(/[.,;]+$/, '').toUpperCase();
+            const cel = parte.match(/(?:n[úu]mero telef[óo]nico|celular|tel[ée]fono)\s*(?:N\.?\s*[°º]?\s*)?[:\s]*(9\d{2}\s?\d{3}\s?\d{3})/i);
+            if (cel)
+                r.cel = cel[1].replace(/\s/g, '');
+        }
+        const renta = t.match(/asciende a la suma de\s*S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i) || t.match(/renta[^.]{0,200}?S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i);
+        if (renta)
+            r.renta = renta[1].replace(',', '.');
+        const gar = t.match(/entrega a EL ARRENDADOR la suma de\s*S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i) || t.match(/garant[íi]a[^.]{0,80}?S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i);
+        if (gar)
+            r.garantia = gar[1].replace(',', '.');
+        const fin = t.match(/hasta el d[íi]a\s+(.{6,40}?\d{4})/i);
+        if (fin)
+            r.fin = fechaDeTexto(fin[1]);
+        const lugar = t.match(/(?:a los|al)\s+(\d{1,2}\s+d[íi]as?\s+del\s+mes\s+de\s+[a-záéíóú]+\s+(?:de[l]?\s+)?\d{4})/i);
+        if (lugar)
+            r.inicio = fechaDeTexto(lugar[1]);
+        const dia = t.match(/todos los d[íi]as\s+(lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)/i);
+        if (dia)
+            r.dia = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'].indexOf(norm(dia[1]));
+        return r;
+    }
+    async function textoDocx(file) {
+        await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+        const zip = await window.JSZip.loadAsync(file);
+        const xml = await zip.file('word/document.xml').async('string');
+        return xml.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    }
+    window.__pruebaAnterior = { extraerConductor, fechaDeTexto }; // solo para las pruebas automáticas
+    const ARCH_MAX = 20 * 1024 * 1024;
+    async function sha256Archivo(file) { try {
+        const b = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    catch (e) {
+        return '';
+    } }
+    // Se ofrece solo si la unidad nunca tuvo un contrato en papel registrado y no tiene uno firmado en curso
+    const puedeRegistrarAnterior = (placa, todos) => !(todos || []).some(x => x.placa === placa && (x.estado === 'firmado' || esSubido(x)));
+    function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
+        const hoy = fechaISO(new Date());
+        const f = fichaVacia(v);
+        const [c, setC] = useState({ nombre: v.conductor ? String(v.conductor).toUpperCase() : '', dni: '', cel: v.telefono || '', domicilio: '', renta: '', garantia: '', garEntrega: '', libre: 'dom', nac: '', inicio: '', fin: '', dia: v.diaRevision == null ? '' : String(v.diaRevision) });
+        const [deuda, setDeuda] = useState('');
+        const [deudaNota, setDeudaNota] = useState('');
+        const [enlace, setEnlace] = useState('');
+        const [arch, setArch] = useState(null);
+        const [aviso, setAviso] = useState('');
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState('');
+        const [ponerCond, setPonerCond] = useState(true);
+        const set = k => e => setC({ ...c, [k]: e.target.value });
+        const elegir = async (file) => {
+            if (!file)
+                return;
+            const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+            const e = ext.toLowerCase();
+            if (!['pdf', 'docx', 'jpg', 'jpeg', 'png', 'webp'].includes(e))
+                return setErr('Suba el contrato en PDF, Word (.docx) o foto (JPG o PNG).');
+            if (file.size > ARCH_MAX)
+                return setErr('El archivo pesa más de 20 MB. Redúzcalo o escanéelo en menor calidad.');
+            setErr('');
+            setAviso('');
+            setArch({ file, nombre: file.name, ext: e });
+            if (e === 'docx') {
+                setBusy('Leyendo el contrato…');
+                try {
+                    const r = extraerConductor(await textoDocx(file));
+                    const ll = (a, b) => b !== '' && b != null ? String(b) : a;
+                    setC(x => ({ ...x, nombre: ll(x.nombre, r.nombre), dni: ll(x.dni, r.dni), cel: r.cel ? '+51' + r.cel : x.cel, domicilio: ll(x.domicilio, r.domicilio), renta: ll(x.renta, r.renta), garantia: ll(x.garantia, r.garantia), inicio: ll(x.inicio, r.inicio), fin: ll(x.fin, r.fin), dia: r.dia != null && r.dia >= 0 ? String(r.dia) : x.dia }));
+                    const n = [r.nombre, r.dni, r.cel, r.domicilio, r.renta, r.garantia, r.inicio, r.fin].filter(Boolean).length;
+                    setAviso(`Se completaron ${n} de 8 datos desde el Word. Revíselos con el contrato antes de guardar.`);
+                }
+                catch (x) {
+                    setAviso('No se pudo leer el Word: complete los datos a mano.');
+                }
+                setBusy('');
+            }
+            else
+                setAviso('Los PDF y fotos no se pueden leer solos: complete los datos mirando el contrato.');
+        };
+        const validar = () => {
+            if (!arch)
+                return 'Suba el archivo del contrato firmado.';
+            if (String(c.nombre).trim().split(/\s+/).length < 2)
+                return 'Escriba el nombre completo del conductor.';
+            if (!/^\d{8}$/.test(c.dni))
+                return 'El DNI debe tener 8 dígitos.';
+            if (c.cel && telError(c.cel))
+                return telError(c.cel);
+            if (!(Number(c.renta) > 0))
+                return 'Indique la renta diaria del contrato.';
+            if (c.garantia === '' || !(Number(c.garantia) >= 0))
+                return 'Indique la garantía del contrato (0 si no hay).';
+            if (c.garEntrega !== '' && !(Number(c.garEntrega) >= 0 && Number(c.garEntrega) <= Number(c.garantia)))
+                return 'Lo entregado de garantía no puede ser mayor que la garantía del contrato.';
+            if (!c.inicio)
+                return 'Indique la fecha de inicio del contrato.';
+            if (c.inicio > hoy)
+                return 'La fecha de inicio no puede ser futura: este registro es para contratos ya firmados.';
+            if (!c.fin || c.fin <= c.inicio)
+                return 'La fecha de fin debe ser posterior al inicio.';
+            if (c.nac && !(c.nac < hoy && c.nac > '1930-01-01'))
+                return 'Revise la fecha de nacimiento.';
+            if (deuda !== '' && !(Number(deuda) > 0))
+                return 'La deuda a la fecha debe ser un monto mayor que 0, o déjela vacía.';
+            if (enlace && !/^https:\/\//i.test(enlace.trim()))
+                return 'El enlace de Drive debe empezar con https://';
+            if (!puedeRegistrarAnterior(v.placa, todos))
+                return 'Esta unidad ya tiene un contrato registrado en la app. El contrato anterior se registra una sola vez por unidad.';
+            const otro = (todos || []).find(x => x.estado === 'firmado' && x.datos && x.datos.c && x.datos.c.dni === c.dni);
+            if (otro)
+                return `El DNI ${c.dni} ya tiene un contrato vigente en la unidad ${otro.placa} (${otro.codigo}). Termine ese contrato primero.`;
+            return '';
+        };
+        const guardar = async () => {
+            const e = validar();
+            if (e)
+                return setErr(e);
+            setErr('');
+            setBusy('Subiendo el contrato…');
+            try {
+                const email = (await sb.auth.getUser()).data.user.email;
+                const path = `${v.placa}/anterior-${Date.now()}.${arch.ext}`;
+                const tipo = arch.file.type || (arch.ext === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : arch.ext === 'pdf' ? 'application/pdf' : 'image/' + (arch.ext === 'jpg' ? 'jpeg' : arch.ext));
+                const up = await sb.storage.from('contratos').upload(path, arch.file, { contentType: tipo });
+                if (up.error)
+                    throw up.error;
+                setBusy('Guardando…');
+                const huella = await sha256Archivo(arch.file);
+                const meses = Math.max(1, Math.round((new Date(c.fin + 'T12:00') - new Date(c.inicio + 'T12:00')) / (30.44 * DAY)));
+                const ahora = new Date().toISOString();
+                const nombre = String(c.nombre).trim().replace(/\s+/g, ' ').toUpperCase();
+                const cc = { nombre, dni: c.dni, civil: '', domicilio: String(c.domicilio || '').trim().toUpperCase(), cel: c.cel || '', ref: '', refRel: '', renta: Number(c.renta), garantia: Number(c.garantia), ...(c.garEntrega !== '' ? { garEntrega: Number(c.garEntrega) } : {}), libre: c.libre, ...(c.nac ? { nac: c.nac } : {}), plazo: meses, unidad: 'meses', inicio: c.inicio, dia: c.dia === '' ? (v.diaRevision == null ? 2 : v.diaRevision) : Number(c.dia), horario: f.horario };
+                const datos = { origen: 'subido', u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: cc, km: v.kmActual, docs: {}, archivo: { p: path, nombre: arch.nombre, tipo, sha256: huella }, ...(enlace.trim() ? { driveEnlace: enlace.trim() } : {}), ...(deuda !== '' ? { deudaInicial: { monto: Number(deuda), nota: deudaNota.trim(), fecha: hoy } } : {}), registro: { por: email, fecha: ahora } };
+                const pref = `ANT-${v.placa}-${c.inicio.replace(/-/g, '')}`;
+                const n = (todos || []).filter(x => x.codigo && x.codigo.startsWith(pref)).length + 1;
+                const ins = await sb.from('contratos').insert({ placa: v.placa, codigo: `${pref}-${String(n).padStart(2, '0')}`, estado: 'borrador', datos, inicio: c.inicio, fin: c.fin }).select().single();
+                if (ins.error)
+                    throw ins.error;
+                const marca = { subido: true, por: email, fecha: ahora, nota: 'Firmado en papel antes de usar la app' };
+                const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · DNI ${c.dni}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\nArchivo: ${arch.nombre} (SHA-256 ${huella})\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
+                const fir = await sb.from('contratos').update({ estado: 'firmado', texto, hash: huella, firma_arrendador: marca, firma_arrendatario: marca, drive: { omitido: true, motivo: 'El contrato en papel ya está en Drive' } }).eq('id', ins.data.id).select().single();
+                if (fir.error) {
+                    await sb.from('contratos').delete().eq('id', ins.data.id);
+                    throw fir.error;
+                }
+                if (ponerCond && norm(nombre) !== norm(v.conductor))
+                    api.editVehicle(v.placa, { conductor: nombre, ...(c.cel ? { telefono: c.cel } : {}) }, `Contrato anterior registrado (${fir.data.codigo}): ${nombre} queda como conductor actual.`);
+                onDone(fir.data);
+            }
+            catch (x) {
+                setErr('No se pudo guardar: ' + ((x && x.message) || 'revise su conexión') + '. Intente de nuevo.');
+                setBusy('');
+            }
+        };
+        const nombreDistinto = c.nombre.trim() && v.conductor && norm(c.nombre.trim()) !== norm(v.conductor);
+        return (React.createElement(Sheet, { title: `Registrar contrato anterior · ${v.placa}`, onClose: onClose, icon: FileText },
+            React.createElement("p", { className: "text-sm text-slate-600" },
+                "Para el conductor que ya tiene un ",
+                React.createElement("b", null, "contrato firmado en papel"),
+                " de antes de usar la app. Se registra una sola vez: no pide firmas, checklist ni video, y no se vuelve a subir a Drive. Los contratos nuevos y las renovaciones siguen el proceso normal."),
+            React.createElement("label", { className: `min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${busy ? 'opacity-60' : ''}` },
+                React.createElement(FileText, { className: "w-5 h-5 text-[#a87a1c] shrink-0" }),
+                arch ? `Archivo: ${arch.nombre} (cambiar)` : 'Subir el contrato firmado (PDF, Word o foto)',
+                React.createElement("input", { type: "file", "data-prueba": "anterior-archivo", accept: ".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document", className: "sr-only", disabled: !!busy, onChange: e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; } })),
+            aviso && React.createElement("p", { className: "rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-sm text-amber-950" }, aviso),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Conductor"),
+            React.createElement(Field, { label: "Nombre completo" },
+                React.createElement("input", { value: c.nombre, onChange: set('nombre'), className: inputCls + ' uppercase' })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "DNI" },
+                    React.createElement("input", { inputMode: "numeric", value: c.dni, onChange: e => setC({ ...c, dni: e.target.value.replace(/\D/g, '').slice(0, 8) }), className: inputCls })),
+                React.createElement(Field, { label: "Fecha de nacimiento (opcional)" },
+                    React.createElement("input", { type: "date", value: c.nac, max: hoy, onChange: set('nac'), className: inputCls }))),
+            React.createElement(Field, { label: "Celular (opcional)" },
+                React.createElement(PhoneInput, { value: c.cel, onChange: t => setC(x => ({ ...x, cel: t })) })),
+            React.createElement(Field, { label: "Domicilio (opcional)" },
+                React.createElement("input", { value: c.domicilio, onChange: set('domicilio'), className: inputCls + ' uppercase' })),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Lo que dice el contrato"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Inicio" },
+                    React.createElement("input", { type: "date", value: c.inicio, max: hoy, onChange: set('inicio'), className: inputCls })),
+                React.createElement(Field, { label: "Fin" },
+                    React.createElement("input", { type: "date", value: c.fin, min: c.inicio || undefined, onChange: set('fin'), className: inputCls })),
+                React.createElement(Field, { label: "Renta diaria (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls })),
+                React.createElement(Field, { label: "Garant\u00EDa del contrato (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls }))),
+            React.createElement(Field, { label: "\u00BFCu\u00E1nto entreg\u00F3 de garant\u00EDa? (vac\u00EDo = completa)", hint: "Si dio menos de lo que dice el contrato, escriba lo que entreg\u00F3. Se puede corregir despu\u00E9s." },
+                React.createElement("input", { inputMode: "decimal", value: c.garEntrega, onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls, placeholder: c.garantia || '' })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "D\u00EDa de revisi\u00F3n" },
+                    React.createElement("select", { value: c.dia, onChange: set('dia'), className: inputCls },
+                        React.createElement("option", { value: "" }, "\u2014"),
+                        DIAS_SEM.map((d, i) => React.createElement("option", { key: i, value: String(i) }, d)))),
+                React.createElement(Field, { label: "D\u00EDa libre de la semana" },
+                    React.createElement("select", { value: c.libre, onChange: set('libre'), className: inputCls },
+                        React.createElement("option", { value: "dom" }, "Domingo"),
+                        React.createElement("option", { value: "sab" }, "S\u00E1bado")))),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Opcional"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Debe a la fecha (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: deuda, onChange: e => setDeuda(e.target.value.replace(/[^\d.]/g, '')), className: inputCls, placeholder: "0" })),
+                React.createElement(Field, { label: "Detalle de la deuda" },
+                    React.createElement("input", { value: deudaNota, onChange: e => setDeudaNota(e.target.value), className: inputCls, placeholder: "Ej.: renta atrasada de noviembre" }))),
+            React.createElement(Field, { label: "Enlace de la carpeta en Drive (opcional)" },
+                React.createElement("input", { value: enlace, onChange: e => setEnlace(e.target.value), className: inputCls, placeholder: "https://drive.google.com/\u2026" })),
+            nombreDistinto && React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
+                React.createElement("input", { type: "checkbox", checked: ponerCond, onChange: e => setPonerCond(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                React.createElement("span", null,
+                    "La unidad figura con \u00AB",
+                    v.conductor,
+                    "\u00BB. Poner a ",
+                    React.createElement("b", null, c.nombre.trim().toUpperCase()),
+                    " como conductor actual.")),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: !!busy }, busy || 'Registrar contrato anterior')));
+    }
     /* ---------- Pestaña Contrato del vehículo ---------- */
     function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
+        const [anterior, setAnterior] = useState(false);
         const f = fichaVacia(v);
         const faltan = fichaFaltan(v, f);
         const hoy = fechaISO(new Date());
@@ -5820,10 +6077,13 @@
                                     " \u2192 ",
                                     fCorta(vigente.fin + 'T12:00'),
                                     " \u00B7 ",
-                                    vigente.codigo)),
+                                    vigente.codigo),
+                                esSubido(vigente) && React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, "Contrato en papel (firmado antes de la app)")),
                             React.createElement(Pill, { estado: diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde' }, vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`)),
                         React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" },
-                            vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? React.createElement("span", { className: "min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center" }, "Falta la firma del conductor: se toma del checklist de entrega") : vigente.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.pdf_path, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
+                            vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? React.createElement("span", { className: "min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center" }, "Falta la firma del conductor: se toma del checklist de entrega") : esSubido(vigente) ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.datos.archivo.p, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
+                                React.createElement(FileText, { className: "w-4 h-4" }),
+                                "Ver contrato en papel") : vigente.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.pdf_path, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(FileText, { className: "w-4 h-4" }),
                                 "Ver PDF firmado") : React.createElement("button", { onClick: () => regenerar(vigente), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm" }, "Generar PDF"),
                             vigente.pdf_path && React.createElement(DriveEstado, { c: vigente, onSubir: () => aDrive(vigente) }),
@@ -5840,6 +6100,9 @@
                     React.createElement(Btn, { className: "w-full", onClick: () => nuevo(null) },
                         React.createElement(Plus, { className: "w-5 h-5" }),
                         "Nuevo contrato (nuevo conductor)"),
+                    !vigente && puedeRegistrarAnterior(v.placa, contratos) && React.createElement("button", { onClick: () => online ? setAnterior(true) : toast('Necesita conexión a internet.'), className: "w-full min-h-[48px] px-3 rounded-xl bg-white border-2 border-[#c9962b] text-[#7a5612] font-semibold text-sm inline-flex items-center justify-center gap-2" },
+                        React.createElement(FileText, { className: "w-4 h-4" }),
+                        "Registrar contrato anterior (firmado en papel)"),
                     !online && React.createElement("p", { className: "text-sm text-slate-600" }, "Sin conexi\u00F3n: los contratos necesitan internet."),
                     React.createElement("details", { className: "rounded-xl border border-slate-200 px-3" },
                         React.createElement("summary", { className: "min-h-[44px] flex items-center text-sm font-semibold text-slate-500 cursor-pointer" }, "Pruebas de Google Drive"),
@@ -5872,7 +6135,7 @@
                                     " \u00B7 ",
                                     c.terminado.motivo,
                                     c.terminado.nota ? ` · ${c.terminado.nota}` : '')),
-                            c.pdf_path ? React.createElement(React.Fragment, null,
+                            esSubido(c) ? React.createElement("button", { onClick: () => verArchivoContrato(c.datos.archivo.p, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "En papel") : c.pdf_path ? React.createElement(React.Fragment, null,
                                 React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
                                 React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
             terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => {
@@ -5892,6 +6155,7 @@
                     if (onActa && !yaDevolvio)
                         onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true });
                 } }),
+            anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
             flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
     }
