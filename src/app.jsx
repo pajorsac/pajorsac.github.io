@@ -41,6 +41,7 @@ const Zap = ico(['M13 2 3 14h9l-1 8 10-12h-9l1-8z']);
 const Settings2 = ico(['M20 7h-9', 'M14 17H5', C(17, 17, 3), C(7, 7, 3)]);
 const ExternalLink = ico(['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6']);
 const RefreshCw = ico(['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5']);
+const Upload = ico(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M17 8l-5-5-5 5', 'M12 3v12']);
 const TrendingDown = ico(['m22 17-8.5-8.5-5 5L2 7', 'M16 17h6v-6']);
 const Receipt = ico(['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11']);
 const ArrowLeftRight = ico(['M8 3 4 7l4 4', 'M4 7h16', 'm16 21 4-4-4-4', 'M20 17H4']);
@@ -1665,7 +1666,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
               <div key={d.key} className="flex items-center gap-3 p-3">
                 {(() => { const I = DOC_ICON[d.key] || FileText; return <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border`}><I className="w-5 h-5" /></span>; })()}
                 {(() => { const pill = <Pill estado={d.estado}>{d.pendienteRT ? (d.estado === 'ambar' ? 'Le toca este año' : 'Pendiente') : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`}</Pill>; return <>
-                <div className="flex-1 min-w-0"><p className="font-semibold leading-tight">{d.nombre}</p><p className="text-xs text-slate-600">{d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT} (según el cronograma de su placa)` : d.fecha ? <>Vence <span className="nowrap">{fCorta(d.fecha)}</span></> : 'Sin fecha registrada'}</p><div className="mt-1 sm:hidden">{pill}</div></div>
+                <div className="flex-1 min-w-0"><p className="font-semibold leading-tight">{d.nombre}</p><p className="text-xs text-slate-600">{d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT} (según el cronograma de su placa)` : d.fecha ? <>Vence <span className="nowrap">{fCorta(d.fecha)}</span></> : 'Sin fecha registrada'}</p>{DOC_ARCHIVO[d.key] && d.fecha && (() => { const ar = archivoDoc(db.records, v.placa, d.key); return ar && ar.docArchivo.vence === (v.docs || {})[d.key] ? <a href={ar.docArchivo.url} target="_blank" rel="noopener" className="text-xs font-semibold text-emerald-700 underline inline-flex items-center gap-1"><Check className="w-3.5 h-3.5" />Ver {DOC_ARCHIVO[d.key]} en Drive</a> : <button type="button" onClick={() => setRenovar({ ...d, modo: 'subir' })} className="text-xs font-semibold text-amber-800 underline">Falta subir el {DOC_ARCHIVO[d.key]} · Subir</button>; })()}<div className="mt-1 sm:hidden">{pill}</div></div>
                 <span className="hidden sm:inline-flex">{pill}</span></>; })()}
                 <button onClick={() => setRenovar(d)} aria-label={'Actualizar ' + d.nombre} className="shrink-0 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Actualizar</button>
               </div>
@@ -1722,7 +1723,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
       }} />}
       {modal && modal.video && <VideoForm v={v} rec={modal.video} online={online} toast={toast} onClose={close} onListo={() => toast('Video guardado en Google Drive')} />}
-      {renovar && <RenovarDocForm v={v} d={renovar} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} onCorregir={r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); }} />}
+      {renovar && <RenovarDocForm v={v} d={renovar} modoInicial={renovar.modo} onSubirActual={rec => { api.addRecord(rec); setRenovar(null); toast(`${renovar.nombre} subido a Drive`); }} onClose={() => setRenovar(null)} onSave={rec => { api.addMant(rec); setRenovar(null); toast(`${renovar.nombre} actualizado`); }} onCorregir={r => { api.editVehicle(v.placa, r.patch, r.desc, null, r.extra); setRenovar(null); toast(`Fecha de ${renovar.nombre} corregida`); }} />}
       {verFoto && <VisorFotos v={v} vista={verFoto} esGer={esGer} online={online} onClose={() => setVerFoto(null)} onCambio={(vista, obj, viejo) => { const fotos = { ...(v.fotos || {}) }; if (obj) fotos[vista] = obj; else delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb) sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => {}); toast(obj ? 'Foto guardada' : 'Foto quitada'); }} />}
       {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
@@ -3058,21 +3059,94 @@ function corregirDocFecha(v, key, nombre, fecha, motivo) {
   const txtAntes = antes && antes !== 'NA' ? fCorta(antes + 'T12:00') : 'sin fecha';
   return { patch: { docs: { ...(v.docs || {}), [key]: fecha } }, desc: `Corrección de fecha · ${nombre}: vencía ${txtAntes} → ahora ${fCorta(fecha + 'T12:00')} (${motivo.trim()})`, extra: { conductor: v.conductor, docCorreccion: { key, antes, ahora: fecha, motivo: motivo.trim() } } };
 }
-function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
+// ---------- Documentos en Drive (por ahora solo SOAT): PLACA / PLACA - DOCUMENTOS / SOAT / PLACA - SOAT (emisión) (vencimiento).pdf ----------
+const DOC_ARCHIVO = { soat: 'SOAT' };
+const fAA = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}-${m}-${y.slice(2)}`; };
+const nombreDocArchivo = (placa, key, emision, vence) => `${placa} - ${DOC_ARCHIVO[key]} (${fAA(emision)}) (${fAA(vence)}).pdf`;
+// último archivo subido de ese documento (registro no anulado con docArchivo)
+const archivoDoc = (records, placa, key) => records.filter(r => r.placa === placa && !r.anulado && r.docArchivo && r.docArchivo.key === key).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))[0] || null;
+const MAX_DOC_MB = 8;
+// PDF tal cual; una foto se achica y se pone en una hoja A4 en PDF
+async function aPdfDoc(file) {
+  const esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  let blob;
+  if (esPdf) blob = file;
+  else if (/^image\//.test(file.type)) {
+    const img = await comprimirBlob(file, 2000, 0.85); const url = await aDataUrl(img);
+    const dim = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res([im.width, im.height]); im.onerror = rej; im.src = url; });
+    await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const M = 8, W = 210 - 2 * M, H = 297 - 2 * M, k = Math.min(W / dim[0], H / dim[1]);
+    doc.addImage(url, 'JPEG', M + (W - dim[0] * k) / 2, M, dim[0] * k, dim[1] * k);
+    blob = doc.output('blob');
+  } else throw new Error('El archivo debe ser un PDF o una foto.');
+  if (blob.size > MAX_DOC_MB * 1048576) throw new Error(`El archivo pesa más de ${MAX_DOC_MB} MB. Use uno más liviano.`);
+  const b64 = String(await aDataUrl(blob)).split(',')[1] || '';
+  if (!b64.startsWith('JVBER')) throw new Error('El archivo no es un PDF válido.');
+  return b64;
+}
+function validarDocArchivo({ file, emision, vence }) {
+  if (!file) return 'Suba el SOAT: es obligatorio (PDF o foto).';
+  if (!emision) return 'Indique la fecha de emisión del SOAT.';
+  if (!vence) return 'Indique la fecha de vencimiento.';
+  if (emision >= vence) return 'La fecha de emisión debe ser anterior al vencimiento.';
+  return '';
+}
+// sube a Drive por la función segura "drive" y devuelve lo que se guarda en el registro
+async function subirDocArchivo(v, key, file, emision, vence) {
+  if (!navigator.onLine) throw new Error('Se necesita internet para subir el SOAT a Drive.');
+  const base64 = await aPdfDoc(file);
+  const { data: d, error } = await sb.functions.invoke('documentos', { body: { accion: 'documento', doc: key, placa: v.placa, emision, vence, base64 } });
+  if (error) { let m = 'No se pudo guardar en Google Drive'; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+  if (!d || !d.url) throw new Error('Drive no devolvió el enlace del archivo. Intente de nuevo.');
+  return { key, id: d.id, url: d.url, carpeta: d.carpeta || '', nombre: d.nombre || nombreDocArchivo(v.placa, key, emision, vence), emision, vence, subido: new Date().toISOString() };
+}
+function ArchivoDocInput({ file, onChange }) {
+  return (
+    <div>
+      <span className="block text-sm font-semibold text-slate-700 mb-1">Archivo del SOAT (obligatorio)</span>
+      <label className="min-h-[52px] rounded-xl border-2 border-dashed border-slate-400 flex items-center justify-center gap-2 font-semibold text-slate-700 cursor-pointer bg-slate-50 px-3 text-center">
+        <Upload className="w-5 h-5 shrink-0" /><span className="break-all">{file ? file.name : 'Elegir PDF o tomar foto'}</span>
+        <input type="file" accept="application/pdf,image/*" aria-label="Archivo del SOAT" className="sr-only" onChange={e => onChange(e.target.files && e.target.files[0] || null)} />
+      </label>
+      <p className="text-xs text-slate-500 mt-1">Va a Google Drive: {'PLACA - DOCUMENTOS › SOAT'}. Si es foto, se convierte en PDF.</p>
+    </div>
+  );
+}
+function RenovarDocForm({ v, d, onClose, onSave, onCorregir, onSubirActual, modoInicial }) {
+  const conArchivo = !!DOC_ARCHIVO[d.key];
+  const [modo, setModo] = useState(modoInicial || 'renovar'); const [file, setFile] = useState(null); const [emision, setEmision] = useState(''); const [busy, setBusy] = useState(false);
   const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
   const [fecha, setFecha] = useState(''); const [costo, setCosto] = useState(''); const [lugar, setLugar] = useState(''); const [foto, setFoto] = useState(null); const [err, setErr] = useState('');
   const [corr, setCorr] = useState(false); const [motivo, setMotivo] = useState('');
   const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
-  const submit = () => {
+  const subirActual = async () => {
+    const e = validarDocArchivo({ file, emision, vence: actual }); if (e) return setErr(e);
+    setBusy(true); setErr('');
+    try { const docArchivo = await subirDocArchivo(v, d.key, file, emision, actual); setBusy(false); onSubirActual({ id: uid(), tipo: 'ajuste', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), descripcion: `${d.nombre} subido a Drive · emisión ${fCorta(emision + 'T12:00')} · vence ${fCorta(actual + 'T12:00')}`, docArchivo, docEmision: emision }); }
+    catch (x) { setBusy(false); setErr(x.message || String(x)); }
+  };
+  const submit = async () => {
+    if (busy) return;
     if (corr) { const r = corregirDocFecha(v, d.key, d.nombre, fecha, motivo); if (r.error) return setErr(r.error); return onCorregir(r); }
     if (!fecha) return setErr('Indique la nueva fecha de vencimiento.');
     if (actual && fecha <= actual) return setErr(`La nueva fecha debe ser posterior al vencimiento actual (${fCorta(actual + 'T12:00')}).`);
     if (costo !== '' && !(Number(costo) >= 0)) return setErr('Costo inválido.');
-    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
+    if (conArchivo) { const e = validarDocArchivo({ file, emision, vence: fecha }); if (e) return setErr(e); }
+    let docArchivo = null;
+    if (conArchivo) { setBusy(true); setErr(''); try { docArchivo = await subirDocArchivo(v, d.key, file, emision, fecha); } catch (e) { setBusy(false); return setErr(e.message || String(e)); } setBusy(false); }
+    onSave({ ...(docArchivo ? { docArchivo, docEmision: emision } : {}), id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
   };
   return (
     <Sheet title={`${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`} onClose={onClose} icon={RefreshCw}>
-      {corr ? <>
+      {modo === 'subir' && !corr ? <>
+      <p className="text-sm text-slate-600">Suba el {d.nombre} que ya está vigente (vence el <b>{fCorta(actual + 'T12:00')}</b>). No cambia la fecha ni suma gasto.</p>
+      <ArchivoDocInput file={file} onChange={f => { setFile(f); setErr(''); }} />
+      <Field label="Fecha de emisión"><input type="date" value={emision} max={actual} onChange={e => { setEmision(e.target.value); setErr(''); }} className={inputCls} /></Field>
+      {err && <p className="text-red-700 font-semibold">{err}</p>}
+      <Btn className="w-full text-lg" onClick={subirActual} disabled={busy}><Upload className="w-5 h-5" />{busy ? 'Subiendo a Drive…' : 'Subir a Drive'}</Btn>
+      <button type="button" onClick={() => { setModo('renovar'); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-slate-600">Volver: es un SOAT nuevo</button>
+      </> : corr ? <>
       <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Use esto solo si la fecha que figura está mal (por ejemplo, se cargó mal del Excel). No es una renovación: no suma gasto. En el historial quedan la fecha anterior y el motivo.</div>
       <p className="text-sm text-slate-600">Fecha que figura ahora: <b>{fCorta(actual + 'T12:00')}</b>.</p>
       <Field label="Fecha correcta de vencimiento" hint="Puede ser anterior a la actual, incluso ya vencida."><input type="date" value={fecha} onChange={e => { setFecha(e.target.value); setErr(''); }} className={inputCls} /></Field>
@@ -3088,10 +3162,14 @@ function RenovarDocForm({ v, d, onClose, onSave, onCorregir }) {
         <Field label="Costo (opcional)"><input inputMode="decimal" value={costo} onChange={e => setCosto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} placeholder="S/" /></Field>
         <Field label="Dónde se tramitó (opcional)"><input value={lugar} onChange={e => setLugar(e.target.value)} className={inputCls} placeholder={d.key === 'soat' ? 'Aseguradora' : 'Centro / taller'} /></Field>
       </div>
-      <PhotoInput label="Foto del documento (opcional)" value={foto} onChange={setFoto} />
+      {conArchivo ? <>
+      <Field label="Fecha de emisión"><input type="date" value={emision} onChange={e => { setEmision(e.target.value); setErr(''); }} className={inputCls} /></Field>
+      <ArchivoDocInput file={file} onChange={f => { setFile(f); setErr(''); }} />
+      </> : <PhotoInput label="Foto del documento (opcional)" value={foto} onChange={setFoto} />}
       <p className="text-xs text-slate-500">Queda en el historial del vehículo y, si pone un costo, se suma a sus gastos.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar nueva fecha</Btn>
+      <Btn className="w-full text-lg" onClick={submit} disabled={busy}><Check className="w-5 h-5" />{busy ? 'Subiendo a Drive…' : 'Guardar nueva fecha'}</Btn>
+      {conArchivo && actual && onSubirActual && <button type="button" onClick={() => { setModo('subir'); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]">¿Solo quiere subir el SOAT vigente? Subir SOAT actual</button>}
       {actual && onCorregir && <button type="button" onClick={() => { setCorr(true); setFecha(''); setErr(''); }} className="w-full min-h-[44px] text-sm font-semibold underline text-[#a87a1c]">¿La fecha actual está mal? Corregir fecha</button>}
       </>}
     </Sheet>
