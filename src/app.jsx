@@ -4411,17 +4411,45 @@ function TarjetaPropiedadSubir({ onDatos }) {
 }
 window.__pruebaTarjeta = { datosCodigoTarjeta, datosTextoTarjeta, unirTarjeta }; // solo para las pruebas automáticas
 
+/* Evita vehículos repetidos: misma placa (activa o retirada), mismo N.º de motor o mismo N.º de serie (VIN) */
+const normNum = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function buscarDuplicado(lista, { placa, motor, serie }) {
+  const m = normNum(motor), se = normNum(serie);
+  for (const v of lista || []) {
+    if (v.placa === placa) return v.activo === false ? `La placa ${placa} fue retirada de la flota. No se puede agregar de nuevo.` : 'Esa placa ya existe.';
+  }
+  for (const v of lista || []) {
+    const fi = v.ficha || {}; const ret = v.activo === false ? ' (retirada de la flota)' : '';
+    if (m && normNum(fi.motor) === m) return `Ese N.º de motor ya es de la unidad ${v.placa}${ret}. Revise la placa: puede ser el mismo vehículo.`;
+    if (se && normNum(fi.serie) === se) return `Ese N.º de serie (VIN) ya es de la unidad ${v.placa}${ret}. Revise la placa: puede ser el mismo vehículo.`;
+  }
+  return '';
+}
+if (typeof window !== 'undefined') window.__pruebaDuplicado = { buscarDuplicado };
 function AltaForm({ db, onClose, onSave }) {
   const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', motor: '', serie: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
   const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie]].forEach(([k, val]) => { if (val) y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie].filter(Boolean).length; };
   const [err, setErr] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
-  const submit = () => {
+  const [revisando, setRevisando] = useState(false);
+  const submit = async () => {
+    if (revisando) return;
     const placa = normPlaca(f.placa);
     if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(placa)) return setErr('Placa inválida. Formato: ABC-123.');
-    if (db.vehicles.some(v => v.placa === placa)) return setErr('Esa placa ya existe.');
     if (!f.marca || !f.modelo) return setErr('Complete marca y modelo.');
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
+    const dupLocal = buscarDuplicado(db.vehicles, { placa, motor: f.motor, serie: f.serie });
+    if (dupLocal) return setErr(dupLocal);
+    if (sb) {
+      // se revisa en la base (incluye retiradas y lo que otra persona acaba de agregar)
+      if (!navigator.onLine) return setErr('Se necesita internet para agregar un vehículo (para revisar que no esté repetido).');
+      setRevisando(true); setErr('');
+      let r; try { r = await sb.from('vehiculos').select('placa,activo,ficha'); } catch (e) { r = { error: e }; }
+      setRevisando(false);
+      if (!r || r.error) return setErr('No se pudo revisar si el vehículo ya existe. Revise su internet e intente otra vez.');
+      const dup = buscarDuplicado(r.data || [], { placa, motor: f.motor, serie: f.serie });
+      if (dup) return setErr(dup);
+    }
     const km = Number(f.km); const hoy = new Date().toISOString();
     onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
@@ -4452,7 +4480,7 @@ function AltaForm({ db, onClose, onSave }) {
       </div>
       <p className="text-xs text-slate-500">El alta cuenta como primera revisión. Los 5 componentes se crean con sus frecuencias estándar desde el KM actual; ajústelos con Editar vehículo.</p>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={submit}><Plus className="w-5 h-5" />Agregar a la flota</Btn>
+      <Btn className="w-full text-lg" onClick={submit}><Plus className="w-5 h-5" />{revisando ? "Revisando que no esté repetido…" : "Agregar a la flota"}</Btn>
     </Sheet>
   );
 }
