@@ -456,7 +456,7 @@ function compressImage(file, max = 520) {
   });
 }
 // Foto o PDF escaneado → imagen JPEG (de un PDF se toma la primera hoja)
-async function archivoAImagen(file, max) {
+async function archivoAImagen(file, max, png = false) {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
     await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
     const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -464,7 +464,7 @@ async function archivoAImagen(file, max) {
     const v0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: max / Math.max(v0.width, v0.height) });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-    await pg.render({ canvasContext: ctx, viewport: vp }).promise; return c.toDataURL('image/jpeg', 0.82);
+    await pg.render({ canvasContext: ctx, viewport: vp }).promise; return png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.82);
   }
   return compressImage(file, max);
 }
@@ -4358,19 +4358,25 @@ function datosTextoTarjeta(txt) {
     marca: limpia(val(/\bMarca\s*[:;.,1]?\s*(.+?)(?:\s+A[ñn]o\b|$)/i)),
     modelo: limpia(val(/(?<!A[ñn]o\s{0,3})\bMod[oe]l[oe]\s*[:;.,1i]?\s*(.+?)(?:\s+A[ñn]o\b|\s+Versi|$)/i)),
     color: limpia(val(/\bColou?r(?:es)?\s*[:;.,1]?\s*([A-Za-zÁÉÍÓÚÑáéíóúñ ]+?)(?:\s+A[ñn]o\b|\s+N[úu]m|$)/i)),
-    anio: val(/A[ñn]o\s*(?:Modelo|Mod\.?|Fab\w*\.?|de Fab\w*)?\s*[:;.,1]?\s*((?:19|20)\d{2})\b/i),
+    anio: val(/A[ñn]o\s*(?:de Modelo|Modelo|Mod\.?|Fab\w*\.?|de Fab\w*)?\s*[:;.,1]?\s*((?:19|20)\d{2})\b/i),
     motor: limpia(val(/N[úu]mero de Motor\s*[^A-Za-z0-9]*\s*([A-Z0-9]{6,})/i) || val(/\bMotor\s*[:;.,£]?\s*([A-Z0-9]{6,})/i)),
     serie: limpia(val(/N[úu]mero de Serie\s*[:;.,]?\s*([A-Z0-9]{8,})/i) || val(/\bSerie\s*[:;.,]?\s*([A-Z0-9]{8,})/i)),
     categoria: limpia(val(/Categor[íi]a\s*[:;.,]?\s*([A-Z0-9]{1,3})\b/i)),
   };
   const pl = String(txt || '').match(/\b([A-Z0-9]{3})-(\d{3})\b/); r.placa = pl ? `${pl[1]}-${pl[2]}` : '';
+  // Consulta Vehicular de SUNARP: "PLACA VIGENTE: ADQ376" / "Nº PLACA: ADQ376" (sin guion); nunca la "PLACA ANTERIOR"
+  if (!r.placa) { const pv = val(/PLACA VIGENTE\s*[:;.]?\s*([A-Z0-9]{3}-?[A-Z0-9]{3})\b/i) || val(/^\S{0,3}\s*PLACA\s*[:;.]\s*([A-Z0-9]{3}-?[A-Z0-9]{3})\b/i); if (pv) r.placa = normPlaca(pv); }
+  // Propietario(s): en la misma línea o en la siguiente
+  const ip = L.findIndex(l => /^PROPIETARIO/i.test(l));
+  if (ip >= 0) { const mismo = L[ip].replace(/^PROPIETARIO\S*\s*[:;.]?\s*/i, ''); const prop = mismo || L[ip + 1] || ''; if (prop && !/^\d{1,2}\/\d{1,2}\/\d{4}/.test(prop)) r.propietario = prop.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9 ,.&\-]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+  r.consulta = /Consulta\s*Vehicular|DATOS DEL VEH[ÍI]CULO|PLACA VIGENTE/i.test(String(txt || ''));
   return r;
 }
 // Junta las dos lecturas: el código de barras es exacto y manda en placa, marca, motor y serie
 const unirTarjeta = (cod, tx) => ({ ...tx, ...(cod ? { placa: cod.placa, marca: cod.marca || tx.marca, motor: cod.motor || tx.motor, serie: cod.serie || tx.serie, partida: cod.partida } : {}), porCodigo: !!cod });
 async function leerTarjetaPropiedad(file, onPaso) {
   onPaso('Abriendo la tarjeta…');
-  const url = await archivoAImagen(file, 2200);
+  const url = await archivoAImagen(file, 2200, true); // PDF sin compresión: el texto se lee mejor
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
   let cod = null;
@@ -4386,7 +4392,8 @@ async function leerTarjetaPropiedad(file, onPaso) {
   try {
     onPaso('Leyendo el texto (puede tardar unos segundos)…');
     await cargarScriptUna('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const w = await window.Tesseract.createWorker('spa'); const { data } = await w.recognize(c); await w.terminate();
+    const esFoto = /^image\//.test(file.type || '') && file.size < 12e6; // la foto original se lee mejor que la copia comprimida
+    const w = await window.Tesseract.createWorker('spa'); const { data } = await w.recognize(esFoto ? file : c); await w.terminate();
     tx = datosTextoTarjeta(data.text);
   } catch (e) { if (!cod) throw new Error('No se pudo leer la tarjeta. Pruebe con el PDF de SUNARP o una foto más nítida.'); }
   return unirTarjeta(cod, tx);
@@ -4395,14 +4402,14 @@ function TarjetaPropiedadSubir({ onDatos }) {
   const [paso, setPaso] = useState(''); const [aviso, setAviso] = useState(null);
   const elegir = async f => {
     if (!f) return; setAviso(null);
-    try { const r = await leerTarjetaPropiedad(f, setPaso); const n = onDatos(r); setAviso({ ok: true, t: `${r.porCodigo ? 'Se leyó el código de barras de la TIVe: placa, marca, motor y serie son exactos. ' : 'No se encontró el código de barras: los datos salen del texto de la imagen y pueden tener errores. '}Se completaron ${n} datos. Revíselos con la tarjeta antes de guardar.` }); }
+    try { const r = await leerTarjetaPropiedad(f, setPaso); const n = onDatos(r); setAviso({ ok: true, t: `${r.porCodigo ? 'Se leyó el código de barras de la TIVe: placa, marca, motor y serie son exactos. ' : r.consulta ? 'Se leyó la Consulta Vehicular de SUNARP (los datos salen del texto de la imagen). ' : 'No se encontró el código de barras: los datos salen del texto de la imagen y pueden tener errores. '}Se completaron ${n} datos. Revíselos con la tarjeta antes de guardar.` }); }
     catch (e) { setAviso({ ok: false, t: e.message || 'No se pudo leer la tarjeta.' }); }
     setPaso('');
   };
   return (
     <div className="space-y-2">
       <label className={`min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${paso ? 'opacity-60' : ''}`}>
-        <FileText className="w-5 h-5 text-[#a87a1c] shrink-0" />{paso || 'Subir tarjeta de propiedad (PDF de SUNARP o foto) para llenar los datos'}
+        <FileText className="w-5 h-5 text-[#a87a1c] shrink-0" />{paso || 'Subir tarjeta de propiedad o Consulta Vehicular de SUNARP (PDF o foto) para llenar los datos'}
         <input type="file" data-prueba="tarjeta" accept="application/pdf,image/*" className="sr-only" disabled={!!paso} onChange={e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; }} />
       </label>
       {aviso && <p className={`rounded-xl border-2 p-3 text-sm ${aviso.ok ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-red-50 border-red-200 text-red-800'}`}>{aviso.t}</p>}
@@ -4428,7 +4435,7 @@ function buscarDuplicado(lista, { placa, motor, serie }) {
 if (typeof window !== 'undefined') window.__pruebaDuplicado = { buscarDuplicado };
 function AltaForm({ db, onClose, onSave }) {
   const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', motor: '', serie: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
-  const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie]].forEach(([k, val]) => { if (val) y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie].filter(Boolean).length; };
+  const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie], ['propietario', r.propietario]].forEach(([k, val]) => { if (val) y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie, r.propietario].filter(Boolean).length; };
   const [err, setErr] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const [revisando, setRevisando] = useState(false);
