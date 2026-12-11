@@ -730,23 +730,33 @@
             }
             return ws;
         };
+        const COLS_HIST = [
+            { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
+        ];
+        const filaHist = r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
+                r.anulado ? null : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.anulado ? 'ANULADO' : r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')].map((x, i) => i === 11 && r.anulado ? `ANULADO por ${aUsuario(r.anulado.por)} el ${fCorta(r.anulado.en)}: ${r.anulado.motivo}${x ? ' · ' + x : ''}` : x),
+            p: r.anulado ? { 10: 'rojo' } : r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} });
         const mes = monthKey(Date.now());
         const orden = data.slice().sort((x, y) => x.v.placa.localeCompare(y.v.placa));
         const g = hoja('Guía', 'Cómo leer este reporte', 'Cada hoja tiene filtros en los títulos: use la flecha de cada columna para ordenar o filtrar', [
             { h: 'Hoja', w: 26, fija: 1 }, { h: 'Qué encontrará', w: 100, wrap: 1 },
         ], [
+            ['Últimos trabajos', 'Lo registrado en los últimos 30 días, lo más nuevo arriba: mantenimientos, papeletas, incidentes, entregas y ajustes. Las revisiones de KM y el combustible tienen su propia hoja.'],
             ['Resumen', 'Una fila por vehículo: estado general, conductor, KM actual, última revisión, si excedió el límite de kilometraje, la pieza y el documento más urgentes, y el gasto del mes y total.'],
             ['Revisiones y límite', 'Cada periodo entre dos revisiones: días transcurridos, kilómetros recorridos, límite permitido (200 km por día) y la diferencia. Sirve para cobrar el exceso de kilometraje.'],
-            ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente.'],
+            ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente. Al final de cada placa salen también las piezas cambiadas que no tienen frecuencia (último cambio, sin aviso de próximo).'],
             ['Documentos', 'SOAT, revisión técnica, revisión anual de gas y certificación de cilindro de cada unidad, ordenados por fecha de vencimiento. No se listan los que no aplican.'],
             ['Gasto mensual', 'Lo gastado por placa y por mes: mantenimiento, combustible y papeletas. La última fila suma solo las filas visibles, así que puede filtrar por mes o por placa.'],
             ['Combustible', 'Cada carga de combustible con galones, monto, precio por galón y rendimiento (km por galón).'],
             ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
             ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
         ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
-        g.getCell(12, 1).font = { bold: true, size: 12 };
-        for (let r = 5; r <= 11; r++)
+        g.getCell(13, 1).font = { bold: true, size: 12 };
+        for (let r = 5; r <= 12; r++)
             g.getRow(r).height = 34;
+        // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
+        const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
+        hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST, db.records.filter(r => r.tipo !== 'lectura' && r.tipo !== 'combustible' && new Date(r.fecha).getTime() >= desde30).sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || a.placa.localeCompare(b.placa)).map(filaHist), [9]);
         hoja('Resumen', 'Resumen de flota', `${data.length} unidades · Límite: ${LIMITE_DIA} km × días entre revisiones`, [
             { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Celular', w: 16 }, { h: 'Propietario', w: 18 }, { h: 'Tarjeta de propiedad', w: 18 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
             { h: 'Día de revisión', w: 12 }, { h: 'Última revisión', w: 13, fmt: F.fecha }, { h: 'Días desde revisión', w: 11, num: 1 }, { h: 'Estado revisión', w: 13 },
@@ -771,11 +781,18 @@
             p: { 6: p.enDia ? null : 'ambar', 12: p.exceso > 0 ? 'rojo' : 'verde', 14: p.exceso > 0 ? 'rojo' : 'verde' } })));
         per.forEach((_, i) => { const r = 5 + i; wsR.getCell(r, 11).value = { formula: `J${r}-I${r}`, result: per[i].p.km }; wsR.getCell(r, 12).value = { formula: `H${r}*${LIMITE_DIA}`, result: per[i].p.limite }; wsR.getCell(r, 13).value = { formula: `K${r}-L${r}`, result: per[i].p.exceso }; });
         const comp = [];
-        orden.forEach(({ v, a }) => a.componentes.slice().sort((x, y) => x.urg - y.urg).forEach(c => comp.push({ v, c })));
-        hoja('Mantenimiento', 'Estado de mantenimiento por pieza', 'Verde: óptimo · Ámbar: menos de 1,000 km o 15 días · Rojo: vencido · Vence por KM o por tiempo, lo que ocurra primero', [
+        orden.forEach(({ v, a }) => {
+            a.componentes.slice().sort((x, y) => x.urg - y.urg).forEach(c => comp.push({ v, c }));
+            // piezas cambiadas sin frecuencia (11 dic 2026): su último cambio, para que ninguna pieza registrada quede fuera
+            const ult = {};
+            a.recs.filter(r => r.tipo === 'mantenimiento' && (r.estado === 'registrado' || r.estado === 'aprobado') && !r.docKey && !a.componentes.some(c => c.key === r.piezaKey))
+                .forEach(r => { ult[r.piezaKey && r.piezaKey !== 'otro' ? r.piezaKey : 'otro:' + norm(r.pieza || r.descripcion || 'otro')] = r; });
+            Object.values(ult).sort((x, y) => new Date(y.fecha) - new Date(x.fecha)).forEach(r => comp.push({ v, c: { sinFrec: true, nombre: r.pieza || r.descripcion || 'Otro', ultimoKm: typeof r.km === 'number' ? r.km : null, ultimaFecha: r.fecha, estado: null } }));
+        });
+        hoja('Mantenimiento', 'Estado de mantenimiento por pieza', 'Verde: óptimo · Ámbar: menos de 1,000 km o 15 días · Rojo: vencido · Vence por KM o por tiempo, lo que ocurra primero · "Sin frecuencia": pieza cambiada sin aviso de próximo cambio', [
             { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Pieza', w: 22 }, { h: 'Frecuencia', w: 12, num: 1, fmt: F.km }, { h: 'Último cambio (KM)', w: 13, num: 1, fmt: F.num }, { h: 'Fecha último cambio', w: 13, fmt: F.fecha },
             { h: 'Próximo cambio (KM)', w: 13, num: 1, fmt: F.num }, { h: 'KM actual', w: 12, num: 1, fmt: F.num }, { h: 'KM restantes', w: 12, num: 1, fmt: '#,##0;[Red]-#,##0' }, { h: 'Días estimados', w: 10, num: 1 }, { h: 'O cada (tiempo)', w: 13 }, { h: 'Vence por tiempo', w: 13, fmt: F.fecha }, { h: 'Días restantes (tiempo)', w: 12, num: 1 }, { h: 'Estado', w: 11 },
-        ], comp.map(({ v, c }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, c.nombre, c.frecuencia || null, c.ultimoKm, c.ultimaFecha ? xd(startOfDay(c.ultimaFecha)) : null, c.proximo, v.kmActual, c.restante, c.dias, tiempoTxt(c.tiempo), c.proxFecha ? xd(startOfDay(c.proxFecha)) : null, c.diasT, c.estado === 'rojo' ? 'Vencido' : c.estado === 'ambar' ? 'Próximo' : 'Óptimo'], p: { 8: c.porTiempo ? null : c.estado, 12: c.porTiempo ? c.estado : null, 13: c.estado } })));
+        ], comp.map(({ v, c }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, c.nombre, c.frecuencia || null, c.ultimoKm, c.ultimaFecha ? xd(startOfDay(c.ultimaFecha)) : null, c.proximo, v.kmActual, c.restante, c.dias, tiempoTxt(c.tiempo), c.proxFecha ? xd(startOfDay(c.proxFecha)) : null, c.diasT, c.sinFrec ? 'Sin frecuencia' : c.estado === 'rojo' ? 'Vencido' : c.estado === 'ambar' ? 'Próximo' : 'Óptimo'], p: c.sinFrec ? {} : { 8: c.porTiempo ? null : c.estado, 12: c.porTiempo ? c.estado : null, 13: c.estado } })));
         const docs = [];
         orden.forEach(({ v, a }) => a.docs.filter(d => !d.na).forEach(d => docs.push({ v, d })));
         hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha · No se listan los documentos que no aplican', [
@@ -791,11 +808,7 @@
         hoja('Combustible', 'Cargas de combustible y rendimiento', 'Rendimiento calculado de tanque lleno a tanque lleno', [
             { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 12, num: 1, fmt: F.num }, { h: 'Galones', w: 10, num: 1, fmt: '0.00' }, { h: 'Monto', w: 13, num: 1, fmt: F.sol }, { h: 'S/ por galón', w: 12, num: 1, fmt: F.sol }, { h: 'Rendimiento', w: 13, num: 1, fmt: '0.0" km/gal"' }, { h: 'Grifo', w: 28 },
         ], cargas.map(({ v, c, rend }) => ({ v: [v.placa, xd(c.fecha), c.conductor, c.km, c.galones, c.soles, c.galones ? c.soles / c.galones : null, rend, c.grifo || ''] })), [5]);
-        hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', [
-            { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
-        ], db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
-                r.anulado ? null : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.anulado ? 'ANULADO' : r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')].map((x, i) => i === 11 && r.anulado ? `ANULADO por ${aUsuario(r.anulado.por)} el ${fCorta(r.anulado.en)}: ${r.anulado.motivo}${x ? ' · ' + x : ''}` : x),
-            p: r.anulado ? { 10: 'rojo' } : r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} })), [9]);
+        hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', COLS_HIST, db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(filaHist), [9]);
         return await wb.xlsx.writeBuffer();
     }
     /* ---------- nube (Supabase) ---------- */
