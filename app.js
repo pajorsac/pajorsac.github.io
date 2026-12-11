@@ -4961,13 +4961,113 @@
             throw new Error('Drive no devolvió el enlace del archivo. Intente de nuevo.');
         return { key, id: d.id, url: d.url, carpeta: d.carpeta || '', nombre: d.nombre || nombreDocArchivo(v.placa, key, emision, vence), emision, vence, subido: new Date().toISOString() };
     }
-    function ArchivoDocInput({ file, onChange }) {
+    // ---------- Lectura automática del SOAT (formato oficial APESEG/MTC: Desde, Hasta, Placa) ----------
+    const isoValida = (y, m, d) => { const t = new Date(Date.UTC(+y, +m - 1, +d)); return t.getUTCFullYear() === +y && t.getUTCMonth() === +m - 1 && t.getUTCDate() === +d && +y >= 2000 && +y <= 2100 ? `${y}-${m}-${d}` : null; };
+    const masUnAnio = iso => { const [y, m, d] = iso.split('-'); return `${+y + 1}-${m}-${d}`; };
+    const normPl = p => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const difPl = (a, b) => a.length !== b.length ? 99 : [...a].filter((c, i) => c !== b[i]).length;
+    function datosTextoSoat(txt) {
+        const T = String(txt || '');
+        const fechas = [];
+        const re = /(\d{4})-(\d{2})-(\d{2})|(\d{2})\s?[\/.\-]\s?(\d{2})\s?[\/.\-]\s?(\d{4})|\b(\d{2})(\d{2})(20\d{2})\b|\b(20\d{2})(\d{2})(\d{2})\b/g;
+        let m;
+        const tope = new Date().getFullYear() + 2; // un SOAT no empieza años adelante: descarta lecturas como 2073 (era 2023)
+        while ((m = re.exec(T))) {
+            const f = m[1] ? isoValida(m[1], m[2], m[3]) : m[4] ? isoValida(m[6], m[5], m[4]) : m[7] ? isoValida(m[9], m[8], m[7]) : isoValida(m[10], m[11], m[12]);
+            if (f && +f.slice(0, 4) <= tope)
+                fechas.push(f);
+        }
+        // la vigencia del SOAT es de un año: se busca la pareja (fecha, fecha + 1 año) que más se repite (va dos veces: póliza y control policial)
+        const cnt = {};
+        fechas.forEach(f => { cnt[f] = (cnt[f] || 0) + 1; });
+        let par = null;
+        Object.keys(cnt).forEach(a => { const b = masUnAnio(a); if (cnt[b]) {
+            const sc = cnt[a] + cnt[b];
+            if (!par || sc > par.sc || (sc === par.sc && a > par.desde))
+                par = { desde: a, hasta: b, sc };
+        } });
+        // placa: después de la palabra "Placa" (en la misma línea o en las 2 siguientes)
+        const L = T.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        let placa = '';
+        const i = L.findIndex(l => /\bPla[cz]a\b/i.test(l));
+        if (i >= 0) {
+            const cands = [...L[i].replace(/^.*?\bPla[cz]a\b\s*[:.]?\s*/i, '').split(/\s+/), ...(L[i + 1] || '').split(/\s+/).slice(0, 1), ...(L[i + 2] || '').split(/\s+/).slice(0, 1)];
+            const c = cands.map(normPl).find(x => /^[A-Z0-9]{5,7}$/.test(x) && /\d/.test(x) && /[A-Z]/.test(x));
+            placa = c || '';
+        }
+        // si no hay pareja de un año exacto, se usan las fechas que siguen a "Desde" y "Hasta"
+        if (!par) {
+            const tras = w => { const mm = new RegExp(w + '[^0-9]{0,25}(\\d{2})\\s?[\\/.\\-]\\s?(\\d{2})\\s?[\\/.\\-]\\s?(\\d{4})', 'i').exec(T); return mm ? isoValida(mm[3], mm[2], mm[1]) : null; };
+            const de = tras('Desde'), ha = tras('Hasta');
+            if (de && ha && ha > de)
+                par = { desde: de, hasta: ha };
+        }
+        return { desde: par ? par.desde : '', hasta: par ? par.hasta : '', placa, soat: /SOAT/i.test(T) };
+    }
+    // texto de un PDF (si es electrónico, exacto); si no tiene texto, se lee la imagen
+    async function textoPdf(file) {
+        await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+        const lib = window.pdfjsLib;
+        lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        let out = '';
+        for (let n = 1; n <= Math.min(pdf.numPages, 2); n++) {
+            const tc = await (await pdf.getPage(n)).getTextContent();
+            let y = null;
+            tc.items.forEach(it => { const yy = Math.round(it.transform[5]); out += (y !== null && Math.abs(yy - y) > 3 ? '\n' : ' ') + it.str; y = yy; });
+            out += '\n';
+        }
+        return out;
+    }
+    async function leerSoat(file, onPaso) {
+        const esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+        let txt = '', porOcr = false;
+        if (esPdf) {
+            onPaso('Leyendo el PDF…');
+            try {
+                txt = await textoPdf(file);
+            }
+            catch (e) {
+                txt = '';
+            }
+        }
+        if (!datosTextoSoat(txt).hasta) {
+            onPaso('Leyendo la imagen (puede tardar unos segundos)…');
+            porOcr = true;
+            const url = esPdf ? await archivoAImagen(file, 2200, true) : await aDataUrl(file);
+            const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+            const k = Math.max(1, Math.min(4, 1800 / Math.max(img.naturalWidth, 1))); // las fotos chicas se agrandan: se leen mejor
+            const c = document.createElement('canvas');
+            c.width = Math.round(img.naturalWidth * k);
+            c.height = Math.round(img.naturalHeight * k);
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            await cargarScriptUna('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+            const w = await window.Tesseract.createWorker('spa');
+            const { data } = await w.recognize(c);
+            await w.terminate();
+            txt = data.text;
+        }
+        return { ...datosTextoSoat(txt), porOcr };
+    }
+    window.__pruebaSoat = { datosTextoSoat }; // solo para las pruebas automáticas
+    // avisos al comparar lo leído con la unidad
+    const avisosSoat = (r, placaUnidad) => { const a = []; if (r && r.placa) {
+        const d = difPl(normPl(r.placa), normPl(placaUnidad));
+        if (d > (r.porOcr ? 1 : 0))
+            a.push(`El SOAT parece ser de la placa ${r.placa}, no de ${placaUnidad}.`);
+    } return a; };
+    function ArchivoDocInput({ file, onChange, onLeido, paso }) {
         return (React.createElement("div", null,
             React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Archivo del SOAT (obligatorio)"),
             React.createElement("label", { className: "min-h-[52px] rounded-xl border-2 border-dashed border-slate-400 flex items-center justify-center gap-2 font-semibold text-slate-700 cursor-pointer bg-slate-50 px-3 text-center" },
                 React.createElement(Upload, { className: "w-5 h-5 shrink-0" }),
                 React.createElement("span", { className: "break-all" }, file ? file.name : 'Elegir PDF o tomar foto'),
                 React.createElement("input", { type: "file", accept: "application/pdf,image/*", "aria-label": "Archivo del SOAT", className: "sr-only", onChange: e => onChange(e.target.files && e.target.files[0] || null) })),
+            paso && React.createElement("p", { className: "text-sm font-semibold text-[#a87a1c] mt-1", role: "status" }, paso),
             React.createElement("p", { className: "text-xs text-slate-500 mt-1" },
                 "Va a Google Drive: ",
                 'PLACA - DOCUMENTOS › SOAT',
@@ -4979,6 +5079,52 @@
         const [file, setFile] = useState(null);
         const [emision, setEmision] = useState('');
         const [busy, setBusy] = useState(false);
+        const [leido, setLeido] = useState(null);
+        const [paso, setPaso] = useState('');
+        const [okAviso, setOkAviso] = useState(false);
+        const elegirArchivo = async (f) => {
+            // si las fechas las puso el archivo anterior, se limpian: no deben quedar las de otro SOAT
+            const prev = leido;
+            if (prev && !prev.error) {
+                if (prev.desde && emision === prev.desde)
+                    setEmision('');
+                if (prev.hasta && modo !== 'subir' && fecha === prev.hasta)
+                    setFecha('');
+            }
+            setFile(f);
+            setErr('');
+            setLeido(null);
+            setOkAviso(false);
+            if (!f || !conArchivo)
+                return;
+            try {
+                const r = await leerSoat(f, setPaso);
+                setLeido(r);
+                if (r.desde)
+                    setEmision(r.desde);
+                if (r.hasta && modo !== 'subir')
+                    setFecha(r.hasta);
+            }
+            catch (e) {
+                setLeido({ error: true });
+            }
+            setPaso('');
+        };
+        const avisos = leido && !leido.error ? [...avisosSoat(leido, v.placa), ...(modo === 'subir' && leido.hasta && leido.hasta !== (v.docs || {})[d.key] ? [`El SOAT dice que vence el ${fCorta(leido.hasta + 'T12:00')}, pero en la ficha figura ${fCorta(((v.docs || {})[d.key] || '') + 'T12:00')}. Si la ficha está mal, use "Corregir fecha"; si es un SOAT nuevo, use "Actualizar".`] : [])] : [];
+        const LeidoInfo = () => !file || paso ? null : leido && leido.error ? React.createElement("p", { className: "text-sm text-amber-800 font-semibold" }, "No se pudo leer el SOAT. Escriba las fechas.")
+            : leido && (leido.desde || leido.hasta) ? React.createElement("p", { className: "text-sm text-emerald-800 font-semibold" },
+                "Se ley\u00F3 del SOAT: vigencia ",
+                leido.desde ? fCorta(leido.desde + 'T12:00') : '?',
+                " al ",
+                leido.hasta ? fCorta(leido.hasta + 'T12:00') : '?',
+                leido.placa ? ` · placa ${leido.placa}` : '',
+                ". Revise antes de guardar.")
+                : leido ? React.createElement("p", { className: "text-sm text-amber-800 font-semibold" }, "No se encontraron las fechas en el archivo. Escr\u00EDbalas.") : null;
+        const Avisos = () => avisos.length ? React.createElement("div", { className: "rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900 space-y-1" },
+            avisos.map(a => React.createElement("p", { key: a, className: "font-semibold" }, a)),
+            React.createElement("label", { className: "flex items-center gap-2 pt-1" },
+                React.createElement("input", { type: "checkbox", checked: okAviso, onChange: e => setOkAviso(e.target.checked), className: "w-5 h-5" }),
+                "Revis\u00E9 y s\u00ED es el SOAT correcto de esta unidad")) : null;
         const actual = v.docs && v.docs[d.key] && v.docs[d.key] !== 'NA' ? v.docs[d.key] : '';
         const [fecha, setFecha] = useState('');
         const [costo, setCosto] = useState('');
@@ -4989,9 +5135,13 @@
         const [motivo, setMotivo] = useState('');
         const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
         const subirActual = async () => {
+            if (paso)
+                return setErr('Espere a que termine de leer el SOAT.');
             const e = validarDocArchivo({ file, emision, vence: actual });
             if (e)
                 return setErr(e);
+            if (avisos.length && !okAviso)
+                return setErr('Revise el aviso en rojo y marque la casilla si el SOAT es correcto.');
             setBusy(true);
             setErr('');
             try {
@@ -5019,11 +5169,15 @@
                 return setErr(`La nueva fecha debe ser posterior al vencimiento actual (${fCorta(actual + 'T12:00')}).`);
             if (costo !== '' && !(Number(costo) >= 0))
                 return setErr('Costo inválido.');
+            if (conArchivo && paso)
+                return setErr('Espere a que termine de leer el SOAT.');
             if (conArchivo) {
                 const e = validarDocArchivo({ file, emision, vence: fecha });
                 if (e)
                     return setErr(e);
             }
+            if (conArchivo && avisos.length && !okAviso)
+                return setErr('Revise el aviso en rojo y marque la casilla si el SOAT es correcto.');
             let docArchivo = null;
             if (conArchivo) {
                 setBusy(true);
@@ -5046,9 +5200,11 @@
                 " que ya est\u00E1 vigente (vence el ",
                 React.createElement("b", null, fCorta(actual + 'T12:00')),
                 "). No cambia la fecha ni suma gasto."),
-            React.createElement(ArchivoDocInput, { file: file, onChange: f => { setFile(f); setErr(''); } }),
-            React.createElement(Field, { label: "Fecha de emisi\u00F3n" },
+            React.createElement(ArchivoDocInput, { file: file, onChange: elegirArchivo, paso: paso }),
+            React.createElement(LeidoInfo, null),
+            React.createElement(Field, { label: "Fecha de emisi\u00F3n (inicio de vigencia, \u00ABDesde\u00BB)" },
                 React.createElement("input", { type: "date", value: emision, max: actual, onChange: e => { setEmision(e.target.value); setErr(''); }, className: inputCls })),
+            React.createElement(Avisos, null),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: subirActual, disabled: busy },
                 React.createElement(Upload, { className: "w-5 h-5" }),
@@ -5083,9 +5239,11 @@
                 React.createElement(Field, { label: "D\u00F3nde se tramit\u00F3 (opcional)" },
                     React.createElement("input", { value: lugar, onChange: e => setLugar(e.target.value), className: inputCls, placeholder: d.key === 'soat' ? 'Aseguradora' : 'Centro / taller' }))),
             conArchivo ? React.createElement(React.Fragment, null,
-                React.createElement(Field, { label: "Fecha de emisi\u00F3n" },
+                React.createElement(Field, { label: "Fecha de emisi\u00F3n (inicio de vigencia, \u00ABDesde\u00BB)" },
                     React.createElement("input", { type: "date", value: emision, onChange: e => { setEmision(e.target.value); setErr(''); }, className: inputCls })),
-                React.createElement(ArchivoDocInput, { file: file, onChange: f => { setFile(f); setErr(''); } })) : React.createElement(PhotoInput, { label: "Foto del documento (opcional)", value: foto, onChange: setFoto }),
+                React.createElement(ArchivoDocInput, { file: file, onChange: elegirArchivo, paso: paso }),
+                React.createElement(LeidoInfo, null),
+                React.createElement(Avisos, null)) : React.createElement(PhotoInput, { label: "Foto del documento (opcional)", value: foto, onChange: setFoto }),
             React.createElement("p", { className: "text-xs text-slate-500" }, "Queda en el historial del veh\u00EDculo y, si pone un costo, se suma a sus gastos."),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit, disabled: busy },
