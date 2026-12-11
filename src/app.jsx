@@ -492,7 +492,7 @@ let downloadsNS = null;
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { downloadsNS = d; }).catch(() => {}); } catch (e) {}
 function detalle(r) {
   if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.nota ? ' · ' + r.nota : ''}`;
-  if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
+  if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)}${r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
   if (r.tipo === 'papeleta') return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
@@ -563,11 +563,12 @@ async function crearExcel(db, data) {
     return ws;
   };
   const COLS_HIST = [
-    { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Costo', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Tipo', w: 20 }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Categoría', w: 20 }, { h: 'Pieza / concepto', w: 24 }, { h: 'Posición', w: 9 }, { h: 'Taller / grifo', w: 22 }, { h: 'Tipo de costo', w: 16 }, { h: 'Producto / repuesto', w: 13, num: 1, fmt: F.sol }, { h: 'Servicio', w: 13, num: 1, fmt: F.sol }, { h: 'Costo total', w: 13, num: 1, fmt: F.sol }, { h: 'Estado', w: 14 }, { h: 'Detalle', w: 50, wrap: 1 }, { h: 'Registrado por', w: 26 },
   ];
   const filaHist = r => ({ v: [r.placa, xd(r.fecha), r.tipo === 'lectura' ? (r.revision !== false ? 'Revisión' : 'Lectura de KM') : TIPO_LABEL[r.tipo], r.conductor || '', typeof r.km === 'number' ? r.km : null, r.categoria || '', r.pieza || (r.tipo === 'papeleta' ? 'Papeleta' : r.tipo === 'incidente' ? r.tipoIncidente : r.tipo === 'combustible' ? 'Combustible' : ''), r.posicion || '', r.taller || r.grifo || '',
-    r.anulado ? null : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.anulado ? 'ANULADO' : r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')].map((x, i) => i === 11 && r.anulado ? `ANULADO por ${aUsuario(r.anulado.por)} el ${fCorta(r.anulado.en)}: ${r.anulado.motivo}${x ? ' · ' + x : ''}` : x),
-    p: r.anulado ? { 10: 'rojo' } : r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 10: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 10: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 10: 'rojo' } : {} });
+    r.tipo === 'mantenimiento' ? costoTipoTxt(r) : '', r.anulado || r.tipo !== 'mantenimiento' ? null : r.costoProducto ?? null, r.anulado || r.tipo !== 'mantenimiento' ? null : r.costoServicio ?? null,
+    r.anulado ? null : r.tipo === 'mantenimiento' ? r.costo : r.tipo === 'combustible' ? r.soles : r.tipo === 'papeleta' ? r.monto : null, r.anulado ? 'ANULADO' : r.tipo === 'mantenimiento' ? ({ registrado: 'Registrado', pendiente: 'Pendiente', aprobado: 'Aprobado', rechazado: 'Rechazado' }[r.estado]) : r.estadoPapeleta || '', r.tipo === 'mantenimiento' ? [r.docFecha ? `Nuevo vencimiento: ${fCorta(r.docFecha + 'T12:00')}` : '', r.tiempo && r.tiempo.n ? `Frecuencia: ${[r.frecuencia ? fmt(r.frecuencia) + ' km' : '', tiempoTxt(r.tiempo)].filter(Boolean).join(' o ')}` : '', r.descripcion || ''].filter(Boolean).join(' · ') : r.nota || r.descripcion || (r.tipo === 'entrega' ? detalle(r) : ''), aUsuario(r.registradoPor || '')].map((x, i) => i === 14 && r.anulado ? `ANULADO por ${aUsuario(r.anulado.por)} el ${fCorta(r.anulado.en)}: ${r.anulado.motivo}${x ? ' · ' + x : ''}` : x),
+    p: r.anulado ? { 13: 'rojo' } : r.tipo === 'mantenimiento' && r.estado === 'pendiente' ? { 13: 'ambar' } : r.tipo === 'mantenimiento' && r.estado === 'rechazado' ? { 13: 'rojo' } : r.tipo === 'papeleta' && r.estadoPapeleta === 'Pendiente de pago' ? { 13: 'rojo' } : {} });
   const mes = monthKey(Date.now());
   const orden = data.slice().sort((x, y) => x.v.placa.localeCompare(y.v.placa));
 
@@ -589,7 +590,7 @@ async function crearExcel(db, data) {
   // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
   const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
   hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST,
-    db.records.filter(r => r.tipo !== 'lectura' && r.tipo !== 'combustible' && new Date(r.fecha).getTime() >= desde30).sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || a.placa.localeCompare(b.placa)).map(filaHist), [9]);
+    db.records.filter(r => r.tipo !== 'lectura' && r.tipo !== 'combustible' && new Date(r.fecha).getTime() >= desde30).sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || a.placa.localeCompare(b.placa)).map(filaHist), [10, 11, 12]);
   hoja('Resumen', 'Resumen de flota', `${data.length} unidades · Límite: ${LIMITE_DIA} km × días entre revisiones`, [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 20 }, { h: 'Celular', w: 16 }, { h: 'Propietario', w: 18 }, { h: 'Tarjeta de propiedad', w: 18 }, { h: 'Estado general', w: 13 }, { h: 'KM actual', w: 13, num: 1, fmt: F.km },
     { h: 'Día de revisión', w: 12 }, { h: 'Última revisión', w: 13, fmt: F.fecha }, { h: 'Días desde revisión', w: 11, num: 1 }, { h: 'Estado revisión', w: 13 },
@@ -643,7 +644,7 @@ async function crearExcel(db, data) {
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'Conductor', w: 20 }, { h: 'KM', w: 12, num: 1, fmt: F.num }, { h: 'Galones', w: 10, num: 1, fmt: '0.00' }, { h: 'Monto', w: 13, num: 1, fmt: F.sol }, { h: 'S/ por galón', w: 12, num: 1, fmt: F.sol }, { h: 'Rendimiento', w: 13, num: 1, fmt: '0.0" km/gal"' }, { h: 'Grifo', w: 28 },
   ], cargas.map(({ v, c, rend }) => ({ v: [v.placa, xd(c.fecha), c.conductor, c.km, c.galones, c.soles, c.galones ? c.soles / c.galones : null, rend, c.grifo || ''] })), [5]);
 
-  hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', COLS_HIST, db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(filaHist), [9]);
+  hoja('Historial', 'Historial completo de registros', 'Ordenado por placa y fecha · use los filtros de cada columna', COLS_HIST, db.records.slice().sort((a, b) => a.placa.localeCompare(b.placa) || new Date(a.fecha) - new Date(b.fecha)).map(filaHist), [10, 11, 12]);
 
   return await wb.xlsx.writeBuffer();
 }
@@ -2409,81 +2410,119 @@ const buscarParecidos = (texto, v) => {
   });
   return out.sort((x, y) => y.peso - x.peso).slice(0, 3);
 };
+// Tipo de costo de un mantenimiento (11 dic 2026, pedido del Sr. Oscar)
+const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)']];
+const costoTipoTxt = r => r.costoTipo ? (COSTO_TIPOS.find(x => x[0] === r.costoTipo) || [, ''])[1] : 'Sin desglose';
 function MantForm({ v, onClose, onSave }) {
   const cats = Object.keys(CATEGORIAS);
-  const [cat, setCat] = useState(cats[0]); const [pieza, setPieza] = useState(CATEGORIAS[cats[0]][0][0]); const [otro, setOtro] = useState('');
-  const [pos, setPos] = useState([]); const [km, setKm] = useState(String(v.kmActual)); const [costo, setCosto] = useState(''); const [taller, setTaller] = useState('');
-  const [foto, setFoto] = useState(null); const [solicitar, setSolicitar] = useState(false); const [desc, setDesc] = useState(''); const [docFecha, setDocFecha] = useState('');
+  const [cat, setCat] = useState(cats[0]);
+  const [pos, setPos] = useState([]); const [km, setKm] = useState(String(v.kmActual)); const [taller, setTaller] = useState('');
+  const [foto, setFoto] = useState(null); const [solicitar, setSolicitar] = useState(false); const [desc, setDesc] = useState('');
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
+  const [costoTipo, setCostoTipo] = useState(''); const [cProd, setCProd] = useState(''); const [cServ, setCServ] = useState('');
+  const [aplica, setAplica] = useState(false); const [ctrl, setCtrl] = useState(''); const [ctrlNuevo, setCtrlNuevo] = useState('');
   const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
   const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
-  const [freq, setFreqRaw] = useState(freqDe(pieza)); const [tN, setTN] = useState(String(tDe(pieza).n || '')); const [tU, setTU] = useState(tDe(pieza).u || 'meses');
-  const setFreq = (f, p) => { setFreqRaw(f); if (p !== undefined) { const t = tDe(p); setTN(String(t.n || '')); setTU(t.u || 'meses'); } };
+  const [freq, setFreq] = useState(''); const [tN, setTN] = useState(''); const [tU, setTU] = useState('meses');
   const [err, setErr] = useState('');
-  const existente = v.componentes && v.componentes[pieza];
-  const esDoc = DOC_KEYS.includes(pieza);
-  const piezaNombre = pieza === 'otro' ? (otro || 'Otro') : CATEGORIAS[cat].find(p => p[0] === pieza)[1];
-  const changeCat = c => { setCat(c); const p = CATEGORIAS[c][0][0]; setPieza(p); setFreq(freqDe(p), p); };
+  // controles que se pueden reiniciar: los de esta unidad y las piezas de la lista de esta categoría (sin documentos)
+  const propios = Object.entries(v.componentes || {}).map(([k, c]) => [k, c.nombre || k]);
+  const deCat = CATEGORIAS[cat].filter(([k]) => k !== 'otro' && !DOC_KEYS.includes(k) && !(v.componentes || {})[k]);
+  const nombreCtrl = k => { const c = (v.componentes || {})[k]; if (c) return c.nombre || k; const e = Object.values(CATEGORIAS).flat().find(x => x[0] === k); return e ? e[1] : k; };
+  const elegirCtrl = k => { setCtrl(k); setErr(''); if (k && k !== 'nuevo') { setFreq(freqDe(k)); const t = tDe(k); setTN(String(t.n || '')); setTU(t.u || 'meses'); } else { setFreq(''); setTN(''); setTU('meses'); } };
+  const existente = ctrl && ctrl !== 'nuevo' && v.componentes && v.componentes[ctrl];
+  const n2 = x => Math.round((Number(x) || 0) * 100) / 100;
+  const total = n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
+  // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
+  const sug = !aplica ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
+  const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl]) elegirCtrl(''); };
   const submit = () => {
-    const kmN = Number(km); const t = new Date(fecha).getTime();
+    const kmN = Number(km); const t = new Date(fecha).getTime(); const det = desc.trim();
+    if (!det) return setErr('Escriba el detalle: qué se hizo o qué pieza se cambió.');
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
     if (!km || kmN <= 0) return setErr('Ingrese el KM del servicio.');
     if (kmN > v.kmActual + 1000) return setErr('El KM del servicio es muy superior al KM actual. Revise.');
-    if (pieza === 'otro' && !otro.trim()) return setErr('Indique la pieza o servicio.');
     if (cat === 'Llantas' && pos.length === 0) return setErr('Seleccione la posición de la llanta.');
-    if (esDoc && !docFecha) return setErr('Indique la nueva fecha de vencimiento.');
-    if (costo === '' || isNaN(Number(costo))) return setErr('Ingrese el costo en soles (0 si no tuvo costo).');
-    const key = pieza === 'otro' ? 'custom_' + otro.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') : pieza;
-    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: piezaNombre, piezaKey: esDoc ? null : key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: Number(costo), taller, foto, frecuencia: Number(freq) > 0 && !esDoc ? Number(freq) : null, tiempo: Number(tN) > 0 && !esDoc ? { n: Number(tN), u: tU } : null, docKey: esDoc ? pieza : null, docFecha: esDoc ? docFecha : null, descripcion: desc, estado: solicitar ? 'pendiente' : 'registrado' });
+    if (!costoTipo) return setErr('Elija si el costo es del producto, del servicio o de ambos.');
+    if ((costoTipo === 'producto' || costoTipo === 'ambos') && (cProd === '' || isNaN(Number(cProd)))) return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
+    if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ)))) return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
+    let key = null, nombre = det.split('\n')[0].trim().slice(0, 80);
+    if (aplica) {
+      if (!ctrl) return setErr('Elija qué control reinicia este trabajo.');
+      if (ctrl === 'nuevo' && !ctrlNuevo.trim()) return setErr('Escriba el nombre del control nuevo.');
+      if (!(Number(freq) > 0) && !(Number(tN) > 0)) return setErr('Indique cada cuántos km o cada cuánto tiempo.');
+      key = ctrl === 'nuevo' ? 'custom_' + norm(ctrlNuevo.trim()).replace(/[^a-z0-9]+/g, '_') : ctrl;
+      nombre = ctrl === 'nuevo' ? ctrlNuevo.trim() : nombreCtrl(ctrl);
+    }
+    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: costoTipo === 'servicio' ? null : n2(cProd), costoServicio: costoTipo === 'producto' ? null : n2(cServ), taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica || det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
   };
+  const costoIn = (label, val, set, aria) => <Field label={label}><input aria-label={aria} inputMode="decimal" value={val} onChange={e => { set(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }} className={inputCls} placeholder="0.00" /></Field>;
   return (
     <Sheet title={`Mantenimiento · ${v.placa}`} onClose={onClose} icon={Wrench}>
       <div>
         <span className="block text-sm font-semibold text-slate-700 mb-2">Categoría</span>
-        <div className="grid grid-cols-2 gap-2">{cats.map(c => { const I = CAT_ICON[c] || Wrench; return <button key={c} type="button" onClick={() => changeCat(c)} className={`min-h-[56px] rounded-xl px-2 text-sm font-semibold border-2 text-left flex items-center gap-2 ${cat === c ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}><I className={`w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}`} /><span className="min-w-0 leading-tight">{c.replace(/\//g, '/\u200b')}</span></button>; })}</div>
+        <div className="grid grid-cols-2 gap-2">{cats.map(c => { const I = CAT_ICON[c] || Wrench; return <button key={c} type="button" onClick={() => changeCat(c)} className={`min-h-[56px] rounded-xl px-2 text-sm font-semibold border-2 text-left flex items-center gap-2 ${cat === c ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}><I className={`w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}`} /><span className="min-w-0 leading-tight">{c.replace(/\//g, '/​')}</span></button>; })}</div>
+        {cat === 'Documentos/Carrocería/Auxilio' && <p className="text-xs text-slate-500 mt-1">Para renovar SOAT, revisión técnica, gas o cilindro use el botón "Actualizar" de cada documento en la ficha.</p>}
       </div>
-      <Field label="Pieza / servicio">
-        <select value={pieza} onChange={e => { setPieza(e.target.value); setFreq(freqDe(e.target.value), e.target.value); }} className={inputCls}>{CATEGORIAS[cat].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-      </Field>
-      {pieza === 'otro' && <Field label="Nombre de la pieza o servicio"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
-      {pieza === 'otro' && (() => { const sug = buscarParecidos(otro, v); return sug.length > 0 && (
+      <Field label="Detalle (qué se hizo)" hint="La primera línea es el nombre que se verá en el historial."><textarea aria-label="Detalle" value={desc} onChange={e => { setDesc(e.target.value); setErr(''); }} rows={3} className={inputCls + ' py-2'} placeholder="Ej.: Cambio de bujías (4) marca NGK" /></Field>
+      {sug.length > 0 && (
         <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="status">
-          <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Ya existe? Revise antes de guardar</p>
-          <p className="text-sm mt-0.5">Si es el mismo trabajo, use la opción existente para que el semáforo siga contando desde aquí y no se dupliquen.</p>
+          <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Este trabajo tiene control de frecuencia?</p>
+          <p className="text-sm mt-0.5">Si es el mismo trabajo, márquelo para que su contador vuelva a empezar desde hoy.</p>
           <div className="mt-2 space-y-1.5">{sug.map(s => (
-            <button key={s.tipo + s.key} type="button" onClick={() => { if (s.tipo === 'lista') { setCat(s.cat); setPieza(s.key); setFreq(freqDe(s.key), s.key); setOtro(''); } else { setOtro(s.label); setFreq(freqDe(s.key), s.key); } }} className="w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2">
-              <span className="flex-1"><b>{s.label}</b> <span className="text-slate-600">· {s.tipo === 'lista' ? s.cat : 'ya registrado en ' + v.placa}</span></span><span className="font-semibold text-[#a87a1c] shrink-0">Usar esta</span>
+            <button key={s.tipo + s.key} type="button" onClick={() => { setAplica(true); if (s.tipo === 'lista' && !(v.componentes || {})[s.key]) setCat(s.cat); elegirCtrl(s.key); }} className="w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2">
+              <span className="flex-1"><b>{s.label}</b> <span className="text-slate-600">· {(v.componentes || {})[s.key] ? 'control de ' + v.placa : s.cat}</span></span><span className="font-semibold text-[#a87a1c] shrink-0">Sí, reiniciar</span>
             </button>))}</div>
-        </div>); })()}
+        </div>)}
       {cat === 'Llantas' && (
         <div><span className="block text-sm font-semibold text-slate-700 mb-2">Posición</span>
           <div className="flex flex-wrap gap-2">{POSICIONES.map(p => <button key={p} type="button" onClick={() => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p])} className={`min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{p}</button>)}</div>
           <p className="text-xs text-slate-500 mt-1">DI delantera izq. · DD delantera der. · PI posterior izq. · PD posterior der.</p>
         </div>
       )}
-      {esDoc
-        ? <Field label="Nueva fecha de vencimiento"><input type="date" value={docFecha} onChange={e => setDocFecha(e.target.value)} className={inputCls} /></Field>
-        : <div>
-            <span className="block text-sm font-semibold text-slate-700 mb-1">Frecuencia para {v.placa} · lo que ocurra primero</span>
-            <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
-              <input aria-label="Cada cuántos km" inputMode="numeric" value={freq} onChange={e => setFreq(e.target.value.replace(/\D/g, ''))} className={inputCls} placeholder="Ej. 5000" />
-              <span className="text-sm font-semibold text-slate-600">km o</span>
-              <input aria-label="Cada cuánto tiempo" inputMode="numeric" value={tN} onChange={e => setTN(e.target.value.replace(/\D/g, '').slice(0, 4))} className={inputCls} placeholder="Ej. 6" />
-              <select aria-label="Unidad de tiempo" value={tU} onChange={e => setTU(e.target.value)} className={inputCls + ' w-auto'}><option value="meses">meses</option><option value="dias">días</option></select>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">{existente ? `Regla actual: ${[existente.frecuencia ? 'cada ' + fmt(existente.frecuencia) + ' km' : '', existente.tiempo ? tiempoTxt(existente.tiempo) : ''].filter(Boolean).join(' o ')}. Al guardar se reinicia el contador desde este servicio.` : 'Deje ambos vacíos si no requiere control. Puede usar solo km, solo tiempo o ambos.'}</p>
-          </div>}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="KM del servicio"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
-        <Field label="Costo (S/)"><input inputMode="decimal" value={costo} onChange={e => setCosto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} placeholder="0.00" /></Field>
-      </div>
+      <label className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${aplica ? 'border-black bg-slate-50' : 'border-slate-300'}`}>
+        <input type="checkbox" checked={aplica} onChange={e => { setAplica(e.target.checked); setErr(''); if (!e.target.checked) elegirCtrl(''); }} className="w-6 h-6 mt-0.5 accent-[#c9962b]" />
+        <span><b>Aplica frecuencia</b><span className="block text-sm text-slate-600">Márquelo si esta pieza o trabajo se repite cada cierto km o tiempo (aceite, bujías, frenos…). La página avisará cuando toque de nuevo.</span></span>
+      </label>
+      {aplica && <div className="space-y-3 rounded-xl border-2 border-slate-200 p-3">
+        <Field label="¿Qué control reinicia?">
+          <select aria-label="Control que reinicia" value={ctrl} onChange={e => elegirCtrl(e.target.value)} className={inputCls}>
+            <option value="">Elija…</option>
+            {propios.length > 0 && <optgroup label={`Controles de ${v.placa}`}>{propios.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>}
+            {deCat.length > 0 && <optgroup label={`Otras piezas de ${cat}`}>{deCat.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>}
+            {ctrl && ctrl !== 'nuevo' && !propios.some(x => x[0] === ctrl) && !deCat.some(x => x[0] === ctrl) && <option value={ctrl}>{nombreCtrl(ctrl)}</option>}
+            <option value="nuevo">Nuevo control (escribir nombre)</option>
+          </select>
+        </Field>
+        {ctrl === 'nuevo' && <Field label="Nombre del control nuevo"><input value={ctrlNuevo} onChange={e => setCtrlNuevo(e.target.value)} className={inputCls} placeholder="Ej.: Limpieza de inyectores" /></Field>}
+        {ctrl && <div>
+          <span className="block text-sm font-semibold text-slate-700 mb-1">Frecuencia para {v.placa} · lo que ocurra primero</span>
+          <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
+            <input aria-label="Cada cuántos km" inputMode="numeric" value={freq} onChange={e => setFreq(e.target.value.replace(/\D/g, ''))} className={inputCls} placeholder="Ej. 5000" />
+            <span className="text-sm font-semibold text-slate-600">km o</span>
+            <input aria-label="Cada cuánto tiempo" inputMode="numeric" value={tN} onChange={e => setTN(e.target.value.replace(/\D/g, '').slice(0, 4))} className={inputCls} placeholder="Ej. 6" />
+            <select aria-label="Unidad de tiempo" value={tU} onChange={e => setTU(e.target.value)} className={inputCls + ' w-auto'}><option value="meses">meses</option><option value="dias">días</option></select>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">{existente ? `Regla actual: ${[existente.frecuencia ? 'cada ' + fmt(existente.frecuencia) + ' km' : '', existente.tiempo ? tiempoTxt(existente.tiempo) : ''].filter(Boolean).join(' o ')}. Al guardar, el contador vuelve a empezar desde este servicio.` : 'Puede usar solo km, solo tiempo o ambos.'}</p>
+        </div>}
+      </div>}
+      <Field label="KM del servicio"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
+      <Field label="¿Qué se paga?">
+        <select aria-label="Tipo de costo" value={costoTipo} onChange={e => { setCostoTipo(e.target.value); setErr(''); }} className={inputCls}>
+          <option value="">Elija…</option>{COSTO_TIPOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </Field>
+      {costoTipo && <div className="grid grid-cols-2 gap-3">
+        {(costoTipo === 'producto' || costoTipo === 'ambos') && costoIn('Producto / repuesto (S/)', cProd, setCProd, 'Costo del producto')}
+        {(costoTipo === 'servicio' || costoTipo === 'ambos') && costoIn('Servicio / mano de obra (S/)', cServ, setCServ, 'Costo del servicio')}
+      </div>}
+      <div className="flex items-center justify-between rounded-xl bg-black text-white px-4 py-3"><span className="font-semibold">Total</span><span className="font-display font-extrabold text-2xl text-[#ecc35e]" aria-label="Total">{soles(total)}</span></div>
       <FechaField value={fecha} onChange={setFecha} label="Fecha del servicio" />
       <Field label="Taller"><input value={taller} onChange={e => setTaller(e.target.value)} className={inputCls} placeholder="Nombre del taller" /></Field>
-      <Field label="Detalle / presupuesto (opcional)"><textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} className={inputCls + ' py-2'} /></Field>
       <PhotoInput label="Foto de boleta o factura" value={foto} onChange={setFoto} />
       <label className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${solicitar ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}`}>
         <input type="checkbox" checked={solicitar} onChange={e => setSolicitar(e.target.checked)} className="w-6 h-6 mt-0.5 accent-[#c9962b]" />
-        <span><b>Es un presupuesto por aprobar</b><span className="block text-sm text-slate-600">Queda pendiente en el panel. El contador de la pieza se reinicia solo cuando se apruebe.</span></span>
+        <span><b>Es un presupuesto por aprobar</b><span className="block text-sm text-slate-600">Queda pendiente en el panel. El contador se reinicia solo cuando se apruebe.</span></span>
       </label>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" variant={solicitar ? 'dark' : 'primary'} onClick={submit}>{solicitar ? <><Send className="w-5 h-5" />Guardar como presupuesto</> : <><Check className="w-5 h-5" />Guardar mantenimiento</>}</Btn>
