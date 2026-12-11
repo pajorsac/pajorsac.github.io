@@ -4101,6 +4101,18 @@
         const [firma, setFirma] = useState(null);
         const [firmaResp, setFirmaResp] = useState(null);
         const [err, setErr] = useState('');
+        // Firma escaneada del conductor: null = dibujada en pantalla; 'subida' = subida aquí; 'contrato' = la que se subió en su contrato
+        const [firmaEsc, setFirmaEsc] = useState(null);
+        useEffect(() => {
+            if (modo !== 'entrega' || !pend || !pend.contrato || !sb || firma)
+                return;
+            let vivo = true;
+            sb.from('contratos').select('firma_arrendatario').eq('codigo', pend.contrato).maybeSingle().then(({ data }) => { const fa = data && data.firma_arrendatario; if (vivo && fa && fa.img && fa.firma_subida) {
+                setFirma(fa.img);
+                setFirmaEsc('contrato');
+            } }).catch(() => { });
+            return () => { vivo = false; };
+        }, [modo, pend && pend.contrato]);
         const claveB = 'ck:' + v.placa;
         const [recuperado, setRecuperado] = useState(null);
         const [listoB, setListoB] = useState(false);
@@ -4195,7 +4207,7 @@
             const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
             const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', responsableNombre: (nombreUsuario || '').trim(), ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
             borrador.borrar(claveB);
-            const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: navigator.userAgent, ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
+            const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: firmaEsc && firma ? `Firma escaneada subida (${firmaEsc === 'contrato' ? 'la misma del contrato ' + (pend ? pend.contrato : '') : 'en el checklist'}) · ${navigator.userAgent}` : navigator.userAgent, ...(firmaEsc && firma ? { firmaSubida: { origen: firmaEsc, fecha: new Date().toISOString() } } : {}), ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
             if (modo === 'entrega')
                 onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) }, { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
             else
@@ -4380,7 +4392,29 @@
                             "Esta firma tambi\u00E9n va al contrato ",
                             pend.contrato),
                         ", en el espacio del arrendatario. Pida al conductor que firme con cuidado, como en su DNI."),
-                    React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` }),
+                    React.createElement("div", { className: "space-y-2" },
+                        React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[null, 'Firmar en pantalla'], ['subida', 'Subir firma escaneada']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": k ? !!firmaEsc : !firmaEsc, onClick: () => { if (k ? !firmaEsc : !!firmaEsc) {
+                                setFirmaEsc(k);
+                                setFirma(null);
+                                setPadKey(n => n + 1);
+                            } }, className: `min-h-[44px] rounded-xl border-2 px-2 text-sm font-semibold ${(k ? !!firmaEsc : !firmaEsc) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+                        firmaEsc === 'contrato' && firma ? React.createElement("div", { className: "space-y-2" },
+                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`),
+                            React.createElement("div", { className: "rounded-xl border-2 border-emerald-400 bg-white p-3 flex justify-center" },
+                                React.createElement("img", { src: firma, alt: "Firma escaneada del contrato", className: "max-h-32 max-w-full" })),
+                            React.createElement("p", { className: "text-sm text-emerald-800" },
+                                "Se usa la firma escaneada que se subi\u00F3 en su contrato ",
+                                pend ? pend.contrato : '',
+                                ". ",
+                                React.createElement("button", { type: "button", onClick: () => { setFirmaEsc('subida'); setFirma(null); }, className: "underline font-semibold" }, "Subir otra")))
+                            : firmaEsc ? React.createElement("div", { className: "space-y-2" },
+                                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`),
+                                React.createElement(FirmaEscaneada, { onChange: setFirma }),
+                                modo === 'entrega' && pend && pend.firmaEnChecklist && React.createElement("p", { className: "text-xs text-slate-600" },
+                                    "Esta firma escaneada tambi\u00E9n ir\u00E1 a su contrato ",
+                                    pend.contrato,
+                                    "."))
+                                : React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` })),
                     React.createElement(SignaturePad, { key: 'r' + padKey, valor: firmaResp, label: `Responsable de Pajor: ${(nombreUsuario || '').trim() || aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
     }
     /* ---------- PDF de la checklist (con logo) ---------- */
@@ -5469,7 +5503,7 @@
             ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
             ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
             ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
-            ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`]]),
+            ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', /^Firma escaneada/.test(fc.firma_celular.ua || '') ? `${fh(fc.firma_celular.fecha)} · firma escaneada (firmada en papel) subida en el checklist de entrega de la unidad; no se dibujó en pantalla (registro ${fc.firma_celular.registro || '—'}, subida por ${fc.firma_celular.por || '—'})` : `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`], ...(fc.firma_subida ? [['Firma del arrendatario', `Firma escaneada (firmada en papel) subida a la app por ${fc.firma_subida.por || '—'} el ${fh(fc.firma_subida.fecha)}; no se dibujó en pantalla`]] : [])]),
             ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`],
             ...[['arrendador', fa.correccion], ['arrendatario', fc.correccion]].filter(([, x]) => x).map(([q, x]) => [`Corrección de la firma del ${q}`, `${fh(x.fecha)} · ${x.motivo || ''}${x.por ? ` Autorizada por ${x.por}.` : ''}`]), ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
         ];
@@ -6450,6 +6484,7 @@
         const [abierto, setAbierto] = useState(null);
         const [huellaModo, setHuellaModo] = useState('foto');
         const [firmaDonde, setFirmaDonde] = useState('celular');
+        const [firmaCEsc, setFirmaCEsc] = useState(false);
         const esNuevoCond = !!(row && row.datos && row.datos.c && String(row.datos.c.nombre).toUpperCase() !== String(v.conductor || '').toUpperCase());
         const firmaEnCel = esNuevoCond && firmaDonde === 'celular';
         const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
@@ -6646,7 +6681,8 @@
                 const h = await sha256Hex(row.texto);
                 if (h !== row.hash)
                     throw new Error('hash');
-                const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
+                const subidaPor = !firmaEnCel && firmaCEsc ? { por: ((await sb.auth.getUser()).data.user || {}).email || '', fecha: new Date().toISOString() } : null;
+                const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), ...(subidaPor ? { firma_subida: subidaPor } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
                         ? { dni: rem.dni, abierto: rem.abierto, fecha: rem.fecha, ua: firmaEnCel ? rem.ua : `${rem.ua} (aceptó en su celular) | ${navigator.userAgent} (firmó en este equipo)`, lugar: 'De forma presencial, en las oficinas del arrendador; leyó y aceptó el contrato desde su propio celular (enlace enviado por WhatsApp)', aceptoCelular: { enlace: enl.token.slice(0, 8), fecha: rem.fecha, ua: rem.ua, huellaRegistrada: new Date().toISOString() } }
                         : { dni: dniConf, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' }) };
                 const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single();
@@ -6921,9 +6957,15 @@
                             React.createElement("span", { className: "block font-semibold" }, t),
                             React.createElement("span", { className: `block text-xs ${firmaDonde === k ? 'text-zinc-300' : 'text-slate-500'}` }, d))))),
                     firmaEnCel ? React.createElement("p", { className: "text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3" }, "El conductor firmar\u00E1 en el celular, al final del checklist de entrega. Esa firma se colocar\u00E1 en su espacio del contrato, y reci\u00E9n entonces el contrato completo (con anexos, checklist y constancia) se guardar\u00E1 en Google Drive.")
-                        : React.createElement("div", null,
-                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Su firma"),
-                            React.createElement(FirmaPad, { onChange: setFirmaC, titulo: `Firma de ${row.datos.c.nombre}` }))),
+                        : React.createElement("div", { className: "space-y-2" },
+                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "Su firma"),
+                            React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[false, 'Firmar en pantalla'], [true, 'Subir firma escaneada']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": firmaCEsc === k, onClick: () => { if (firmaCEsc !== k) {
+                                    setFirmaCEsc(k);
+                                    setFirmaC(null);
+                                } }, className: `min-h-[44px] rounded-xl border-2 px-2 text-sm font-semibold ${firmaCEsc === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+                            firmaCEsc ? React.createElement(React.Fragment, null,
+                                React.createElement(FirmaEscaneada, { onChange: setFirmaC }),
+                                React.createElement("p", { className: "text-xs text-slate-600" }, "La firma escaneada se pondr\u00E1 sola en el checklist de entrega de esta unidad. El contrato registrar\u00E1 que fue subida, por qui\u00E9n y cu\u00E1ndo.")) : React.createElement(FirmaPad, { onChange: setFirmaC, titulo: `Firma de ${row.datos.c.nombre}` }))),
                 React.createElement(Btn, { className: "w-full text-lg", onClick: firmarConductor, disabled: !!busy || (!remoto && (dniConf !== row.datos.c.dni || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel) }, firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato')),
             paso === 'listo' && row && React.createElement("div", { className: "space-y-4" },
                 React.createElement("div", { className: "rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center" },
