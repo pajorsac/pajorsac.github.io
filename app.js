@@ -6253,8 +6253,10 @@
             }
         };
         const firmarConductor = async () => {
-            if (dniConf !== row.datos.c.dni)
-                return setErr('El DNI no coincide con el del contrato.');
+            // Si aceptó en su celular, el DNI ya se confirmó allá (no se muestra la casilla aquí): se compara el DNI que escribió en el celular
+            const dniLimpio = x => String(x == null ? '' : x).replace(/\D/g, '');
+            if (dniLimpio(remoto ? rem.dni : dniConf) !== dniLimpio(row.datos.c.dni))
+                return setErr(remoto ? 'El DNI que escribió en el celular no coincide con el del contrato. Envíele un enlace nuevo.' : 'El DNI no coincide con el del contrato.');
             if (!remoto && !acepto)
                 return setErr('Debe marcar la casilla de aceptación.');
             if (!remoto && !autHuella)
