@@ -4267,7 +4267,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
   const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
   const kmN = Number(f.km); const kmCambio = f.km !== String(v.kmActual);
   const submit = () => {
-    if (!f.marca.trim() || !f.modelo.trim() || !f.conductor.trim()) return setErr('Marca, modelo y conductor son obligatorios.');
+    if (!f.marca.trim() || !f.modelo.trim()) return setErr('Marca y modelo son obligatorios.');
     if (f.km === '' || isNaN(kmN)) return setErr('KM inválido.');
     if (kmCambio && !motivo.trim()) return setErr('Indique el motivo de la corrección de KM.');
     if (telError(f.telefono)) return setErr(telError(f.telefono));
@@ -4339,23 +4339,95 @@ function EditForm({ v, onClose, onSave, onDelete }) {
   );
 }
 
+/* ---------- Tarjeta de propiedad (TIVe de SUNARP o foto de la tarjeta física): lee el código de barras y el texto para llenar el alta ---------- */
+// Código PDF417 de la TIVe: !zona!sede!PLACA!partida!DUA!título!fecha!condición!…!n.º!MARCA!MOTOR!VIN!SERIE
+function datosCodigoTarjeta(txt) {
+  const p = String(txt || '').split('!').map(x => x.trim());
+  if (p.length < 15 || !/^[A-Z0-9]{5,7}$/.test(p[3] || '')) return null;
+  const pl = p[3].replace(/^([A-Z0-9]{3})([A-Z0-9]{3})$/, '$1-$2');
+  return { placa: pl, partida: p[4] || '', marca: p[11] || '', motor: p[12] || '', vin: p[13] || '', serie: p[14] || p[13] || '' };
+}
+// Texto leído de la imagen (puede traer errores de lectura): se toma lo que se reconozca y el usuario revisa
+function datosTextoTarjeta(txt) {
+  const L = String(txt || '').split(/\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const val = re => { for (const l of L) { const m = l.match(re); if (m && m[1] && m[1].trim()) return m[1].trim(); } return ''; };
+  const limpia = t => t.replace(/[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ .\-\/]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const r = {
+    marca: limpia(val(/\bMarca\s*[:;.,1]?\s*(.+?)(?:\s+A[ñn]o\b|$)/i)),
+    modelo: limpia(val(/(?<!A[ñn]o\s{0,3})\bMod[oe]l[oe]\s*[:;.,1i]?\s*(.+?)(?:\s+A[ñn]o\b|\s+Versi|$)/i)),
+    color: limpia(val(/\bColou?r(?:es)?\s*[:;.,1]?\s*([A-Za-zÁÉÍÓÚÑáéíóúñ ]+?)(?:\s+A[ñn]o\b|\s+N[úu]m|$)/i)),
+    anio: val(/A[ñn]o\s*(?:Modelo|Mod\.?|Fab\w*\.?|de Fab\w*)?\s*[:;.,1]?\s*((?:19|20)\d{2})\b/i),
+    motor: limpia(val(/N[úu]mero de Motor\s*[^A-Za-z0-9]*\s*([A-Z0-9]{6,})/i) || val(/\bMotor\s*[:;.,£]?\s*([A-Z0-9]{6,})/i)),
+    serie: limpia(val(/N[úu]mero de Serie\s*[:;.,]?\s*([A-Z0-9]{8,})/i) || val(/\bSerie\s*[:;.,]?\s*([A-Z0-9]{8,})/i)),
+    categoria: limpia(val(/Categor[íi]a\s*[:;.,]?\s*([A-Z0-9]{1,3})\b/i)),
+  };
+  const pl = String(txt || '').match(/\b([A-Z0-9]{3})-(\d{3})\b/); r.placa = pl ? `${pl[1]}-${pl[2]}` : '';
+  return r;
+}
+// Junta las dos lecturas: el código de barras es exacto y manda en placa, marca, motor y serie
+const unirTarjeta = (cod, tx) => ({ ...tx, ...(cod ? { placa: cod.placa, marca: cod.marca || tx.marca, motor: cod.motor || tx.motor, serie: cod.serie || tx.serie, partida: cod.partida } : {}), porCodigo: !!cod });
+async function leerTarjetaPropiedad(file, onPaso) {
+  onPaso('Abriendo la tarjeta…');
+  const url = await archivoAImagen(file, 2200);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
+  let cod = null;
+  try {
+    onPaso('Buscando el código de barras…');
+    await cargarScriptUna('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js');
+    const Z = window.ZXing; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const lum = new Uint8ClampedArray(c.width * c.height);
+    for (let i = 0; i < lum.length; i++) lum[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+    const hints = new Map(); hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.PDF_417]); hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    cod = datosCodigoTarjeta(new Z.PDF417Reader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, c.width, c.height))), hints).getText());
+  } catch (e) { cod = null; }
+  let tx = {};
+  try {
+    onPaso('Leyendo el texto (puede tardar unos segundos)…');
+    await cargarScriptUna('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const w = await window.Tesseract.createWorker('spa'); const { data } = await w.recognize(c); await w.terminate();
+    tx = datosTextoTarjeta(data.text);
+  } catch (e) { if (!cod) throw new Error('No se pudo leer la tarjeta. Pruebe con el PDF de SUNARP o una foto más nítida.'); }
+  return unirTarjeta(cod, tx);
+}
+function TarjetaPropiedadSubir({ onDatos }) {
+  const [paso, setPaso] = useState(''); const [aviso, setAviso] = useState(null);
+  const elegir = async f => {
+    if (!f) return; setAviso(null);
+    try { const r = await leerTarjetaPropiedad(f, setPaso); const n = onDatos(r); setAviso({ ok: true, t: `${r.porCodigo ? 'Se leyó el código de barras de la TIVe: placa, marca, motor y serie son exactos. ' : 'No se encontró el código de barras: los datos salen del texto de la imagen y pueden tener errores. '}Se completaron ${n} datos. Revíselos con la tarjeta antes de guardar.` }); }
+    catch (e) { setAviso({ ok: false, t: e.message || 'No se pudo leer la tarjeta.' }); }
+    setPaso('');
+  };
+  return (
+    <div className="space-y-2">
+      <label className={`min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${paso ? 'opacity-60' : ''}`}>
+        <FileText className="w-5 h-5 text-[#a87a1c] shrink-0" />{paso || 'Subir tarjeta de propiedad (PDF de SUNARP o foto) para llenar los datos'}
+        <input type="file" data-prueba="tarjeta" accept="application/pdf,image/*" className="sr-only" disabled={!!paso} onChange={e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+      </label>
+      {aviso && <p className={`rounded-xl border-2 p-3 text-sm ${aviso.ok ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-red-50 border-red-200 text-red-800'}`}>{aviso.t}</p>}
+    </div>
+  );
+}
+window.__pruebaTarjeta = { datosCodigoTarjeta, datosTextoTarjeta, unirTarjeta }; // solo para las pruebas automáticas
+
 function AltaForm({ db, onClose, onSave }) {
-  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', conductor: '', telefono: '', diaRevision: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+  const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', motor: '', serie: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+  const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie]].forEach(([k, val]) => { if (val) y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie].filter(Boolean).length; };
   const [err, setErr] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const submit = () => {
     const placa = normPlaca(f.placa);
     if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(placa)) return setErr('Placa inválida. Formato: ABC-123.');
     if (db.vehicles.some(v => v.placa === placa)) return setErr('Esa placa ya existe.');
-    if (!f.marca || !f.modelo || !f.conductor) return setErr('Complete marca, modelo y conductor.');
+    if (!f.marca || !f.modelo) return setErr('Complete marca y modelo.');
     if (f.km === '' || !(Number(f.km) >= 0)) return setErr('Ingrese el KM actual.');
-    if (telError(f.telefono)) return setErr(telError(f.telefono));
     const km = Number(f.km); const hoy = new Date().toISOString();
-    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
+    onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
       componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
   };
   return (
     <Sheet title="Agregar vehículo" onClose={onClose} icon={Car}>
+      <p className="text-sm text-slate-600">Solo los datos del vehículo. El conductor y el día de revisión se ponen después, con el contrato.</p>
+      <TarjetaPropiedadSubir onDatos={desdeTarjeta} />
       <Field label="Placa"><input value={f.placa} onChange={e => setF({ ...f, placa: e.target.value.toUpperCase() })} className={inputCls + ' uppercase font-bold tracking-wider'} placeholder="ABC-123" /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Marca"><input value={f.marca} onChange={set('marca')} className={inputCls} /></Field>
@@ -4368,10 +4440,11 @@ function AltaForm({ db, onClose, onSave }) {
         <Field label="Propietario"><input value={f.propietario} onChange={set('propietario')} className={inputCls} /></Field>
         <Field label="Tarjeta de propiedad a nombre de"><input value={f.tarjeta} onChange={set('tarjeta')} className={inputCls} /></Field>
       </div>
-      <Field label="Conductor asignado"><input value={f.conductor} onChange={set('conductor')} className={inputCls} /></Field>
-      <Field label="Celular del conductor (opcional)"><PhoneInput value={f.telefono} onChange={t => setF({ ...f, telefono: t })} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="N.º de motor"><input value={f.motor} onChange={set('motor')} className={inputCls + ' uppercase'} /></Field>
+        <Field label="N.º de serie (VIN)"><input value={f.serie} onChange={set('serie')} className={inputCls + ' uppercase'} /></Field>
+      </div>
       <Field label="Uso según tarjeta de propiedad" hint={f.uso === 'servicio' ? 'Revisión técnica desde el 3.er año y luego cada 6 meses.' : 'Revisión técnica desde el 4.º año y luego cada año.'}><select value={f.uso} onChange={set('uso')} className={inputCls}><option value="particular">Particular</option><option value="servicio">Servicio (taxi, carga, etc.)</option></select></Field>
-      <Field label="Día de revisión según contrato"><select value={f.diaRevision} onChange={set('diaRevision')} className={inputCls}><option value="">Sin definir</option>{[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{DIAS_SEM[d]}</option>)}</select></Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio, f.uso) : null; return <Field key={k} label={n + ' vence'} hint={pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined}><input type="date" value={pr ? '' : f[k]} disabled={!!pr} onChange={set(k)} className={inputCls + ' disabled:bg-slate-100 disabled:text-slate-400'} /></Field>; })}
       </div>
