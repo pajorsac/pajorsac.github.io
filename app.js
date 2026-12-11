@@ -579,6 +579,31 @@
         }
         return compressImage(file, max);
     }
+    // Varias hojas: cada página de un PDF (hasta `tope`) o cada foto se vuelve una imagen
+    async function archivoAImagenes(file, max, tope) {
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+            await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+            const lib = window.pdfjsLib;
+            lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+            const out = [];
+            for (let i = 1; i <= Math.min(pdf.numPages, tope); i++) {
+                const pg = await pdf.getPage(i);
+                const v0 = pg.getViewport({ scale: 1 });
+                const vp = pg.getViewport({ scale: max / Math.max(v0.width, v0.height) });
+                const c = document.createElement('canvas');
+                c.width = Math.round(vp.width);
+                c.height = Math.round(vp.height);
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(0, 0, c.width, c.height);
+                await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+                out.push(c.toDataURL('image/jpeg', 0.82));
+            }
+            return { hojas: out, total: pdf.numPages };
+        }
+        return { hojas: [await compressImage(file, max)], total: 1 };
+    }
     async function copiar(texto) { try {
         await navigator.clipboard.writeText(texto);
         return true;
@@ -4076,6 +4101,18 @@
         const [firma, setFirma] = useState(null);
         const [firmaResp, setFirmaResp] = useState(null);
         const [err, setErr] = useState('');
+        // Firma escaneada del conductor: null = dibujada en pantalla; 'subida' = subida aquí; 'contrato' = la que se subió en su contrato
+        const [firmaEsc, setFirmaEsc] = useState(null);
+        useEffect(() => {
+            if (modo !== 'entrega' || !pend || !pend.contrato || !sb || firma)
+                return;
+            let vivo = true;
+            sb.from('contratos').select('firma_arrendatario').eq('codigo', pend.contrato).maybeSingle().then(({ data }) => { const fa = data && data.firma_arrendatario; if (vivo && fa && fa.img && fa.firma_subida) {
+                setFirma(fa.img);
+                setFirmaEsc('contrato');
+            } }).catch(() => { });
+            return () => { vivo = false; };
+        }, [modo, pend && pend.contrato]);
         const claveB = 'ck:' + v.placa;
         const [recuperado, setRecuperado] = useState(null);
         const [listoB, setListoB] = useState(false);
@@ -4170,7 +4207,7 @@
             const notasUsadas = Object.fromEntries(Object.entries(notas).filter(([k, x]) => items[k] === 'obs' && x.trim()).map(([k, x]) => [k, x.trim()]));
             const checklist = { v: 1, items, notas: notasUsadas, fotos: fotosUsadas, gasolina, gas: ahoraCk.gas, llaves: Number(llaves), firmaResp, responsable: usuario || '', responsableNombre: (nombreUsuario || '').trim(), ...(antes ? { diferencias: diferenciasCk(antes, { ...ahoraCk, notas: notasUsadas }) } : {}) };
             borrador.borrar(claveB);
-            const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: navigator.userAgent, ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
+            const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: firmaEsc && firma ? `Firma escaneada subida (${firmaEsc === 'contrato' ? 'la misma del contrato ' + (pend ? pend.contrato : '') : 'en el checklist'}) · ${navigator.userAgent}` : navigator.userAgent, ...(firmaEsc && firma ? { firmaSubida: { origen: firmaEsc, fecha: new Date().toISOString() } } : {}), ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
             if (modo === 'entrega')
                 onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) }, { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
             else
@@ -4355,7 +4392,29 @@
                             "Esta firma tambi\u00E9n va al contrato ",
                             pend.contrato),
                         ", en el espacio del arrendatario. Pida al conductor que firme con cuidado, como en su DNI."),
-                    React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` }),
+                    React.createElement("div", { className: "space-y-2" },
+                        React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[null, 'Firmar en pantalla'], ['subida', 'Subir firma escaneada']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": k ? !!firmaEsc : !firmaEsc, onClick: () => { if (k ? !firmaEsc : !!firmaEsc) {
+                                setFirmaEsc(k);
+                                setFirma(null);
+                                setPadKey(n => n + 1);
+                            } }, className: `min-h-[44px] rounded-xl border-2 px-2 text-sm font-semibold ${(k ? !!firmaEsc : !firmaEsc) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+                        firmaEsc === 'contrato' && firma ? React.createElement("div", { className: "space-y-2" },
+                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`),
+                            React.createElement("div", { className: "rounded-xl border-2 border-emerald-400 bg-white p-3 flex justify-center" },
+                                React.createElement("img", { src: firma, alt: "Firma escaneada del contrato", className: "max-h-32 max-w-full" })),
+                            React.createElement("p", { className: "text-sm text-emerald-800" },
+                                "Se usa la firma escaneada que se subi\u00F3 en su contrato ",
+                                pend ? pend.contrato : '',
+                                ". ",
+                                React.createElement("button", { type: "button", onClick: () => { setFirmaEsc('subida'); setFirma(null); }, className: "underline font-semibold" }, "Subir otra")))
+                            : firmaEsc ? React.createElement("div", { className: "space-y-2" },
+                                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`),
+                                React.createElement(FirmaEscaneada, { onChange: setFirma }),
+                                modo === 'entrega' && pend && pend.firmaEnChecklist && React.createElement("p", { className: "text-xs text-slate-600" },
+                                    "Esta firma escaneada tambi\u00E9n ir\u00E1 a su contrato ",
+                                    pend.contrato,
+                                    "."))
+                                : React.createElement(SignaturePad, { key: 'f' + padKey, valor: firma, label: modo === 'entrega' ? `Conductor que recibe: ${persona || '—'}` : `Conductor que devuelve: ${persona}`, onChange: setFirma, texto: modo === 'entrega' ? `Recibo la unidad ${v.placa} en el estado descrito en esta checklist.` : `Devuelvo la unidad ${v.placa} en el estado descrito en esta checklist.` })),
                     React.createElement(SignaturePad, { key: 'r' + padKey, valor: firmaResp, label: `Responsable de Pajor: ${(nombreUsuario || '').trim() || aUsuario(usuario) || '—'}`, onChange: setFirmaResp, texto: `${modo === 'entrega' ? 'Entrego' : 'Recibo'} la unidad ${v.placa} en el estado descrito.` })))));
     }
     /* ---------- PDF de la checklist (con logo) ---------- */
@@ -5422,6 +5481,11 @@
             encajar(doc, im, 12, 12, W - 24, 297 - 26);
         };
         const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
+        if (Array.isArray(d.juntas) && d.juntas.length) {
+            for (let i = 0; i < d.juntas.length; i++)
+                await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: DNI Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`);
+            return;
+        }
         if (d.dniHoja)
             await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`);
         else if (d.dniA || d.dniR)
@@ -5439,7 +5503,7 @@
             ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
             ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
             ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
-            ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`]]),
+            ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', /^Firma escaneada/.test(fc.firma_celular.ua || '') ? `${fh(fc.firma_celular.fecha)} · firma escaneada (firmada en papel) subida en el checklist de entrega de la unidad; no se dibujó en pantalla (registro ${fc.firma_celular.registro || '—'}, subida por ${fc.firma_celular.por || '—'})` : `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`], ...(fc.firma_subida ? [['Firma del arrendatario', `Firma escaneada (firmada en papel) subida a la app por ${fc.firma_subida.por || '—'} el ${fh(fc.firma_subida.fecha)}; no se dibujó en pantalla`]] : [])]),
             ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`],
             ...[['arrendador', fa.correccion], ['arrendatario', fc.correccion]].filter(([, x]) => x).map(([q, x]) => [`Corrección de la firma del ${q}`, `${fh(x.fecha)} · ${x.motivo || ''}${x.por ? ` Autorizada por ${x.por}.` : ''}`]), ['Registrado en la app por', ct.creado_por || '—'], ['Huella digital del texto (SHA-256)', ct.hash || '—'],
         ];
@@ -5698,11 +5762,267 @@
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Terminar contrato')));
     }
+    /* ---------- Contrato anterior: firmado en papel antes de usar la app. Se registra una sola vez, sin derrotero (sin firma, checklist ni video) ---------- */
+    const esSubido = c => !!(c && c.datos && c.datos.origen === 'subido');
+    // Lee una fecha escrita en el contrato: "15 de mayo de 2026", "15 días del mes de Mayo de 2026" o "15/05/2026"
+    function fechaDeTexto(t) {
+        const s = norm(t).replace(/setiembre/g, 'septiembre');
+        let m = s.match(/(\d{1,2})\s*(?:dias?\s+)?(?:del?\s+)?(?:mes\s+de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s*(?:de[l]?\s+)?(?:ano\s+)?(\d{4})/);
+        let d, mo, y;
+        if (m) {
+            d = +m[1];
+            mo = MESES_C.indexOf(m[2]) + 1;
+            y = +m[3];
+        }
+        else {
+            m = s.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+            if (!m)
+                return '';
+            d = +m[1];
+            mo = +m[2];
+            y = +m[3];
+        }
+        if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000))
+            return '';
+        return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    // Saca los datos del conductor de un contrato Word con el formato de PAJOR
+    function extraerConductor(txt) {
+        const t = String(txt || '').replace(/\s+/g, ' ');
+        const m = (re, i = 1) => { const x = t.match(re); return x ? x[i].trim().replace(/[.,;]+$/, '') : ''; };
+        const parte = m(/de otra parte\s+(?:don|doña|don\(ña\)|el señor|la señora|señor|señora)?\s*(.+?)\s*,?\s*a quien en lo sucesivo se denominar[áa] EL ARRENDATARIO/i) || m(/de otra parte\s+(.{10,400}?)EL ARRENDATARIO/i);
+        const r = { nombre: '', dni: '', domicilio: '', cel: '', renta: '', garantia: '', inicio: '', fin: '', dia: null };
+        if (parte) {
+            r.nombre = parte.split(/,|\s+identificad|\s+con D\.?N\.?I/i)[0].replace(/^(don|doña|señor|señora)\s+/i, '').trim().toUpperCase();
+            const dni = parte.match(/D\.?\s*N\.?\s*I\.?\s*(?:N\.?\s*[°º.]?\s*)?[:\s]*(\d{8})/i);
+            if (dni)
+                r.dni = dni[1];
+            const dom = parte.match(/domicilio\s+(?:en\s+)?(.+?)(?:,?\s*con n[úu]mero|,?\s*celular|,?\s*tel[ée]fono|,?\s*y con|$)/i);
+            if (dom)
+                r.domicilio = dom[1].trim().replace(/[.,;]+$/, '').toUpperCase();
+            const cel = parte.match(/(?:n[úu]mero telef[óo]nico|celular|tel[ée]fono)\s*(?:N\.?\s*[°º]?\s*)?[:\s]*(9\d{2}\s?\d{3}\s?\d{3})/i);
+            if (cel)
+                r.cel = cel[1].replace(/\s/g, '');
+        }
+        const renta = t.match(/asciende a la suma de\s*S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i) || t.match(/renta[^.]{0,200}?S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i);
+        if (renta)
+            r.renta = renta[1].replace(',', '.');
+        const gar = t.match(/entrega a EL ARRENDADOR la suma de\s*S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i) || t.match(/garant[íi]a[^.]{0,80}?S\/\.?\s*(\d+(?:[.,]\d{1,2})?)/i);
+        if (gar)
+            r.garantia = gar[1].replace(',', '.');
+        const fin = t.match(/hasta el d[íi]a\s+(.{6,40}?\d{4})/i);
+        if (fin)
+            r.fin = fechaDeTexto(fin[1]);
+        const lugar = t.match(/(?:a los|al)\s+(\d{1,2}\s+d[íi]as?\s+del\s+mes\s+de\s+[a-záéíóú]+\s+(?:de[l]?\s+)?\d{4})/i);
+        if (lugar)
+            r.inicio = fechaDeTexto(lugar[1]);
+        const dia = t.match(/todos los d[íi]as\s+(lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)/i);
+        if (dia)
+            r.dia = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'].indexOf(norm(dia[1]));
+        return r;
+    }
+    async function textoDocx(file) {
+        await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+        const zip = await window.JSZip.loadAsync(file);
+        const xml = await zip.file('word/document.xml').async('string');
+        return xml.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    }
+    const ARCH_MAX = 20 * 1024 * 1024;
+    async function sha256Archivo(file) { try {
+        const b = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    catch (e) {
+        return '';
+    } }
+    // Se ofrece solo si la unidad nunca tuvo un contrato en papel registrado y no tiene uno firmado en curso
+    const puedeRegistrarAnterior = (placa, todos) => !(todos || []).some(x => x.placa === placa && (x.estado === 'firmado' || esSubido(x)));
+    function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
+        const hoy = fechaISO(new Date());
+        const f = fichaVacia(v);
+        const [c, setC] = useState({ nombre: v.conductor ? String(v.conductor).toUpperCase() : '', dni: '', cel: v.telefono || '', domicilio: '', renta: '', garantia: '', garEntrega: '', libre: 'dom', nac: '', inicio: '', fin: '', dia: v.diaRevision == null ? '' : String(v.diaRevision) });
+        const [deuda, setDeuda] = useState('');
+        const [deudaNota, setDeudaNota] = useState('');
+        const [enlace, setEnlace] = useState('');
+        const [arch, setArch] = useState(null);
+        const [aviso, setAviso] = useState('');
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState('');
+        const [ponerCond, setPonerCond] = useState(true);
+        const set = k => e => setC({ ...c, [k]: e.target.value });
+        const elegir = async (file) => {
+            if (!file)
+                return;
+            const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+            const e = ext.toLowerCase();
+            if (!['pdf', 'docx', 'jpg', 'jpeg', 'png', 'webp'].includes(e))
+                return setErr('Suba el contrato en PDF, Word (.docx) o foto (JPG o PNG).');
+            if (file.size > ARCH_MAX)
+                return setErr('El archivo pesa más de 20 MB. Redúzcalo o escanéelo en menor calidad.');
+            setErr('');
+            setAviso('');
+            setArch({ file, nombre: file.name, ext: e });
+            if (e === 'docx') {
+                setBusy('Leyendo el contrato…');
+                try {
+                    const r = extraerConductor(await textoDocx(file));
+                    const ll = (a, b) => b !== '' && b != null ? String(b) : a;
+                    setC(x => ({ ...x, nombre: ll(x.nombre, r.nombre), dni: ll(x.dni, r.dni), cel: r.cel ? '+51' + r.cel : x.cel, domicilio: ll(x.domicilio, r.domicilio), renta: ll(x.renta, r.renta), garantia: ll(x.garantia, r.garantia), inicio: ll(x.inicio, r.inicio), fin: ll(x.fin, r.fin), dia: r.dia != null && r.dia >= 0 ? String(r.dia) : x.dia }));
+                    const n = [r.nombre, r.dni, r.cel, r.domicilio, r.renta, r.garantia, r.inicio, r.fin].filter(Boolean).length;
+                    setAviso(`Se completaron ${n} de 8 datos desde el Word. Revíselos con el contrato antes de guardar.`);
+                }
+                catch (x) {
+                    setAviso('No se pudo leer el Word: complete los datos a mano.');
+                }
+                setBusy('');
+            }
+            else
+                setAviso('Los PDF y fotos no se pueden leer solos: complete los datos mirando el contrato.');
+        };
+        const validar = () => {
+            if (!arch)
+                return 'Suba el archivo del contrato firmado.';
+            if (String(c.nombre).trim().split(/\s+/).length < 2)
+                return 'Escriba el nombre completo del conductor.';
+            if (!/^\d{8}$/.test(c.dni))
+                return 'El DNI debe tener 8 dígitos.';
+            if (c.cel && telError(c.cel))
+                return telError(c.cel);
+            if (!(Number(c.renta) > 0))
+                return 'Indique la renta diaria del contrato.';
+            if (c.garantia === '' || !(Number(c.garantia) >= 0))
+                return 'Indique la garantía del contrato (0 si no hay).';
+            if (c.garEntrega !== '' && !(Number(c.garEntrega) >= 0 && Number(c.garEntrega) <= Number(c.garantia)))
+                return 'Lo entregado de garantía no puede ser mayor que la garantía del contrato.';
+            if (!c.inicio)
+                return 'Indique la fecha de inicio del contrato.';
+            if (c.inicio > hoy)
+                return 'La fecha de inicio no puede ser futura: este registro es para contratos ya firmados.';
+            if (!c.fin || c.fin <= c.inicio)
+                return 'La fecha de fin debe ser posterior al inicio.';
+            if (c.nac && !(c.nac < hoy && c.nac > '1930-01-01'))
+                return 'Revise la fecha de nacimiento.';
+            if (deuda !== '' && !(Number(deuda) > 0))
+                return 'La deuda a la fecha debe ser un monto mayor que 0, o déjela vacía.';
+            if (enlace && !/^https:\/\//i.test(enlace.trim()))
+                return 'El enlace de Drive debe empezar con https://';
+            if (!puedeRegistrarAnterior(v.placa, todos))
+                return 'Esta unidad ya tiene un contrato registrado en la app. El contrato anterior se registra una sola vez por unidad.';
+            const otro = (todos || []).find(x => x.estado === 'firmado' && x.datos && x.datos.c && x.datos.c.dni === c.dni);
+            if (otro)
+                return `El DNI ${c.dni} ya tiene un contrato vigente en la unidad ${otro.placa} (${otro.codigo}). Termine ese contrato primero.`;
+            return '';
+        };
+        const guardar = async () => {
+            const e = validar();
+            if (e)
+                return setErr(e);
+            setErr('');
+            setBusy('Subiendo el contrato…');
+            try {
+                const email = (await sb.auth.getUser()).data.user.email;
+                const path = `${v.placa}/anterior-${Date.now()}.${arch.ext}`;
+                const tipo = arch.file.type || (arch.ext === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : arch.ext === 'pdf' ? 'application/pdf' : 'image/' + (arch.ext === 'jpg' ? 'jpeg' : arch.ext));
+                const up = await sb.storage.from('contratos').upload(path, arch.file, { contentType: tipo });
+                if (up.error)
+                    throw up.error;
+                setBusy('Guardando…');
+                const huella = await sha256Archivo(arch.file);
+                const meses = Math.max(1, Math.round((new Date(c.fin + 'T12:00') - new Date(c.inicio + 'T12:00')) / (30.44 * DAY)));
+                const ahora = new Date().toISOString();
+                const nombre = String(c.nombre).trim().replace(/\s+/g, ' ').toUpperCase();
+                const cc = { nombre, dni: c.dni, civil: '', domicilio: String(c.domicilio || '').trim().toUpperCase(), cel: c.cel || '', ref: '', refRel: '', renta: Number(c.renta), garantia: Number(c.garantia), ...(c.garEntrega !== '' ? { garEntrega: Number(c.garEntrega) } : {}), libre: c.libre, ...(c.nac ? { nac: c.nac } : {}), plazo: meses, unidad: 'meses', inicio: c.inicio, dia: c.dia === '' ? (v.diaRevision == null ? 2 : v.diaRevision) : Number(c.dia), horario: f.horario };
+                const datos = { origen: 'subido', u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: cc, km: v.kmActual, docs: {}, archivo: { p: path, nombre: arch.nombre, tipo, sha256: huella }, ...(enlace.trim() ? { driveEnlace: enlace.trim() } : {}), ...(deuda !== '' ? { deudaInicial: { monto: Number(deuda), nota: deudaNota.trim(), fecha: hoy } } : {}), registro: { por: email, fecha: ahora } };
+                const pref = `ANT-${v.placa}-${c.inicio.replace(/-/g, '')}`;
+                const n = (todos || []).filter(x => x.codigo && x.codigo.startsWith(pref)).length + 1;
+                const ins = await sb.from('contratos').insert({ placa: v.placa, codigo: `${pref}-${String(n).padStart(2, '0')}`, estado: 'borrador', datos, inicio: c.inicio, fin: c.fin }).select().single();
+                if (ins.error)
+                    throw ins.error;
+                const marca = { subido: true, por: email, fecha: ahora, nota: 'Firmado en papel antes de usar la app' };
+                const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · DNI ${c.dni}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\nArchivo: ${arch.nombre} (SHA-256 ${huella})\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
+                const fir = await sb.from('contratos').update({ estado: 'firmado', texto, hash: huella, firma_arrendador: marca, firma_arrendatario: marca, drive: { omitido: true, motivo: 'El contrato en papel ya está en Drive' } }).eq('id', ins.data.id).select().single();
+                if (fir.error) {
+                    await sb.from('contratos').delete().eq('id', ins.data.id);
+                    throw fir.error;
+                }
+                if (ponerCond && norm(nombre) !== norm(v.conductor))
+                    api.editVehicle(v.placa, { conductor: nombre, ...(c.cel ? { telefono: c.cel } : {}) }, `Contrato anterior registrado (${fir.data.codigo}): ${nombre} queda como conductor actual.`);
+                onDone(fir.data);
+            }
+            catch (x) {
+                setErr('No se pudo guardar: ' + ((x && x.message) || 'revise su conexión') + '. Intente de nuevo.');
+                setBusy('');
+            }
+        };
+        const nombreDistinto = c.nombre.trim() && v.conductor && norm(c.nombre.trim()) !== norm(v.conductor);
+        return (React.createElement(Sheet, { title: `Registrar contrato anterior · ${v.placa}`, onClose: onClose, icon: FileText },
+            React.createElement("p", { className: "text-sm text-slate-600" },
+                "Para el conductor que ya tiene un ",
+                React.createElement("b", null, "contrato firmado en papel"),
+                " de antes de usar la app. Se registra una sola vez: no pide firmas, checklist ni video, y no se vuelve a subir a Drive. Los contratos nuevos y las renovaciones siguen el proceso normal."),
+            React.createElement("label", { className: `min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${busy ? 'opacity-60' : ''}` },
+                React.createElement(FileText, { className: "w-5 h-5 text-[#a87a1c] shrink-0" }),
+                arch ? `Archivo: ${arch.nombre} (cambiar)` : 'Subir el contrato firmado (PDF, Word o foto)',
+                React.createElement("input", { type: "file", "data-prueba": "anterior-archivo", accept: ".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document", className: "sr-only", disabled: !!busy, onChange: e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; } })),
+            aviso && React.createElement("p", { className: "rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-sm text-amber-950" }, aviso),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Conductor"),
+            React.createElement(Field, { label: "Nombre completo" },
+                React.createElement("input", { value: c.nombre, onChange: set('nombre'), className: inputCls + ' uppercase' })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "DNI" },
+                    React.createElement("input", { inputMode: "numeric", value: c.dni, onChange: e => setC({ ...c, dni: e.target.value.replace(/\D/g, '').slice(0, 8) }), className: inputCls })),
+                React.createElement(Field, { label: "Fecha de nacimiento (opcional)" },
+                    React.createElement("input", { type: "date", value: c.nac, max: hoy, onChange: set('nac'), className: inputCls }))),
+            React.createElement(Field, { label: "Celular (opcional)" },
+                React.createElement(PhoneInput, { value: c.cel, onChange: t => setC(x => ({ ...x, cel: t })) })),
+            React.createElement(Field, { label: "Domicilio (opcional)" },
+                React.createElement("input", { value: c.domicilio, onChange: set('domicilio'), className: inputCls + ' uppercase' })),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Lo que dice el contrato"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Inicio" },
+                    React.createElement("input", { type: "date", value: c.inicio, max: hoy, onChange: set('inicio'), className: inputCls })),
+                React.createElement(Field, { label: "Fin" },
+                    React.createElement("input", { type: "date", value: c.fin, min: c.inicio || undefined, onChange: set('fin'), className: inputCls })),
+                React.createElement(Field, { label: "Renta diaria (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls })),
+                React.createElement(Field, { label: "Garant\u00EDa del contrato (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls }))),
+            React.createElement(Field, { label: "\u00BFCu\u00E1nto entreg\u00F3 de garant\u00EDa? (vac\u00EDo = completa)", hint: "Si dio menos de lo que dice el contrato, escriba lo que entreg\u00F3. Se puede corregir despu\u00E9s." },
+                React.createElement("input", { inputMode: "decimal", value: c.garEntrega, onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls, placeholder: c.garantia || '' })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "D\u00EDa de revisi\u00F3n" },
+                    React.createElement("select", { value: c.dia, onChange: set('dia'), className: inputCls },
+                        React.createElement("option", { value: "" }, "\u2014"),
+                        DIAS_SEM.map((d, i) => React.createElement("option", { key: i, value: String(i) }, d)))),
+                React.createElement(Field, { label: "D\u00EDa libre de la semana" },
+                    React.createElement("select", { value: c.libre, onChange: set('libre'), className: inputCls },
+                        React.createElement("option", { value: "dom" }, "Domingo"),
+                        React.createElement("option", { value: "sab" }, "S\u00E1bado")))),
+            React.createElement("h3", { className: "font-display font-extrabold" }, "Opcional"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Debe a la fecha (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: deuda, onChange: e => setDeuda(e.target.value.replace(/[^\d.]/g, '')), className: inputCls, placeholder: "0" })),
+                React.createElement(Field, { label: "Detalle de la deuda" },
+                    React.createElement("input", { value: deudaNota, onChange: e => setDeudaNota(e.target.value), className: inputCls, placeholder: "Ej.: renta atrasada de noviembre" }))),
+            React.createElement(Field, { label: "Enlace de la carpeta en Drive (opcional)" },
+                React.createElement("input", { value: enlace, onChange: e => setEnlace(e.target.value), className: inputCls, placeholder: "https://drive.google.com/\u2026" })),
+            nombreDistinto && React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
+                React.createElement("input", { type: "checkbox", checked: ponerCond, onChange: e => setPonerCond(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                React.createElement("span", null,
+                    "La unidad figura con \u00AB",
+                    v.conductor,
+                    "\u00BB. Poner a ",
+                    React.createElement("b", null, c.nombre.trim().toUpperCase()),
+                    " como conductor actual.")),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: !!busy }, busy || 'Registrar contrato anterior')));
+    }
     /* ---------- Pestaña Contrato del vehículo ---------- */
     function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
+        const [anterior, setAnterior] = useState(false);
         const f = fichaVacia(v);
         const faltan = fichaFaltan(v, f);
         const hoy = fechaISO(new Date());
@@ -5820,10 +6140,13 @@
                                     " \u2192 ",
                                     fCorta(vigente.fin + 'T12:00'),
                                     " \u00B7 ",
-                                    vigente.codigo)),
+                                    vigente.codigo),
+                                esSubido(vigente) && React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, "Contrato en papel (firmado antes de la app)")),
                             React.createElement(Pill, { estado: diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde' }, vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`)),
                         React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" },
-                            vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? React.createElement("span", { className: "min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center" }, "Falta la firma del conductor: se toma del checklist de entrega") : vigente.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.pdf_path, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
+                            vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? React.createElement("span", { className: "min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center" }, "Falta la firma del conductor: se toma del checklist de entrega") : esSubido(vigente) ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.datos.archivo.p, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
+                                React.createElement(FileText, { className: "w-4 h-4" }),
+                                "Ver contrato en papel") : vigente.pdf_path ? React.createElement("button", { onClick: () => verArchivoContrato(vigente.pdf_path, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(FileText, { className: "w-4 h-4" }),
                                 "Ver PDF firmado") : React.createElement("button", { onClick: () => regenerar(vigente), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm" }, "Generar PDF"),
                             vigente.pdf_path && React.createElement(DriveEstado, { c: vigente, onSubir: () => aDrive(vigente) }),
@@ -5840,6 +6163,9 @@
                     React.createElement(Btn, { className: "w-full", onClick: () => nuevo(null) },
                         React.createElement(Plus, { className: "w-5 h-5" }),
                         "Nuevo contrato (nuevo conductor)"),
+                    !vigente && puedeRegistrarAnterior(v.placa, contratos) && React.createElement("button", { onClick: () => online ? setAnterior(true) : toast('Necesita conexión a internet.'), className: "w-full min-h-[48px] px-3 rounded-xl bg-white border-2 border-[#c9962b] text-[#7a5612] font-semibold text-sm inline-flex items-center justify-center gap-2" },
+                        React.createElement(FileText, { className: "w-4 h-4" }),
+                        "Registrar contrato anterior (firmado en papel)"),
                     !online && React.createElement("p", { className: "text-sm text-slate-600" }, "Sin conexi\u00F3n: los contratos necesitan internet."),
                     React.createElement("details", { className: "rounded-xl border border-slate-200 px-3" },
                         React.createElement("summary", { className: "min-h-[44px] flex items-center text-sm font-semibold text-slate-500 cursor-pointer" }, "Pruebas de Google Drive"),
@@ -5872,7 +6198,7 @@
                                     " \u00B7 ",
                                     c.terminado.motivo,
                                     c.terminado.nota ? ` · ${c.terminado.nota}` : '')),
-                            c.pdf_path ? React.createElement(React.Fragment, null,
+                            esSubido(c) ? React.createElement("button", { onClick: () => verArchivoContrato(c.datos.archivo.p, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "En papel") : c.pdf_path ? React.createElement(React.Fragment, null,
                                 React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
                                 React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
             terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => {
@@ -5892,19 +6218,32 @@
                     if (onActa && !yaDevolvio)
                         onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true });
                 } }),
+            anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
             flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
     }
     /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
     const DOCS_COND = [['dniA', 'DNI · frente'], ['dniR', 'DNI · reverso'], ['licA', 'Licencia · frente'], ['licR', 'Licencia · reverso']];
-    const faltaDocCond = d => !(d.dniHoja || (d.dniA && d.dniR)) ? 'Falta el DNI (frente y reverso, o una hoja escaneada).' : !(d.licHoja || (d.licA && d.licR)) ? 'Falta la licencia (frente y reverso, o la licencia electrónica).' : '';
+    const JUNTAS_MAX = 4;
+    const faltaDocCond = d => Array.isArray(d.juntas) ? (!d.juntas.length ? 'Suba las hojas escaneadas con el DNI y la licencia.' : !d.juntasOk ? 'Confirme que en las hojas se ven el DNI y la licencia (frente y reverso).' : '') : !(d.dniHoja || (d.dniA && d.dniR)) ? 'Falta el DNI (frente y reverso, o una hoja escaneada).' : !(d.licHoja || (d.licA && d.licR)) ? 'Falta la licencia (frente y reverso, o la licencia electrónica).' : '';
+    window.__pruebaAnterior = { extraerConductor, fechaDeTexto, faltaDocCond }; // solo para las pruebas automáticas
     function DocsConductor({ docs, setDocs, placa, dni, toast }) {
         const [mDni, setMDni] = useState(docs.dniHoja ? 'hoja' : 'fotos');
         const [mLic, setMLic] = useState(docs.licHoja ? 'hoja' : 'fotos');
         const cambiar = (set, val, quitar) => { set(val); setDocs(d => { const n = { ...d }; quitar.forEach(k => delete n[k]); return n; }); };
         const Tog = ({ val, set, ops, quitar }) => React.createElement("div", { className: "grid grid-cols-2 gap-2" }, ops.map(([k, l]) => React.createElement("button", { key: k, type: "button", onClick: () => k !== val && cambiar(set, k, quitar[k]), className: `min-h-[48px] rounded-xl border-2 px-2 text-sm font-semibold ${val === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l)));
         const F = (k, l, hoja) => React.createElement(DocFoto, { key: k, label: l, hoja: hoja, path: docs[k], placa: placa, clave: `${dni || 'sin-dni'}-${k}`, toast: toast, onChange: pth => setDocs(d => ({ ...d, [k]: pth })) });
+        const juntas = Array.isArray(docs.juntas);
+        const modo = m => { if (m === 'juntas' && !juntas)
+            setDocs(d => { const n = { ...d, juntas: [] }; ['dniA', 'dniR', 'dniHoja', 'licA', 'licR', 'licHoja'].forEach(k => delete n[k]); return n; }); if (m === 'separados' && juntas)
+            setDocs(d => { const n = { ...d }; delete n.juntas; delete n.juntasOk; return n; }); };
+        const Modo = React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [['separados', 'Cada documento por separado'], ['juntas', 'Hojas con DNI y licencia juntos']].map(([k, l]) => React.createElement("button", { key: k, type: "button", "aria-pressed": (k === 'juntas') === juntas, onClick: () => modo(k), className: `min-h-[48px] rounded-xl border-2 px-2 text-sm font-semibold ${(k === 'juntas') === juntas ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l)));
+        if (juntas)
+            return (React.createElement("div", { className: "space-y-4" },
+                Modo,
+                React.createElement(HojasJuntas, { docs: docs, setDocs: setDocs, placa: placa, dni: dni, toast: toast })));
         return (React.createElement("div", { className: "space-y-4" },
+            Modo,
             React.createElement("div", { className: "space-y-2" },
                 React.createElement("p", { className: "font-semibold" }, "DNI"),
                 React.createElement(Tog, { val: mDni, set: setMDni, ops: [['fotos', 'Fotos: frente y reverso'], ['hoja', 'Una hoja escaneada']], quitar: { fotos: ['dniHoja'], hoja: ['dniA', 'dniR'] } }),
@@ -5919,6 +6258,76 @@
                     F('licR', 'Reverso')) : F('licHoja', 'Licencia electrónica del MTC (foto, captura o PDF)', true))));
     }
     const MTC_LINKS = [['Licencia, puntos y papeletas (MTC)', 'https://licencias.mtc.gob.pe/'], ['Récord del conductor (MTC)', 'https://recordconductor.mtc.gob.pe/']];
+    // Hojas escaneadas donde vienen juntos el DNI y la licencia (por ejemplo: una hoja con los frentes y otra con los reversos)
+    function HojasJuntas({ docs, setDocs, placa, dni, toast }) {
+        const hojas = docs.juntas || [];
+        const [prev, setPrev] = useState({});
+        const [busy, setBusy] = useState('');
+        const subir = async (files) => {
+            const lista = Array.from(files || []);
+            if (!lista.length)
+                return;
+            let libres = JUNTAS_MAX - hojas.length;
+            if (libres <= 0)
+                return toast(`Máximo ${JUNTAS_MAX} hojas.`);
+            setBusy('Subiendo…');
+            let sobran = 0;
+            try {
+                for (const f of lista) {
+                    if (libres <= 0) {
+                        sobran++;
+                        continue;
+                    }
+                    const { hojas: imgs, total } = await archivoAImagenes(f, 1900, libres);
+                    if (total > imgs.length)
+                        sobran += total - imgs.length;
+                    for (const data of imgs) {
+                        const blob = await (await fetch(data)).blob();
+                        const pth = `${placa}/docs/${dni || 'sin-dni'}-juntas-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
+                        const up = await sb.storage.from('contratos').upload(pth, blob, { contentType: 'image/jpeg', upsert: false });
+                        if (up.error)
+                            throw up.error;
+                        setPrev(p => ({ ...p, [pth]: data }));
+                        setDocs(d => ({ ...d, juntas: [...(d.juntas || []), pth], juntasOk: false }));
+                        libres--;
+                    }
+                }
+                if (sobran)
+                    toast(`Se guardaron ${JUNTAS_MAX} hojas como máximo; ${sobran} no se agregaron.`);
+            }
+            catch (e) {
+                toast('No se pudo subir. Revise la conexión.');
+            }
+            setBusy('');
+        };
+        const quitar = p => setDocs(d => ({ ...d, juntas: (d.juntas || []).filter(x => x !== p), juntasOk: false }));
+        const mover = (i, k) => setDocs(d => { const a = [...(d.juntas || [])]; const j = i + k; if (j < 0 || j >= a.length)
+            return d; [a[i], a[j]] = [a[j], a[i]]; return { ...d, juntas: a }; });
+        return (React.createElement("div", { className: "space-y-3" },
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Suba las hojas tal como est\u00E1n escaneadas (por ejemplo, una con los frentes del DNI y la licencia, y otra con los reversos). Puede ser un PDF de varias p\u00E1ginas o fotos. Cada hoja va completa al contrato, en este orden."),
+            hojas.length > 0 && React.createElement("div", { className: "grid grid-cols-2 gap-3" }, hojas.map((p, i) => React.createElement("div", { key: p, className: "space-y-1" },
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" },
+                    "Hoja ",
+                    i + 1),
+                React.createElement("div", { className: "h-44 rounded-xl border-2 border-emerald-400 bg-emerald-50 overflow-hidden flex items-center justify-center" }, prev[p] ? React.createElement("img", { src: prev[p], alt: `Hoja ${i + 1}`, className: "w-full h-full object-contain" }) : React.createElement("span", { className: "text-emerald-800 font-semibold text-sm" }, "\u2713 Hoja cargada")),
+                React.createElement("div", { className: "flex flex-wrap gap-x-3 text-xs" },
+                    React.createElement("button", { type: "button", onClick: () => verArchivoContrato(p, toast), className: "underline text-[#a87a1c] min-h-[32px]" }, "Ver"),
+                    i > 0 && React.createElement("button", { type: "button", onClick: () => mover(i, -1), className: "underline min-h-[32px]" }, "Subir"),
+                    i < hojas.length - 1 && React.createElement("button", { type: "button", onClick: () => mover(i, 1), className: "underline min-h-[32px]" }, "Bajar"),
+                    React.createElement("button", { type: "button", onClick: () => quitar(p), className: "underline text-red-700 min-h-[32px]" }, "Quitar"))))),
+            hojas.length < JUNTAS_MAX && React.createElement("label", { className: `min-h-[56px] rounded-xl border-2 border-dashed border-slate-400 bg-slate-50 flex items-center justify-center gap-2 font-semibold cursor-pointer text-sm px-3 text-center ${busy ? 'opacity-60' : ''}` },
+                React.createElement(Camera, { className: "w-5 h-5" }),
+                busy || (hojas.length ? 'Agregar otra hoja (foto o PDF)' : 'Subir las hojas escaneadas (PDF o fotos)'),
+                React.createElement("input", { type: "file", "data-prueba": "hojas-juntas", multiple: true, accept: "image/*,application/pdf", className: "sr-only", disabled: !!busy, onChange: e => { subir(e.target.files); e.target.value = ''; } })),
+            hojas.length > 0 && React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
+                React.createElement("input", { type: "checkbox", checked: !!docs.juntasOk, onChange: e => setDocs(d => ({ ...d, juntasOk: e.target.checked })), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                React.createElement("span", null,
+                    "Revis\u00E9 las hojas: se ven ",
+                    React.createElement("b", null, "el DNI"),
+                    " y ",
+                    React.createElement("b", null, "la licencia"),
+                    ", por los dos lados, y se leen bien."))));
+    }
     function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
         const [prev, setPrev] = useState(null);
         const [busy, setBusy] = useState(false);
@@ -6075,6 +6484,7 @@
         const [abierto, setAbierto] = useState(null);
         const [huellaModo, setHuellaModo] = useState('foto');
         const [firmaDonde, setFirmaDonde] = useState('celular');
+        const [firmaCEsc, setFirmaCEsc] = useState(false);
         const esNuevoCond = !!(row && row.datos && row.datos.c && String(row.datos.c.nombre).toUpperCase() !== String(v.conductor || '').toUpperCase());
         const firmaEnCel = esNuevoCond && firmaDonde === 'celular';
         const TEXTO_ACEPTA = 'He leído íntegramente el contrato y acepto sus términos y condiciones. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.';
@@ -6273,7 +6683,8 @@
                 const h = await sha256Hex(row.texto);
                 if (h !== row.hash)
                     throw new Error('hash');
-                const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
+                const subidaPor = !firmaEnCel && firmaCEsc ? { por: ((await sb.auth.getUser()).data.user || {}).email || '', fecha: new Date().toISOString() } : null;
+                const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), ...(subidaPor ? { firma_subida: subidaPor } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
                         ? { dni: rem.dni, abierto: rem.abierto, fecha: rem.fecha, ua: firmaEnCel ? rem.ua : `${rem.ua} (aceptó en su celular) | ${navigator.userAgent} (firmó en este equipo)`, lugar: 'De forma presencial, en las oficinas del arrendador; leyó y aceptó el contrato desde su propio celular (enlace enviado por WhatsApp)', aceptoCelular: { enlace: enl.token.slice(0, 8), fecha: rem.fecha, ua: rem.ua, huellaRegistrada: new Date().toISOString() } }
                         : { dni: dniConf, abierto, fecha: new Date().toISOString(), ua: navigator.userAgent, lugar: 'De forma presencial, en las oficinas del arrendador' }) };
                 const { data, error } = await sb.from('contratos').update({ firma_arrendatario: fc, estado: 'firmado' }).eq('id', row.id).select().single();
@@ -6548,9 +6959,15 @@
                             React.createElement("span", { className: "block font-semibold" }, t),
                             React.createElement("span", { className: `block text-xs ${firmaDonde === k ? 'text-zinc-300' : 'text-slate-500'}` }, d))))),
                     firmaEnCel ? React.createElement("p", { className: "text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3" }, "El conductor firmar\u00E1 en el celular, al final del checklist de entrega. Esa firma se colocar\u00E1 en su espacio del contrato, y reci\u00E9n entonces el contrato completo (con anexos, checklist y constancia) se guardar\u00E1 en Google Drive.")
-                        : React.createElement("div", null,
-                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Su firma"),
-                            React.createElement(FirmaPad, { onChange: setFirmaC, titulo: `Firma de ${row.datos.c.nombre}` }))),
+                        : React.createElement("div", { className: "space-y-2" },
+                            React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "Su firma"),
+                            React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[false, 'Firmar en pantalla'], [true, 'Subir firma escaneada']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": firmaCEsc === k, onClick: () => { if (firmaCEsc !== k) {
+                                    setFirmaCEsc(k);
+                                    setFirmaC(null);
+                                } }, className: `min-h-[44px] rounded-xl border-2 px-2 text-sm font-semibold ${firmaCEsc === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+                            firmaCEsc ? React.createElement(React.Fragment, null,
+                                React.createElement(FirmaEscaneada, { onChange: setFirmaC }),
+                                React.createElement("p", { className: "text-xs text-slate-600" }, "La firma escaneada se pondr\u00E1 sola en el checklist de entrega de esta unidad. El contrato registrar\u00E1 que fue subida, por qui\u00E9n y cu\u00E1ndo.")) : React.createElement(FirmaPad, { onChange: setFirmaC, titulo: `Firma de ${row.datos.c.nombre}` }))),
                 React.createElement(Btn, { className: "w-full text-lg", onClick: firmarConductor, disabled: !!busy || (!remoto && (dniConf !== row.datos.c.dni || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel) }, firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato')),
             paso === 'listo' && row && React.createElement("div", { className: "space-y-4" },
                 React.createElement("div", { className: "rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center" },
@@ -6630,8 +7047,8 @@
         const kmCambio = f.km !== String(v.kmActual);
         const submit = () => {
             var _a;
-            if (!f.marca.trim() || !f.modelo.trim() || !f.conductor.trim())
-                return setErr('Marca, modelo y conductor son obligatorios.');
+            if (!f.marca.trim() || !f.modelo.trim())
+                return setErr('Marca y modelo son obligatorios.');
             if (f.km === '' || isNaN(kmN))
                 return setErr('KM inválido.');
             if (kmCambio && !motivo.trim())
@@ -6744,8 +7161,108 @@
                 "Retirar veh\u00EDculo de la flota"),
             del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel.", yes: "Retirar", onNo: () => setDel(false), onYes: onDelete })));
     }
+    /* ---------- Tarjeta de propiedad (TIVe de SUNARP o foto de la tarjeta física): lee el código de barras y el texto para llenar el alta ---------- */
+    // Código PDF417 de la TIVe: !zona!sede!PLACA!partida!DUA!título!fecha!condición!…!n.º!MARCA!MOTOR!VIN!SERIE
+    function datosCodigoTarjeta(txt) {
+        const p = String(txt || '').split('!').map(x => x.trim());
+        if (p.length < 15 || !/^[A-Z0-9]{5,7}$/.test(p[3] || ''))
+            return null;
+        const pl = p[3].replace(/^([A-Z0-9]{3})([A-Z0-9]{3})$/, '$1-$2');
+        return { placa: pl, partida: p[4] || '', marca: p[11] || '', motor: p[12] || '', vin: p[13] || '', serie: p[14] || p[13] || '' };
+    }
+    // Texto leído de la imagen (puede traer errores de lectura): se toma lo que se reconozca y el usuario revisa
+    function datosTextoTarjeta(txt) {
+        const L = String(txt || '').split(/\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+        const val = re => { for (const l of L) {
+            const m = l.match(re);
+            if (m && m[1] && m[1].trim())
+                return m[1].trim();
+        } return ''; };
+        const limpia = t => t.replace(/[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ .\-\/]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+        const r = {
+            marca: limpia(val(/\bMarca\s*[:;.,1]?\s*(.+?)(?:\s+A[ñn]o\b|$)/i)),
+            modelo: limpia(val(/(?<!A[ñn]o\s{0,3})\bMod[oe]l[oe]\s*[:;.,1i]?\s*(.+?)(?:\s+A[ñn]o\b|\s+Versi|$)/i)),
+            color: limpia(val(/\bColou?r(?:es)?\s*[:;.,1]?\s*([A-Za-zÁÉÍÓÚÑáéíóúñ ]+?)(?:\s+A[ñn]o\b|\s+N[úu]m|$)/i)),
+            anio: val(/A[ñn]o\s*(?:Modelo|Mod\.?|Fab\w*\.?|de Fab\w*)?\s*[:;.,1]?\s*((?:19|20)\d{2})\b/i),
+            motor: limpia(val(/N[úu]mero de Motor\s*[^A-Za-z0-9]*\s*([A-Z0-9]{6,})/i) || val(/\bMotor\s*[:;.,£]?\s*([A-Z0-9]{6,})/i)),
+            serie: limpia(val(/N[úu]mero de Serie\s*[:;.,]?\s*([A-Z0-9]{8,})/i) || val(/\bSerie\s*[:;.,]?\s*([A-Z0-9]{8,})/i)),
+            categoria: limpia(val(/Categor[íi]a\s*[:;.,]?\s*([A-Z0-9]{1,3})\b/i)),
+        };
+        const pl = String(txt || '').match(/\b([A-Z0-9]{3})-(\d{3})\b/);
+        r.placa = pl ? `${pl[1]}-${pl[2]}` : '';
+        return r;
+    }
+    // Junta las dos lecturas: el código de barras es exacto y manda en placa, marca, motor y serie
+    const unirTarjeta = (cod, tx) => ({ ...tx, ...(cod ? { placa: cod.placa, marca: cod.marca || tx.marca, motor: cod.motor || tx.motor, serie: cod.serie || tx.serie, partida: cod.partida } : {}), porCodigo: !!cod });
+    async function leerTarjetaPropiedad(file, onPaso) {
+        onPaso('Abriendo la tarjeta…');
+        const url = await archivoAImagen(file, 2200);
+        const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        c.getContext('2d').drawImage(img, 0, 0);
+        let cod = null;
+        try {
+            onPaso('Buscando el código de barras…');
+            await cargarScriptUna('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js');
+            const Z = window.ZXing;
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            const lum = new Uint8ClampedArray(c.width * c.height);
+            for (let i = 0; i < lum.length; i++)
+                lum[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+            const hints = new Map();
+            hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.PDF_417]);
+            hints.set(Z.DecodeHintType.TRY_HARDER, true);
+            cod = datosCodigoTarjeta(new Z.PDF417Reader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, c.width, c.height))), hints).getText());
+        }
+        catch (e) {
+            cod = null;
+        }
+        let tx = {};
+        try {
+            onPaso('Leyendo el texto (puede tardar unos segundos)…');
+            await cargarScriptUna('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+            const w = await window.Tesseract.createWorker('spa');
+            const { data } = await w.recognize(c);
+            await w.terminate();
+            tx = datosTextoTarjeta(data.text);
+        }
+        catch (e) {
+            if (!cod)
+                throw new Error('No se pudo leer la tarjeta. Pruebe con el PDF de SUNARP o una foto más nítida.');
+        }
+        return unirTarjeta(cod, tx);
+    }
+    function TarjetaPropiedadSubir({ onDatos }) {
+        const [paso, setPaso] = useState('');
+        const [aviso, setAviso] = useState(null);
+        const elegir = async (f) => {
+            if (!f)
+                return;
+            setAviso(null);
+            try {
+                const r = await leerTarjetaPropiedad(f, setPaso);
+                const n = onDatos(r);
+                setAviso({ ok: true, t: `${r.porCodigo ? 'Se leyó el código de barras de la TIVe: placa, marca, motor y serie son exactos. ' : 'No se encontró el código de barras: los datos salen del texto de la imagen y pueden tener errores. '}Se completaron ${n} datos. Revíselos con la tarjeta antes de guardar.` });
+            }
+            catch (e) {
+                setAviso({ ok: false, t: e.message || 'No se pudo leer la tarjeta.' });
+            }
+            setPaso('');
+        };
+        return (React.createElement("div", { className: "space-y-2" },
+            React.createElement("label", { className: `min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${paso ? 'opacity-60' : ''}` },
+                React.createElement(FileText, { className: "w-5 h-5 text-[#a87a1c] shrink-0" }),
+                paso || 'Subir tarjeta de propiedad (PDF de SUNARP o foto) para llenar los datos',
+                React.createElement("input", { type: "file", "data-prueba": "tarjeta", accept: "application/pdf,image/*", className: "sr-only", disabled: !!paso, onChange: e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; } })),
+            aviso && React.createElement("p", { className: `rounded-xl border-2 p-3 text-sm ${aviso.ok ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-red-50 border-red-200 text-red-800'}` }, aviso.t)));
+    }
+    window.__pruebaTarjeta = { datosCodigoTarjeta, datosTextoTarjeta, unirTarjeta }; // solo para las pruebas automáticas
     function AltaForm({ db, onClose, onSave }) {
-        const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', conductor: '', telefono: '', diaRevision: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+        const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', motor: '', serie: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
+        const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie]].forEach(([k, val]) => { if (val)
+            y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie].filter(Boolean).length; };
         const [err, setErr] = useState('');
         const set = k => e => setF({ ...f, [k]: e.target.value });
         const submit = () => {
@@ -6754,18 +7271,18 @@
                 return setErr('Placa inválida. Formato: ABC-123.');
             if (db.vehicles.some(v => v.placa === placa))
                 return setErr('Esa placa ya existe.');
-            if (!f.marca || !f.modelo || !f.conductor)
-                return setErr('Complete marca, modelo y conductor.');
+            if (!f.marca || !f.modelo)
+                return setErr('Complete marca y modelo.');
             if (f.km === '' || !(Number(f.km) >= 0))
                 return setErr('Ingrese el KM actual.');
-            if (telError(f.telefono))
-                return setErr(telError(f.telefono));
             const km = Number(f.km);
             const hoy = new Date().toISOString();
-            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor, telefono: f.telefono, diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: km, docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
+            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
                 componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
         };
         return (React.createElement(Sheet, { title: "Agregar veh\u00EDculo", onClose: onClose, icon: Car },
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Solo los datos del veh\u00EDculo. El conductor y el d\u00EDa de revisi\u00F3n se ponen despu\u00E9s, con el contrato."),
+            React.createElement(TarjetaPropiedadSubir, { onDatos: desdeTarjeta }),
             React.createElement(Field, { label: "Placa" },
                 React.createElement("input", { value: f.placa, onChange: e => setF({ ...f, placa: e.target.value.toUpperCase() }), className: inputCls + ' uppercase font-bold tracking-wider', placeholder: "ABC-123" })),
             React.createElement("div", { className: "grid grid-cols-2 gap-3" },
@@ -6784,18 +7301,15 @@
                     React.createElement("input", { value: f.propietario, onChange: set('propietario'), className: inputCls })),
                 React.createElement(Field, { label: "Tarjeta de propiedad a nombre de" },
                     React.createElement("input", { value: f.tarjeta, onChange: set('tarjeta'), className: inputCls }))),
-            React.createElement(Field, { label: "Conductor asignado" },
-                React.createElement("input", { value: f.conductor, onChange: set('conductor'), className: inputCls })),
-            React.createElement(Field, { label: "Celular del conductor (opcional)" },
-                React.createElement(PhoneInput, { value: f.telefono, onChange: t => setF({ ...f, telefono: t }) })),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "N.\u00BA de motor" },
+                    React.createElement("input", { value: f.motor, onChange: set('motor'), className: inputCls + ' uppercase' })),
+                React.createElement(Field, { label: "N.\u00BA de serie (VIN)" },
+                    React.createElement("input", { value: f.serie, onChange: set('serie'), className: inputCls + ' uppercase' }))),
             React.createElement(Field, { label: "Uso seg\u00FAn tarjeta de propiedad", hint: f.uso === 'servicio' ? 'Revisión técnica desde el 3.er año y luego cada 6 meses.' : 'Revisión técnica desde el 4.º año y luego cada año.' },
                 React.createElement("select", { value: f.uso, onChange: set('uso'), className: inputCls },
                     React.createElement("option", { value: "particular" }, "Particular"),
                     React.createElement("option", { value: "servicio" }, "Servicio (taxi, carga, etc.)"))),
-            React.createElement(Field, { label: "D\u00EDa de revisi\u00F3n seg\u00FAn contrato" },
-                React.createElement("select", { value: f.diaRevision, onChange: set('diaRevision'), className: inputCls },
-                    React.createElement("option", { value: "" }, "Sin definir"),
-                    [1, 2, 3, 4, 5, 6, 0].map(d => React.createElement("option", { key: d, value: d }, DIAS_SEM[d])))),
             React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio, f.uso) : null; return React.createElement(Field, { key: k, label: n + ' vence', hint: pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined },
                 React.createElement("input", { type: "date", value: pr ? '' : f[k], disabled: !!pr, onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' })); })),
             React.createElement("p", { className: "text-xs text-slate-500" }, "El alta cuenta como primera revisi\u00F3n. Los 5 componentes se crean con sus frecuencias est\u00E1ndar desde el KM actual; aj\u00FAstelos con Editar veh\u00EDculo."),
