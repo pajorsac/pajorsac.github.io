@@ -943,13 +943,13 @@ function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = nul
   );
 }
 
-function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar' }) {
+function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Corregir' }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet">
         <div className="flex items-center gap-2 text-amber-700"><AlertTriangle className="w-6 h-6" /><h3 className="font-display font-extrabold text-lg">{title}</h3></div>
         <div className="text-slate-700">{text}</div>
-        <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={onNo}>Corregir</Btn><Btn onClick={onYes}>{yes}</Btn></div>
+        <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={onNo}>{no}</Btn><Btn onClick={onYes}>{yes}</Btn></div>
       </div>
     </div>
   );
@@ -4336,7 +4336,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar cambios</Btn>
       <button onClick={() => setDel(true)} className="w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1"><Trash2 className="w-4 h-4" />Retirar vehículo de la flota</button>
-      {del && <ConfirmBox title={`Retirar ${v.placa}`} text="La unidad dejará de aparecer en los paneles. Sus registros se conservan en la exportación a Excel." yes="Retirar" onNo={() => setDel(false)} onYes={onDelete} />}
+      {del && <ConfirmBox title={`Retirar ${v.placa}`} text="La unidad dejará de aparecer en los paneles. Sus registros se conservan en la exportación a Excel. Ojo: una placa retirada ya no se puede volver a agregar." yes="Sí, retirar" no="No, cancelar" onNo={() => setDel(false)} onYes={onDelete} />}
     </Sheet>
   );
 }

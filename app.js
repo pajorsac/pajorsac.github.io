@@ -1325,7 +1325,7 @@
                 "\u201D"),
             grande && React.createElement(FirmaPantalla, { titulo: label, texto: texto, onCancelar: () => setGrande(false), onListo: img => { setGrande(false); setup(); st.current.moved = 0; mostrar(img); setHas(true); onChange(img); } })));
     }
-    function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar' }) {
+    function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Corregir' }) {
         return (React.createElement("div", { className: "fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" },
             React.createElement("div", { className: "bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet" },
                 React.createElement("div", { className: "flex items-center gap-2 text-amber-700" },
@@ -1333,7 +1333,7 @@
                     React.createElement("h3", { className: "font-display font-extrabold text-lg" }, title)),
                 React.createElement("div", { className: "text-slate-700" }, text),
                 React.createElement("div", { className: "grid grid-cols-2 gap-2" },
-                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, "Corregir"),
+                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, no),
                     React.createElement(Btn, { onClick: onYes }, yes)))));
     }
     function OfflineBadge({ online, corto }) {
@@ -7159,7 +7159,7 @@
             React.createElement("button", { onClick: () => setDel(true), className: "w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1" },
                 React.createElement(Trash2, { className: "w-4 h-4" }),
                 "Retirar veh\u00EDculo de la flota"),
-            del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel.", yes: "Retirar", onNo: () => setDel(false), onYes: onDelete })));
+            del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel. Ojo: una placa retirada ya no se puede volver a agregar.", yes: "S\u00ED, retirar", no: "No, cancelar", onNo: () => setDel(false), onYes: onDelete })));
     }
     /* ---------- Tarjeta de propiedad (TIVe de SUNARP o foto de la tarjeta física): lee el código de barras y el texto para llenar el alta ---------- */
     // Código PDF417 de la TIVe: !zona!sede!PLACA!partida!DUA!título!fecha!condición!…!n.º!MARCA!MOTOR!VIN!SERIE
