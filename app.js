@@ -1325,7 +1325,7 @@
                 "\u201D"),
             grande && React.createElement(FirmaPantalla, { titulo: label, texto: texto, onCancelar: () => setGrande(false), onListo: img => { setGrande(false); setup(); st.current.moved = 0; mostrar(img); setHas(true); onChange(img); } })));
     }
-    function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar' }) {
+    function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Corregir' }) {
         return (React.createElement("div", { className: "fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" },
             React.createElement("div", { className: "bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet" },
                 React.createElement("div", { className: "flex items-center gap-2 text-amber-700" },
@@ -1333,7 +1333,7 @@
                     React.createElement("h3", { className: "font-display font-extrabold text-lg" }, title)),
                 React.createElement("div", { className: "text-slate-700" }, text),
                 React.createElement("div", { className: "grid grid-cols-2 gap-2" },
-                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, "Corregir"),
+                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, no),
                     React.createElement(Btn, { onClick: onYes }, yes)))));
     }
     function OfflineBadge({ online, corto }) {
@@ -7159,7 +7159,7 @@
             React.createElement("button", { onClick: () => setDel(true), className: "w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1" },
                 React.createElement(Trash2, { className: "w-4 h-4" }),
                 "Retirar veh\u00EDculo de la flota"),
-            del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel.", yes: "Retirar", onNo: () => setDel(false), onYes: onDelete })));
+            del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel. Ojo: una placa retirada ya no se puede volver a agregar.", yes: "S\u00ED, retirar", no: "No, cancelar", onNo: () => setDel(false), onYes: onDelete })));
     }
     /* ---------- Tarjeta de propiedad (TIVe de SUNARP o foto de la tarjeta física): lee el código de barras y el texto para llenar el alta ---------- */
     // Código PDF417 de la TIVe: !zona!sede!PLACA!partida!DUA!título!fecha!condición!…!n.º!MARCA!MOTOR!VIN!SERIE
@@ -7259,22 +7259,66 @@
             aviso && React.createElement("p", { className: `rounded-xl border-2 p-3 text-sm ${aviso.ok ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-red-50 border-red-200 text-red-800'}` }, aviso.t)));
     }
     window.__pruebaTarjeta = { datosCodigoTarjeta, datosTextoTarjeta, unirTarjeta }; // solo para las pruebas automáticas
+    /* Evita vehículos repetidos: misma placa (activa o retirada), mismo N.º de motor o mismo N.º de serie (VIN) */
+    const normNum = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    function buscarDuplicado(lista, { placa, motor, serie }) {
+        const m = normNum(motor), se = normNum(serie);
+        for (const v of lista || []) {
+            if (v.placa === placa)
+                return v.activo === false ? `La placa ${placa} fue retirada de la flota. No se puede agregar de nuevo.` : 'Esa placa ya existe.';
+        }
+        for (const v of lista || []) {
+            const fi = v.ficha || {};
+            const ret = v.activo === false ? ' (retirada de la flota)' : '';
+            if (m && normNum(fi.motor) === m)
+                return `Ese N.º de motor ya es de la unidad ${v.placa}${ret}. Revise la placa: puede ser el mismo vehículo.`;
+            if (se && normNum(fi.serie) === se)
+                return `Ese N.º de serie (VIN) ya es de la unidad ${v.placa}${ret}. Revise la placa: puede ser el mismo vehículo.`;
+        }
+        return '';
+    }
+    if (typeof window !== 'undefined')
+        window.__pruebaDuplicado = { buscarDuplicado };
     function AltaForm({ db, onClose, onSave }) {
         const [f, setF] = useState({ placa: '', marca: '', modelo: '', anio: String(new Date().getFullYear()), color: '', propietario: '', tarjeta: '', motor: '', serie: '', uso: 'particular', km: '', ...Object.fromEntries(DOC_KEYS.map(k => [k, ''])) });
         const desdeTarjeta = r => { setF(x => { const y = { ...x }; [['placa', r.placa], ['marca', r.marca], ['modelo', r.modelo], ['color', r.color], ['anio', r.anio], ['motor', r.motor], ['serie', r.serie]].forEach(([k, val]) => { if (val)
             y[k] = String(val).toUpperCase(); }); return y; }); return [r.placa, r.marca, r.modelo, r.color, r.anio, r.motor, r.serie].filter(Boolean).length; };
         const [err, setErr] = useState('');
         const set = k => e => setF({ ...f, [k]: e.target.value });
-        const submit = () => {
+        const [revisando, setRevisando] = useState(false);
+        const submit = async () => {
+            if (revisando)
+                return;
             const placa = normPlaca(f.placa);
             if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(placa))
                 return setErr('Placa inválida. Formato: ABC-123.');
-            if (db.vehicles.some(v => v.placa === placa))
-                return setErr('Esa placa ya existe.');
             if (!f.marca || !f.modelo)
                 return setErr('Complete marca y modelo.');
             if (f.km === '' || !(Number(f.km) >= 0))
                 return setErr('Ingrese el KM actual.');
+            const dupLocal = buscarDuplicado(db.vehicles, { placa, motor: f.motor, serie: f.serie });
+            if (dupLocal)
+                return setErr(dupLocal);
+            if (sb) {
+                // se revisa en la base (incluye retiradas y lo que otra persona acaba de agregar)
+                if (!navigator.onLine)
+                    return setErr('Se necesita internet para agregar un vehículo (para revisar que no esté repetido).');
+                setRevisando(true);
+                setErr('');
+                let r;
+                try {
+                    r = await sb.from('vehiculos').select('placa,activo,ficha');
+                }
+                catch (e) {
+                    r = { error: e };
+                }
+                setRevisando(false);
+                if (!r || r.error)
+                    return setErr('No se pudo revisar si el vehículo ya existe. Revise su internet e intente otra vez.');
+                const dup = buscarDuplicado(r.data || [], { placa, motor: f.motor, serie: f.serie });
+                if (dup)
+                    return setErr(dup);
+            }
             const km = Number(f.km);
             const hoy = new Date().toISOString();
             onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
@@ -7316,7 +7360,7 @@
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
                 React.createElement(Plus, { className: "w-5 h-5" }),
-                "Agregar a la flota")));
+                revisando ? "Revisando que no esté repetido…" : "Agregar a la flota")));
     }
     /* ---------- app ---------- */
     function App() {
