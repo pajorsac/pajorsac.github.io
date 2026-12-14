@@ -236,6 +236,24 @@ function kmAt(lect, t) {
   for (let i = 1; i < lect.length; i++) if (t <= lect[i].t) { const a = lect[i - 1], b = lect[i]; return b.t === a.t ? b.km : a.km + (b.km - a.km) * (t - a.t) / (b.t - a.t); }
   return lect[lect.length - 1].km;
 }
+// Cortes del periodo de KM: revisión, alta, entrega y devolución (las lecturas sueltas y ajustes no cortan; el mantenimiento nunca cuenta).
+// La entrega cierra el tramo del conductor anterior y es el punto de partida de la 1.ª revisión del nuevo.
+const esCorte = x => (x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta' || x.r.tipo === 'entrega';
+const corteTxt = x => !x ? 'revisión' : x.r.tipo === 'entrega' ? (x.r.modo === 'devolucion' ? 'devolución' : 'entrega') : x.r.tipo === 'alta' ? 'alta' : 'revisión';
+const corteUltTxt = x => corteTxt(x) === 'revisión' ? 'la última revisión' : corteTxt(x) === 'alta' ? 'el alta' : 'la ' + corteTxt(x);
+// Quién manejaba en el tramo que termina en este corte
+const conductorDelTramo = q => q.r.tipo === 'entrega' ? (q.r.modo === 'devolucion' ? q.r.conductor : q.r.conductorAnterior) : q.r.conductor;
+const ultimaRevAntes = (placa, records, t) => lecturasDe(placa, records).filter(x => x.t <= t && esCorte(x)).pop() || null;
+// Recorrido y límite del periodo para una revisión (mismas reglas que analizar: días calendario × LIMITE_DIA, desde la última revisión)
+function InfoLimite({ placa, records, t, km, chico }) {
+  const ur = ultimaRevAntes(placa, records, t);
+  const cls = chico ? 'text-xs' : 'text-sm';
+  if (!ur) return <p className={`${cls} text-slate-600 mt-1`}>Primera revisión registrada: desde aquí empieza a contar el límite.</p>;
+  const dias = Math.max(1, Math.round((startOfDay(t) - startOfDay(ur.t)) / DAY)); const lim = dias * LIMITE_DIA; const rec = km - ur.km; const dif = rec - lim;
+  return (
+    <p className={`${cls} mt-1 ${dif > 0 ? 'text-red-700' : 'text-slate-700'}`}>Desde {corteUltTxt(ur)} ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(rec)} km</b> en {dias} {dias === 1 ? 'día' : 'días'} · límite {fmt(lim)} km ({LIMITE_DIA} por día) · {dif > 0 ? <b>excede por {fmt(dif)} km</b> : <b className="text-emerald-700">dentro del límite (sobran {fmt(-dif)} km)</b>}</p>
+  );
+}
 function validarLectura(placa, records, t, km) {
   const lect = lecturasDe(placa, records);
   const prev = lect.filter(x => x.t <= t).pop();
@@ -373,11 +391,12 @@ function analizar(v, records) {
   const lect = lecturasDe(v.placa, records);
   const ultima = lect.length ? lect[lect.length - 1] : null;
   const calDias = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY);
-  const revs = lect.filter(x => (x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta');
+  const revs = lect.filter(esCorte);
   const periodos = [];
   for (let i = 1; i < revs.length; i++) {
     const p = revs[i - 1], q = revs[i]; const dias = Math.max(1, calDias(p.t, q.t)); const km = q.km - p.km; const limite = dias * LIMITE_DIA;
-    periodos.push({ desde: p.t, hasta: q.t, dias, kmIni: p.km, kmFin: q.km, km, limite, exceso: km - limite, dow: new Date(q.t).getDay(), enDia: v.diaRevision == null || v.diaRevision === '' || new Date(q.t).getDay() === Number(v.diaRevision), conductor: q.r.conductor });
+    const fin = corteTxt(q); const porActa = fin === 'entrega' || fin === 'devolución'; const cond = conductorDelTramo(q) || '';
+    periodos.push({ desde: p.t, hasta: q.t, dias, kmIni: p.km, kmFin: q.km, km, limite, exceso: km - limite, dow: new Date(q.t).getDay(), enDia: porActa || v.diaRevision == null || v.diaRevision === '' || new Date(q.t).getDay() === Number(v.diaRevision), conductor: cond, sinConductor: !cond, inicio: corteTxt(p), fin });
   }
   const ultimaRev = revs.length ? revs[revs.length - 1] : null;
   const ultimoPeriodo = periodos.length ? periodos[periodos.length - 1] : null;
@@ -387,7 +406,7 @@ function analizar(v, records) {
   const tieneDia = v.diaRevision != null && v.diaRevision !== '';
   const tocaHoy = tieneDia && Number(v.diaRevision) === new Date(now).getDay() && diasDesdeRev !== 0;
   const revEstado = diasDesdeRev == null || diasDesdeRev > 7 ? 'rojo' : (tocaHoy || diasDesdeRev === 7) ? 'ambar' : 'verde';
-  const kmEstado = ultimoPeriodo && ultimoPeriodo.exceso > 0 ? 'rojo' : enCurso && enCurso.exceso > 0 ? 'ambar' : 'verde';
+  const kmEstado = ultimoPeriodo && ultimoPeriodo.exceso > 0 && ultimoPeriodo.fin !== 'entrega' && ultimoPeriodo.fin !== 'devolución' ? 'rojo' : enCurso && enCurso.exceso > 0 ? 'ambar' : 'verde';
   const baseProm = lect.filter(x => ultima && x.t <= ultima.t - 14 * DAY).pop() || lect[0];
   const promDia = ultima && baseProm && ultima.t > baseProm.t ? (ultima.km - baseProm.km) / Math.max(1, (ultima.t - baseProm.t) / DAY) : 0;
   const diasSinLectura = ultima ? diasDesde(ultima.t) : null;
@@ -491,7 +510,7 @@ const toCSV = rows => '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n
 let downloadsNS = null;
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { downloadsNS = d; }).catch(() => {}); } catch (e) {}
 function detalle(r) {
-  if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.nota ? ' · ' + r.nota : ''}`;
+  if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.rv && rvTexto(r.rv) ? ' · ' + rvTexto(r.rv) : ''}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)}${r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
   if (r.tipo === 'papeleta') return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
@@ -578,6 +597,7 @@ async function crearExcel(db, data) {
     ['Últimos trabajos', 'Lo registrado en los últimos 30 días, lo más nuevo arriba: mantenimientos, papeletas, incidentes, entregas y ajustes. Las revisiones de KM y el combustible tienen su propia hoja.'],
     ['Resumen', 'Una fila por vehículo: estado general, conductor, KM actual, última revisión, si excedió el límite de kilometraje, la pieza y el documento más urgentes, y el gasto del mes y total.'],
     ['Revisiones y límite', 'Cada periodo entre dos revisiones: días transcurridos, kilómetros recorridos, límite permitido (200 km por día) y la diferencia. Sirve para cobrar el exceso de kilometraje.'],
+    ['Revisión del conductor', 'Cada revisión presencial: nivel de gasolina y gas, monto de combustible (informativo), papeletas, limpieza interior y exterior y observaciones. Filtre por conductor, año o mes para evaluar en el tiempo. Debajo, los avisos de cada conductor (carro sucio, gasolina baja, exceso de KM o incidentes seguidos).'],
     ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente. Al final de cada placa salen también las piezas cambiadas que no tienen frecuencia (último cambio, sin aviso de próximo).'],
     ['Documentos', 'SOAT, revisión técnica, revisión anual de gas y certificación de cilindro de cada unidad, ordenados por fecha de vencimiento. No se listan los que no aplican.'],
     ['Gasto mensual', 'Lo gastado por placa y por mes: mantenimiento, combustible y papeletas. La última fila suma solo las filas visibles, así que puede filtrar por mes o por placa.'],
@@ -585,8 +605,8 @@ async function crearExcel(db, data) {
     ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
     ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
   ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
-  g.getCell(13, 1).font = { bold: true, size: 12 };
-  for (let r = 5; r <= 12; r++) g.getRow(r).height = 34;
+  g.getCell(14, 1).font = { bold: true, size: 12 };
+  for (let r = 5; r <= 13; r++) g.getRow(r).height = 34;
   // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
   const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
   hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST,
@@ -605,12 +625,26 @@ async function crearExcel(db, data) {
 
   const per = [];
   orden.forEach(({ v, a }) => a.periodos.forEach(p => per.push({ v, p })));
-  const wsR = hoja('Revisiones y límite', 'Revisiones y límite de kilometraje', `Límite = ${LIMITE_DIA} km × días transcurridos entre revisiones`, [
+  const wsR = hoja('Revisiones y límite', 'Revisiones y límite de kilometraje', `Límite = ${LIMITE_DIA} km × días transcurridos entre revisiones (la entrega y la devolución de la unidad también cierran el periodo)`, [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Conductor', w: 20 }, { h: 'Día contrato', w: 11 }, { h: 'Revisión anterior', w: 13, fmt: F.fecha }, { h: 'Revisión', w: 13, fmt: F.fecha }, { h: 'Día que vino', w: 11 }, { h: '¿En su día?', w: 9 },
     { h: 'Días', w: 7, num: 1 }, { h: 'KM anterior', w: 12, num: 1, fmt: F.num }, { h: 'KM revisión', w: 12, num: 1, fmt: F.num }, { h: 'Recorrido', w: 12, num: 1, fmt: F.km }, { h: 'Límite', w: 12, num: 1, fmt: F.km }, { h: 'Diferencia', w: 12, num: 1, fmt: '+#,##0" km";-#,##0" km";0' }, { h: 'Promedio diario', w: 11, num: 1, fmt: '#,##0" km/d"' }, { h: 'Resultado', w: 11 },
-  ], per.map(({ v, p }) => ({ v: [v.placa, p.conductor || v.conductor, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', xd(startOfDay(p.desde)), xd(startOfDay(p.hasta)), DIAS_SEM[p.dow], p.enDia ? 'Sí' : 'No', p.dias, p.kmIni, p.kmFin, p.km, p.limite, p.exceso, p.km / p.dias, p.exceso > 0 ? 'Excedió' : 'Dentro'],
+  ], per.map(({ v, p }) => ({ v: [v.placa, p.sinConductor && p.fin ? 'Sin conductor' : p.conductor || v.conductor, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', xd(startOfDay(p.desde)), xd(startOfDay(p.hasta)), DIAS_SEM[p.dow], p.fin === 'entrega' ? 'Entrega' : p.fin === 'devolución' ? 'Devolución' : p.enDia ? 'Sí' : 'No', p.dias, p.kmIni, p.kmFin, p.km, p.limite, p.exceso, p.km / p.dias, p.exceso > 0 ? 'Excedió' : 'Dentro'],
     p: { 6: p.enDia ? null : 'ambar', 12: p.exceso > 0 ? 'rojo' : 'verde', 14: p.exceso > 0 ? 'rojo' : 'verde' } })));
   per.forEach((_, i) => { const r = 5 + i; wsR.getCell(r, 11).value = { formula: `J${r}-I${r}`, result: per[i].p.km }; wsR.getCell(r, 12).value = { formula: `H${r}*${LIMITE_DIA}`, result: per[i].p.limite }; wsR.getCell(r, 13).value = { formula: `K${r}-L${r}`, result: per[i].p.exceso }; });
+  // Revisión del conductor (14 dic 2026): datos de cada revisión presencial, para evaluar al conductor en el tiempo
+  const revsC = [];
+  orden.forEach(({ v, a }) => a.recs.filter(r => r.tipo === 'lectura' && r.revision !== false).forEach(r => revsC.push({ v, r })));
+  revsC.sort((x, y) => new Date(y.r.fecha) - new Date(x.r.fecha) || x.v.placa.localeCompare(y.v.placa));
+  const tonoL = k => k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : k === 'limpio' ? 'verde' : null;
+  const wsC = hoja('Revisión del conductor', 'Revisión del conductor', 'Una fila por revisión presencial, lo más nuevo arriba · vacío = no se anotó', [
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Conductor', w: 24 }, { h: 'Año', w: 8, num: 1 }, { h: 'Mes', w: 14 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Gasolina', w: 10 }, { h: 'Gas (puntos)', w: 10, num: 1 }, { h: 'Monto combustible', w: 13, num: 1, fmt: F.sol }, { h: 'Papeletas', w: 16 }, { h: 'Limpieza interior', w: 12 }, { h: 'Limpieza exterior', w: 12 }, { h: 'Observaciones', w: 44, wrap: 1 }, { h: 'Registrado por', w: 16 },
+  ], revsC.map(({ v, r }) => { const rv = r.rv || {}; const d = new Date(r.fecha); return { v: [v.placa, r.conductor || '', d.getFullYear(), `${String(d.getMonth() + 1).padStart(2, '0')} - ${MESES_C[d.getMonth()]}`, xd(r.fecha), r.km, rv.gasolina != null ? NIV_GASOLINA[rv.gasolina] : null, rv.gas != null ? rv.gas : null, rv.montoComb != null ? rv.montoComb : null, rv.papeletas ? (rv.papeletas === 'tiene' ? 'Tiene papeletas' : 'Sin papeletas') : null, rv.limpInt ? limpTxt(rv.limpInt) : null, rv.limpExt ? limpTxt(rv.limpExt) : null, r.nota || '', aUsuario(r.registradoPor || '')],
+    p: { 6: rv.gasolina != null && rv.gasolina <= 1 ? 'ambar' : null, 9: rv.papeletas === 'tiene' ? 'rojo' : rv.papeletas === 'sin' ? 'verde' : null, 10: tonoL(rv.limpInt), 11: tonoL(rv.limpExt) } }; }), [8]);
+  const avs = orden.flatMap(({ v, a }) => avisosConductor(v, a).map(x => [v.placa, v.conductor, x.txt]));
+  if (avs.length) {
+    let r0 = 5 + revsC.length + 2; wsC.getCell(r0, 1).value = 'AVISOS DE CONDUCTORES (conductor actual de cada unidad)'; wsC.getCell(r0, 1).font = { bold: true, size: 12, color: { argb: 'FF92400E' } };
+    avs.forEach((x, i) => { const row = wsC.getRow(r0 + 1 + i); row.getCell(1).value = x[0]; row.getCell(2).value = x[1]; wsC.mergeCells(r0 + 1 + i, 3, r0 + 1 + i, 13); row.getCell(3).value = x[2]; for (let c = 1; c <= 3; c++) { row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.ambar[0] } }; row.getCell(c).font = { bold: c === 3, color: { argb: XC.ambar[1] } }; } });
+  }
 
   const comp = [];
   orden.forEach(({ v, a }) => {
@@ -786,10 +820,14 @@ const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 /* Evita que una placa (ABC-123) se parta en dos renglones dentro de un título */
 const sinCortarPlaca = t => typeof t !== 'string' ? t : t.split(/([A-Z0-9]{3}-[0-9]{3})/).map((x, i) => i % 2 ? <span key={i} className="nowrap">{x}</span> : x);
 function Sheet({ title, onClose, children, icon: Icon }) {
-  useEffect(() => { const k = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
+  const cierreRef = useRef(onClose); cierreRef.current = onClose; // Esc usa siempre el onClose actual (no el del primer dibujo)
+  useEffect(() => { const k = e => e.key === 'Escape' && cierreRef.current(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
+  // Celular con teclado abierto: la ventana se ajusta a lo que se ve (si no, queda parte debajo del teclado y el desliz "pelea" entre la pantalla y la ventana)
+  const [vv, setVv] = useState(null);
+  useEffect(() => { const w = window.visualViewport; if (!w) return; const f = () => setVv(window.innerWidth < 640 && w.height < window.innerHeight - 80 ? { top: w.offsetTop, height: w.height } : null); w.addEventListener('resize', f); w.addEventListener('scroll', f); return () => { w.removeEventListener('resize', f); w.removeEventListener('scroll', f); }; }, []);
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" onClick={onClose}>
-      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" style={vv ? { top: vv.top, height: vv.height, bottom: 'auto' } : undefined} onClick={onClose}>
+      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" style={vv ? { maxHeight: vv.height } : undefined} onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 bg-white z-10 flex items-center gap-3 px-4 py-3 border-b border-slate-200">
           {Icon && <Icon className="w-6 h-6 text-[#a87a1c]" />}
           <h2 className="font-display font-extrabold text-lg flex-1 min-w-0">{sinCortarPlaca(title)}</h2>
@@ -1165,7 +1203,7 @@ function Usuarios({ acceso, toast }) {
 }
 
 /* ---------- panel principal ---------- */
-function Buscador({ data, onOpen, q, setQ }) {
+function Buscador({ data, onOpen, q, setQ, autoFocus }) {
   const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
   const n = norm(q).trim();
   const sug = !n ? [] : data.map(({ v, a }) => {
@@ -1182,9 +1220,11 @@ function Buscador({ data, onOpen, q, setQ }) {
       <div className="relative">
         <Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={q} onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-          onKeyDown={e => { if (!sug.length) return; if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((idx + 1) % sug.length); } if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((idx - 1 + sug.length) % sug.length); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[idx]); } if (e.key === 'Escape') setOpen(false); }}
+          onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open && sug.length) setOpen(false); else if (q) setQ(''); else if (!autoFocus) e.target.blur(); else e.target.dispatchEvent(new CustomEvent('pj-cerrar', { bubbles: true })); return; } if (!sug.length) return; if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((idx + 1) % sug.length); } if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((idx - 1 + sug.length) % sug.length); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[idx]); } }}
+          autoFocus={autoFocus} data-buscador="vehiculos" autoComplete="off"
           placeholder="Placa, conductor o modelo…" aria-label="Buscar vehículo" role="combobox" aria-expanded={open && sug.length > 0} className={inputCls + ' pl-10 pr-10'} />
-        {q && <button onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button>}
+        {q ? <button onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button>
+          : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K (pulse ? para ver todos los atajos)">/</kbd>}
       </div>
       {open && sug.length > 0 && (
         <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
@@ -1204,11 +1244,143 @@ function Buscador({ data, onOpen, q, setQ }) {
   );
 }
 
+/* ---------- Gastos de mantenimiento por unidad (14 dic 2026) ---------- */
+// Solo mantenimiento aprobado/registrado (los presupuestos pendientes se muestran aparte, sin sumar). Periodo: mes, mes pasado, mes elegido o todo.
+const mesPrevio = mk => { const [y, m] = mk.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+const mesTxt = mk => { const [y, m] = mk.split('-').map(Number); return `${MESES_C[m - 1]} ${y}`; };
+const gastoDetalle = r => { const p = (r.pieza || '').trim(), d = (r.descripcion || '').trim(); const base = p + (r.posicion ? ` (${r.posicion})` : ''); return d && norm(d) !== norm(p) ? (base ? `${base}: ${d.startsWith(p) ? d.slice(p.length).replace(/^[\s\n:·-]+/, '') || d : d}` : d) : base || 'Sin detalle'; };
+const gastosDeUnidad = (a, mk) => {
+  const en = r => !mk || monthKey(r.fecha) === mk;
+  const m = a.recs.filter(r => r.tipo === 'mantenimiento' && en(r));
+  const items = m.filter(r => ['registrado', 'aprobado'].includes(r.estado)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const pend = m.filter(r => r.estado === 'pendiente');
+  const total = items.reduce((s, r) => s + (Number(r.costo) || 0), 0);
+  const cats = {}; items.forEach(r => { const c = r.categoria || 'Sin categoría'; (cats[c] = cats[c] || { items: [], total: 0 }).items.push(r); cats[c].total += Number(r.costo) || 0; });
+  return { items, pend, total, cats: Object.entries(cats).sort((x, y) => y[1].total - x[1].total) };
+};
+async function crearExcelGastos(filas, periodoTxt, conAnterior) {
+  const ExcelJS = await cargarExcelJS();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Pajor SAC'; wb.created = new Date();
+  const borde = { style: 'thin', color: { argb: XC.borde } };
+  const hoja = (nombre, titulo, cols, rows, totCols, nota) => {
+    const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    ws.columns = cols.map(c => ({ width: c.w || 14 })); const n = cols.length;
+    ws.mergeCells(1, 1, 1, n); ws.mergeCells(2, 1, 2, n);
+    const t = ws.getCell(1, 1); t.value = 'PAJOR SAC  ·  ' + titulo; t.font = { bold: true, size: 15, color: { argb: XC.oro } }; t.alignment = { vertical: 'middle', indent: 1 };
+    for (let i = 1; i <= n; i++) ws.getCell(1, i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } };
+    ws.getRow(1).height = 34;
+    const s2 = ws.getCell(2, 1); s2.value = `${nota || 'Periodo: ' + periodoTxt}  ·  Solo mantenimiento (registrado o aprobado; los presupuestos por aprobar no suman)  ·  Generado el ${fLarga(Date.now())}`; s2.font = { italic: true, size: 10, color: { argb: 'FF52525B' } };
+    ws.getRow(3).height = 6;
+    const hr = ws.getRow(4); hr.height = 30;
+    cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
+    rows.forEach((v, ri) => { const row = ws.getRow(5 + ri); cols.forEach((c, ci) => { const cell = row.getCell(ci + 1); cell.value = v[ci] == null ? null : v[ci]; if (c.fmt) cell.numFmt = c.fmt; cell.alignment = { vertical: 'top', horizontal: c.num ? 'right' : 'left', wrapText: !!c.wrap }; cell.border = { bottom: borde }; if (ri % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.gris } }; }); });
+    if (rows.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + rows.length, column: n } };
+    const r = ws.getRow(5 + rows.length); r.getCell(1).value = rows.length ? 'TOTAL (filas visibles)' : 'Sin registros en este periodo';
+    if (rows.length) totCols.forEach(ci => { const L = ws.getColumn(ci + 1).letter; r.getCell(ci + 1).value = { formula: `SUBTOTAL(9,${L}5:${L}${4 + rows.length})` }; r.getCell(ci + 1).numFmt = F.sol; });
+    for (let i = 1; i <= n; i++) { const cell = r.getCell(i); cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; }
+    return ws;
+  };
+  // 1) Detalle: TODO el historial, con Año y Mes para filtrar por fechas; producto y servicio por separado (vacío si no aplica)
+  const prodDe = r => ['producto', 'ambos'].includes(r.costoTipo) ? Number(r.costoProducto) || 0 : null;
+  const servDe = r => ['servicio', 'ambos'].includes(r.costoTipo) ? Number(r.costoServicio) || 0 : null;
+  const mesCol = f => { const d = new Date(f); return `${String(d.getMonth() + 1).padStart(2, '0')} - ${MESES_C[d.getMonth()]}`; };
+  const hist = filas.flatMap(({ v, h }) => h.items.map(r => ({ v, r }))).sort((x, y) => new Date(y.r.fecha) - new Date(x.r.fecha) || x.v.placa.localeCompare(y.v.placa));
+  const dws = hoja('Detalle', 'Detalle de cada gasto de mantenimiento (todo el historial)', [{ h: 'Placa', w: 11 }, { h: 'Vehículo', w: 18 }, { h: 'Conductor en ese momento', w: 24 }, { h: 'Año', w: 8, num: 1 }, { h: 'Mes', w: 14 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hizo', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'KM', w: 10, num: 1, fmt: F.num }, { h: 'Tipo de costo', w: 18 }, { h: 'Producto / repuesto', w: 14, num: 1, fmt: F.sol }, { h: 'Servicio (mano de obra)', w: 14, num: 1, fmt: F.sol }, { h: 'Costo total', w: 14, num: 1, fmt: F.sol }, { h: 'Registrado por', w: 16 }],
+    hist.map(({ v, r }) => [v.placa, `${v.marca || ''} ${v.modelo || ''}`.trim(), r.conductor || '', new Date(r.fecha).getFullYear(), mesCol(r.fecha), xd(r.fecha), r.categoria || 'Sin categoría', gastoDetalle(r), r.taller || '', typeof r.km === 'number' ? r.km : null, costoTipoTxt(r), prodDe(r), servDe(r), Number(r.costo) || 0, aUsuario(r.registradoPor || '')]), [11, 12, 13]);
+  dws.getCell(2, 1).value = `Todo el historial de mantenimiento (registrado o aprobado)  ·  Use las flechas de Año, Mes, Fecha, Placa o Categoría para filtrar  ·  Producto y servicio vacíos = no aplica o registro antiguo sin desglose  ·  Generado el ${fLarga(Date.now())}`;
+  const pend = filas.flatMap(({ v, h }) => h.pend.map(r => [v.placa, xd(r.fecha), r.categoria || '', gastoDetalle(r), r.taller || '', Number(r.costo) || 0]));
+  if (pend.length) hoja('Por aprobar', 'Presupuestos por aprobar (no suman)', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hará', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'Monto', w: 14, num: 1, fmt: F.sol }], pend, [5], 'Todos los presupuestos pendientes');
+  return wb.xlsx.writeBuffer();
+}
+function GastosTab({ db, data, onOpen, toast }) {
+  const hoy = monthKey(Date.now());
+  const [per, setPer] = useState('mes'); const [mesSel, setMesSel] = useState(mesPrevio(mesPrevio(hoy))); const [q, setQ] = useState(''); const [abierta, setAbierta] = useState(null); const [busy, setBusy] = useState('');
+  const mk = per === 'mes' ? hoy : per === 'ant' ? mesPrevio(hoy) : per === 'elegir' ? mesSel : null;
+  const periodoTxt = mk ? mesTxt(mk) : 'Todo el historial';
+  const filas = useMemo(() => data.map(({ v, a }) => { const g = gastosDeUnidad(a, mk); return { v, a, g, h: mk ? gastosDeUnidad(a, null) : g, ant: mk ? gastosDeUnidad(a, mesPrevio(mk)).total : null }; }), [data, mk]);
+  const total = filas.reduce((s, f) => s + f.g.total, 0), totalAnt = mk ? filas.reduce((s, f) => s + f.ant, 0) : null;
+  const conGasto = filas.filter(f => f.g.items.length || f.g.pend.length).sort((x, y) => y.g.total - x.g.total || x.v.placa.localeCompare(y.v.placa));
+  const vis = conGasto.filter(f => coincideUnidad(f.v, q));
+  const sinGasto = filas.length - conGasto.length;
+  const maxG = Math.max(1, ...conGasto.map(f => f.g.total));
+  const descargar = async (lista, quien) => {
+    if (busy) return; setBusy(quien);
+    try { const buf = await crearExcelGastos(lista, periodoTxt, !!mk); const nombre = `Pajor_Gastos_${lista.length === 1 ? lista[0].v.placa + '_' : ''}historial_${dayKey(Date.now())}.xlsx`;
+      if (downloadsNS) await downloadsNS.save({ filename: nombre, data: buf }); else guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); toast('Excel descargado');
+    } catch (e) { toast('No se pudo generar el Excel. Revise su conexión.'); } finally { setBusy(''); }
+  };
+  const dif = (a, b) => { if (b == null) return null; const d = a - b; return d === 0 ? 'igual que el mes anterior' : `${d > 0 ? '+' : '−'}${soles(Math.abs(d))} vs. mes anterior (${soles(b)})`; };
+  const PER = [['mes', 'Este mes'], ['ant', 'Mes pasado'], ['elegir', 'Elegir mes'], ['todo', 'Todo']];
+  return (
+    <section className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto de mantenimiento por unidad</h2>
+        <button onClick={() => descargar(filas.filter(f => f.h.items.length || f.h.pend.length), 'todas')} disabled={!!busy || !filas.some(f => f.h.items.length || f.h.pend.length)} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-emerald-700" />{busy === 'todas' ? 'Generando…' : 'Excel de todas las unidades (todo el historial)'}</button></div>
+      <div className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Periodo">
+          {PER.map(([k, l]) => <button key={k} onClick={() => { setPer(k); setAbierta(null); }} aria-pressed={per === k} className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold border-2 ${per === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>)}
+          {per === 'elegir' && <input type="month" aria-label="Mes" value={mesSel} max={hoy} onChange={e => e.target.value && setMesSel(e.target.value)} className={inputCls + ' !w-auto'} />}
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="text-sm text-slate-600">Total {mk ? 'de ' : ''}<b className={mk ? "capitalize" : ""}>{periodoTxt}</b>: <b className="font-display font-extrabold text-xl text-black nowrap">{soles(total)}</b></p>{mk && <p className="text-sm text-slate-600">{dif(total, totalAnt)}</p>}</div>
+        <div className="max-w-xl"><FiltroUnidades nombre="gastos" q={q} setQ={setQ} vehiculos={conGasto.map(f => f.v)} /></div>
+      </div>
+      {conGasto.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">No hay gastos de mantenimiento en {periodoTxt}.</p>}
+      {conGasto.length > 0 && vis.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">Ninguna unidad con gastos coincide con la búsqueda.</p>}
+      <div className="space-y-2">
+        {vis.map(({ v, g, h, ant }) => { const open = abierta === v.placa || (vis.length === 1 && abierta !== '-' + v.placa); const pendT = g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0); return (
+          <div key={v.placa} className={`bg-white rounded-2xl border-2 min-w-0 overflow-hidden ${open ? 'border-black' : 'border-slate-200'}`}>
+            <button onClick={() => setAbierta(open ? '-' + v.placa : v.placa)} aria-expanded={open} className="w-full text-left p-3">
+              <div className="flex justify-between gap-2 items-baseline"><span className="font-bold min-w-0 break-words">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}{v.conductor ? ' · ' + v.conductor : ''}</span></span><span className="font-display font-extrabold nowrap text-lg shrink-0">{soles(g.total)}</span></div>
+              <div className="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div className="h-full bg-[#c9962b]" style={{ width: (g.total / maxG * 100) + '%' }} /></div>
+              <p className="text-xs text-slate-600 mt-1">{g.items.length} {g.items.length === 1 ? 'trabajo' : 'trabajos'}{g.cats.length ? ' · ' + g.cats.slice(0, 3).map(([c, x]) => `${c} ${soles(x.total)}`).join(' · ') + (g.cats.length > 3 ? ' · …' : '') : ''}{mk ? ' · ' + dif(g.total, ant) : ''}{g.pend.length ? ` · por aprobar ${soles(pendT)} (no suma)` : ''}</p>
+              <p className="text-xs font-semibold text-[#a87a1c] mt-1">{open ? 'Ocultar detalle ▲' : 'Ver detalle ▼'}</p>
+            </button>
+            {open && <div className="border-t-2 border-slate-100 p-3 space-y-3">
+              {g.cats.map(([c, x]) => <div key={c}>
+                <div className="flex justify-between gap-2 bg-slate-100 rounded-lg px-2 py-1"><p className="font-bold text-sm min-w-0 break-words">{c} <span className="font-normal text-slate-600">({x.items.length})</span></p><p className="font-bold text-sm nowrap shrink-0">{soles(x.total)}</p></div>
+                <ul className="divide-y divide-slate-100">{x.items.map(r => <li key={r.id} className="py-2 flex gap-3 justify-between text-sm">
+                  <div className="min-w-0 break-words"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p></div>
+                  <p className="font-bold nowrap shrink-0">{soles(r.costo)}</p></li>)}</ul>
+              </div>)}
+              {g.items.length === 0 && <p className="text-sm text-slate-500">Sin gastos registrados en este periodo.</p>}
+              {g.pend.length > 0 && <div className="rounded-xl bg-amber-50 border border-amber-300 p-2"><p className="text-sm font-bold text-amber-900">Por aprobar (no suma al total)</p>{g.pend.map(r => <p key={r.id} className="text-sm text-amber-900 flex justify-between gap-2"><span>{fCorta(r.fecha)} · {gastoDetalle(r)}{r.taller ? ' · ' + r.taller : ''}</span><b className="nowrap">{soles(r.costo)}</b></p>)}</div>}
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => descargar([{ v, g, h, ant }], v.placa)} disabled={!!busy} className="min-h-[44px] px-3 rounded-xl bg-black text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-[#e3b54a]" />{busy === v.placa ? 'Generando…' : `Excel de ${v.placa} (todo su historial)`}</button>
+                <button onClick={() => onOpen(v.placa, 'gastos')} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold">Abrir ficha</button>
+              </div>
+            </div>}
+          </div>); })}
+      </div>
+      {sinGasto > 0 && <p className="text-xs text-slate-500 text-center">{sinGasto} {sinGasto === 1 ? 'unidad' : 'unidades'} sin gastos de mantenimiento en {periodoTxt}.</p>}
+    </section>
+  );
+}
+/* Buscador con sugerencias que filtra una lista por unidad (Gastos, Presupuestos) */
+function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
+  const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
+  const n = norm(q).replace(/[-\s]/g, '').trim();
+  const sug = !n ? [] : vehiculos.map(v => { const pl = norm(v.placa).replace(/-/g, ''); const otros = [v.conductor, `${v.marca || ''} ${v.modelo || ''}`, v.propietario].map(t => norm(t || '').replace(/\s/g, '')); const p = pl.startsWith(n) ? 0 : pl.includes(n) ? 1 : otros.some(t => t.includes(n)) ? 2 : -1; return { v, p }; })
+    .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
+  const elegir = v => { setQ(v.placa); setOpen(false); };
+  return (
+    <div className="relative">
+      <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input value={q} data-buscador={nombre} autoComplete="off" role="combobox" aria-expanded={open && sug.length > 0} aria-label={'Buscar en ' + nombre} placeholder={placeholder || 'Buscar placa, conductor o modelo…'} className={inputCls + ' pl-10 pr-10'}
+          onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={e => { const el = e.target; setTimeout(() => { if (document.activeElement !== el) setOpen(false); }, 150); }}
+          onKeyDown={e => { const k = sug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open && k && norm(q).replace(/-/g, '') !== norm(sug[0].placa).replace(/-/g, '')) setOpen(false); else if (q) setQ(''); else e.target.blur(); return; } if (!k) return; if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setIdx((idx + 1) % k); } if (e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setIdx((idx - 1 + k) % k); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[Math.min(idx, k - 1)]); } }} />
+        {q ? <button type="button" onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
+      </div>
+      {open && sug.length > 0 && !(sug.length === 1 && sug[0].placa === q) && <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
+        {sug.map((v, i) => <li key={v.placa} role="option" aria-selected={i === idx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(v)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === idx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={v.placa} /><span className="text-sm text-slate-600 truncate">{[`${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || 'Sin conductor'].filter(Boolean).join(' · ')}</span></button></li>)}
+      </ul>}
+    </div>
+  );
+}
+const coincideUnidad = (v, q) => { const n = norm(q).replace(/[-\s]/g, '').trim(); return !n || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo}`].some(t => norm(t || '').replace(/[-\s]/g, '').includes(n)); };
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
-function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
+function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedirMasiva, onMasiva }) {
   const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
-  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [qPre, setQPre] = useState('');
   const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
   const [fil, setFilRaw] = useState(() => ss('pajor_fil', 'todos')); const [prob, setProbRaw] = useState(() => ss('pajor_prob', ''));
   const setFil = k => { setFilRaw(k); try { sessionStorage.setItem('pajor_fil', k); } catch (e) {} };
@@ -1233,6 +1405,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
   const cambiarTab = k => { setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); };
+  useEffect(() => { if (pedirMasiva) { setModal('masiva'); onMasiva && onMasiva(); } }, [pedirMasiva]); // atajo Alt + R
 
   const excel = async () => {
     if (busy) return; setBusy(true);
@@ -1262,7 +1435,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         </div>
         <nav className="fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid grid-cols-5 lg:flex lg:gap-2" aria-label="Secciones">
           {TABS_PANEL.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k; return (
-            <button key={k} onClick={() => cambiarTab(k)} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
+            <button key={k} onClick={() => cambiarTab(k)} data-atajo-tab={k} title={`${l} (Alt + ${TABS_PANEL.findIndex(t => t[0] === k) + 1})`} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
               <span className={`relative ${badge > 0 ? 'sm:mr-2' : ''}`}><I className="w-5 h-5 sm:w-5 sm:h-5" />{badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}</span>
               {l}
               {on && <span className="absolute top-0 sm:top-auto sm:bottom-0 left-2 right-2 h-[3px] rounded-b sm:rounded-b-none sm:rounded-t bg-[#e3b54a]" />}
@@ -1318,8 +1491,9 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         {tab === 'presupuestos' && <>
         <section>
           <h2 className="font-display font-extrabold text-xl mb-2 flex items-center gap-2"><Receipt className="w-6 h-6 text-[#a87a1c]" />Presupuestos de taller por aprobar</h2>
-          {pendientes.length === 0 ? <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-start gap-3"><CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" /><div><p className="font-semibold">No hay presupuestos por aprobar.</p><p className="text-sm text-slate-600">Cuando el taller envíe un presupuesto desde la ficha de una unidad («Mantenimiento»), aparecerá aquí para aprobarlo o rechazarlo.</p></div></div> : (
-            <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2 items-start">{pendientes.map(p => (
+          {pendientes.length > 0 && <div className="mb-2 max-w-xl"><FiltroUnidades nombre="presupuestos" q={qPre} setQ={setQPre} vehiculos={db.vehicles.filter(v => pendientes.some(p => p.placa === v.placa))} /></div>}
+          {pendientes.length === 0 ? <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-start gap-3"><CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" /><div><p className="font-semibold">No hay presupuestos por aprobar.</p><p className="text-sm text-slate-600">Cuando el taller envíe un presupuesto desde la ficha de una unidad («Mantenimiento»), aparecerá aquí para aprobarlo o rechazarlo.</p></div></div> : !pendientes.some(p => coincideUnidad(p.v, qPre)) ? <p className="text-slate-500 bg-white rounded-xl p-3 border">Ningún presupuesto coincide con la búsqueda.</p> : (
+            <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2 items-start">{pendientes.filter(p => coincideUnidad(p.v, qPre)).map(p => (
               <div key={p.id} className="bg-white rounded-2xl border-2 border-amber-300 p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2"><div><p className="font-bold">{p.placa} · {p.pieza}{p.posicion ? ' (' + p.posicion + ')' : ''}</p><p className="text-sm text-slate-600">{p.taller || 'Sin taller'} · {fmt(p.km)} km · {fLarga(p.fecha)}</p></div><p className="font-display font-extrabold text-xl nowrap">{soles(p.costo)}</p></div>
                 {p.descripcion && <p className="text-sm text-slate-700">{p.descripcion}</p>}
@@ -1330,24 +1504,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
           )}
         </section>
         </>}
-        {tab === 'gastos' && <>
-        <section>
-          <div className="flex items-baseline justify-between gap-2 mb-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto acumulado por placa</h2><p className="text-sm text-slate-600">Este mes: <b className="nowrap">{soles(totalMes)}</b> · Total: <b className="nowrap">{soles(totalFlota)}</b></p></div>
-          <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 grid lg:grid-cols-2 2xl:grid-cols-3 gap-x-8 gap-y-4">
-            {data.slice().sort((x, y) => y.a.gasto.total - x.a.gasto.total).map(({ v, a }) => {
-              const g = a.gasto; const w = x => (x / maxG * 100) + '%';
-              return (
-                <button key={v.placa} onClick={() => onOpen(v.placa, 'gastos')} className="block w-full text-left">
-                  <div className="flex justify-between gap-2"><span className="font-bold">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}</span></span><span className="font-display font-extrabold nowrap">{soles(g.total)}</span></div>
-                  <div className="h-4 rounded-full bg-slate-100 flex overflow-hidden mt-1"><div className="bg-[#c9962b]" style={{ width: w(g.mant) }} /><div className="bg-zinc-400" style={{ width: w(g.comb) }} /><div className="bg-red-500" style={{ width: w(g.pap) }} /></div>
-                  <p className="text-xs text-slate-600 mt-1">Mant. {soles(g.mant)} · Comb. {soles(g.comb)} · Papeletas {soles(g.pap)} · este mes {soles((a.meses[mesActual] || {}).total || 0)}</p>
-                </button>
-              );
-            })}
-            <div className="lg:col-span-2 2xl:col-span-3 flex flex-wrap gap-3 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-[#c9962b] inline-block" />Mantenimiento</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-zinc-400 inline-block" />Combustible</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-red-500 inline-block" />Papeletas</span><span>Toque una placa para ver el gasto por mes.</span></div>
-          </div>
-        </section>
-        </>}
+        {tab === 'gastos' && <GastosTab db={db} data={data} onOpen={onOpen} toast={toast} />}
         {tab === 'mas' && <div className="lg:columns-2 gap-6 [&>*]:break-inside-avoid [&>*]:mb-6">
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Download className="w-5 h-5 text-[#a87a1c]" />Exportar y respaldo</h2>
@@ -1369,7 +1526,12 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         </div>}
       </main>
 
-      {modal === 'masiva' && <LecturaMasiva db={db} data={data} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); setModal(null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
+      {modal === 'masiva' && <LecturaMasiva db={db} data={data} toast={toast} onSaveUno={rec => api.addLecturas([rec])} onClose={papAntes => setModal(papAntes && papAntes.length ? { papFaltan: papAntes } : null)} onSave={(recs, papAntes) => { api.addLecturas(recs); const pap = [...(papAntes || []), ...recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa)]; setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
+      {modal && modal.papFaltan && <Sheet title="Falta registrar papeletas" icon={Receipt} onClose={() => setModal(null)}>
+        <p className="text-sm text-slate-700">Las revisiones se guardaron. En estas unidades se marcó <b>"Tiene papeletas nuevas"</b>: registre cada papeleta (entidad, monto y responsable).</p>
+        <div className="space-y-2">{modal.papFaltan.map(p => <button key={p} onClick={() => { setModal(null); onOpen(p, 'papeleta'); }} className="w-full min-h-[52px] rounded-xl border-2 border-red-300 bg-red-50 px-3 flex items-center justify-between gap-2"><Plate placa={p} /><span className="font-semibold text-red-800 text-sm">Registrar papeleta ›</span></button>)}</div>
+        <Btn variant="ghost" className="w-full" onClick={() => setModal(null)}>Más tarde</Btn>
+      </Sheet>}
       {modal === 'alta' && <AltaForm db={db} onClose={() => setModal(null)} onSave={v => { api.addVehicle(v); setModal(null); toast('Vehículo agregado: ' + v.placa); }} />}
       {modal && modal.csv && (
         <Sheet title="Historial en texto (CSV)" onClose={() => setModal(null)} icon={FileText}>
@@ -1607,7 +1769,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
   const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
   const pendVideo = useMemo(() => { if (!v) return null; const u = ultimoChecklist(v.placa, db.records); return u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY ? u : null; }, [v, db.records]);
-  const [modal, setModal] = useState(null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
+  const [modal, setModal] = useState(() => foco === 'papeleta' ? 'pap' : null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
@@ -1668,12 +1830,13 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
         <div className="pt-1">
           <Deslizable foco={vtab} fondo="#ffffff" className={`grid grid-cols-3 sm:flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
-            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[52px] sm:min-h-[48px] px-1 sm:px-3 lg:px-1 rounded-lg text-xs sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="text-center leading-tight sm:whitespace-nowrap">{l}</span></button>)}
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I], n) => <button key={k} role="tab" data-atajo-tab={k} title={`${l} (Alt + ${n + 1})`} aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[52px] sm:min-h-[48px] px-1 sm:px-3 lg:px-1 rounded-lg text-xs sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="text-center leading-tight sm:whitespace-nowrap">{l}</span></button>)}
           </Deslizable>
         </div>
 
         {vtab === 'resumen' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
+        {(() => { const av = avisosConductor(v, a); return av.length > 0 && <section aria-label="Avisos del conductor" className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3"><p className="font-display font-extrabold flex items-center gap-2 text-amber-900"><ShieldAlert className="w-5 h-5" />Avisos del conductor · {v.conductor}</p><ul className="mt-1 space-y-1">{av.map(x => <li key={x.k} className="text-sm text-amber-900">• {x.txt}</li>)}</ul></section>; })()}
         <ControlKm v={v} a={a} />
 
 
@@ -1733,9 +1896,9 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </div>}
       </main>
 
-      {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
+      {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
-      {modal === 'comb' && <CombForm v={v} a={a} db={db} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
+      {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
         api.addRecord(rec, patch); setModal({ video: rec });
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
@@ -1776,12 +1939,12 @@ function ControlKm({ v, a }) {
         <span className="rounded-lg bg-white/80 ring-1 ring-slate-200 px-2 py-1 text-slate-600">Día de revisión: <b className="text-slate-900">{dia || 'sin definir'}</b></span>
       </div>
       <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 ${COLORS[a.revEstado].card} ${COLORS[a.revEstado].text}`}><CalendarCheck className="w-5 h-5 shrink-0" />
-        {a.diasDesdeRev == null ? 'Sin revisiones registradas' : a.tocaHoy ? `Le toca revisión hoy (${dia}). Última: ${fCorta(a.ultimaRev.t)}` : a.diasDesdeRev > 7 ? `Revisión atrasada: ${a.diasDesdeRev} días desde la última (${fCorta(a.ultimaRev.t)})` : `Última revisión: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})`}
+        {a.diasDesdeRev == null ? 'Sin revisiones registradas' : a.tocaHoy ? `Le toca revisión hoy (${dia}). Última: ${fCorta(a.ultimaRev.t)}${corteTxt(a.ultimaRev) !== 'revisión' ? ' (' + corteTxt(a.ultimaRev) + ')' : ''}` : a.diasDesdeRev > 7 ? `Revisión atrasada: ${a.diasDesdeRev} días desde ${corteUltTxt(a.ultimaRev)} (${fCorta(a.ultimaRev.t)})` : corteTxt(a.ultimaRev) !== 'revisión' ? `Sin revisión desde ${corteUltTxt(a.ultimaRev)}: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})` : `Última revisión: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})`}
       </div>
       {up && (
         <div className="mt-3">
           <p className="sm:hidden text-[11px] uppercase tracking-wide font-semibold text-slate-500">Último periodo revisado</p>
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="font-semibold"><span className="hidden sm:inline">Última revisión · </span><span className="nowrap">{fDM(up.desde)} → {fDM(up.hasta)}</span> <span className="nowrap">({up.dias} días)</span></span>{!up.enDia && <span className="self-center text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="font-semibold"><span className="hidden sm:inline">{up.fin === 'revisión' ? 'Última revisión' : 'Hasta la ' + up.fin} · </span><span className="nowrap">{fDM(up.desde)} → {fDM(up.hasta)}</span> <span className="nowrap">({up.dias} días)</span></span>{up.fin !== 'revisión' && up.fin && <span className="self-center text-xs font-bold text-slate-700 bg-slate-100 rounded px-1.5 py-0.5 nowrap">{up.sinConductor ? 'Sin conductor' : 'Conductor: ' + up.conductor}</span>}{!up.enDia && <span className="self-center text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
           <p className="mt-1"><span className={`font-display font-extrabold text-3xl ${up.exceso > 0 ? 'text-red-700' : 'text-slate-900'}`}>{fmt(up.km)}</span><span className="text-slate-600 font-semibold"> / {fmt(up.limite)} km</span></p>
           <Barra km={up.km} limite={up.limite} />
           <p className={`text-sm mt-1 font-semibold ${up.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{up.exceso > 0 ? <>🚨 Excedió {fmt(up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></> : <>Dentro del límite · sobraron {fmt(-up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></>}</p>
@@ -1824,7 +1987,7 @@ function PeriodosChart({ periodos }) {
           <thead><tr className="text-xs text-slate-600 border-b"><th className="text-left py-2 pr-2">Revisión</th><th className="text-right px-1.5 sm:px-2">Días</th><th className="text-right px-1.5 sm:px-2"><span className="sm:hidden">Recorr.</span><span className="hidden sm:inline">Recorrido</span></th><th className="text-right px-1.5 sm:px-2">Límite</th><th className="text-right pl-1.5 sm:pl-2"><span className="sm:hidden">Dif.</span><span className="hidden sm:inline">Diferencia</span></th></tr></thead>
           <tbody>{periodos.slice().reverse().slice(0, 12).map(p => (
             <tr key={p.hasta} className="border-b last:border-0">
-              <td className="py-2 pr-2 nowrap">{fDM(p.hasta)} <span className="text-xs text-slate-500">{DIAS_SEM[p.dow].slice(0, 3)}</span>{!p.enDia && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-amber-800 bg-amber-100 rounded px-1">fuera de día</span>}</td>
+              <td className="py-2 pr-2 nowrap">{fDM(p.hasta)} <span className="text-xs text-slate-500">{DIAS_SEM[p.dow].slice(0, 3)}</span>{!p.enDia && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-amber-800 bg-amber-100 rounded px-1">fuera de día</span>}{(p.fin === 'entrega' || p.fin === 'devolución') && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-slate-700 bg-slate-100 rounded px-1">{p.fin}</span>}</td>
               <td className="text-right px-1.5 sm:px-2">{p.dias}</td><td className="text-right px-1.5 sm:px-2 nowrap">{fmt(p.km)}</td><td className="text-right px-1.5 sm:px-2 nowrap">{fmt(p.limite)}</td>
               <td className={`text-right pl-1.5 sm:pl-2 font-bold nowrap ${p.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{p.exceso > 0 ? '+' : '−'}{fmt(Math.abs(p.exceso))}</td>
             </tr>))}</tbody>
@@ -2036,7 +2199,7 @@ function FirmaDuenoForm({ d, onClose, onDone }) {
 
 function QuienManejaba({ db, esGer, onOpen, api, toast }) {
   const [placa, setPlaca] = useState(''); const [cuando, setCuando] = useState(toLocalInput(Date.now()));
-  const [q, setQ] = useState(''); const [foco, setFoco] = useState(false); const [persona, setPersona] = useState(null);
+  const [q, setQ] = useState(''); const [foco, setFoco] = useState(false); const [persona, setPersona] = useState(null); const [idx, setIdx] = useState(0);
   const t = new Date(cuando).getTime();
   const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
   // índice para el buscador: placas (con conductor actual) y personas (con las unidades que manejaron)
@@ -2068,11 +2231,17 @@ function QuienManejaba({ db, esGer, onOpen, api, toast }) {
       <div className="relative">
         <label className="text-xs font-semibold text-slate-600">Placa o conductor
           <div className="relative mt-1"><Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={q} onChange={e => { setQ(e.target.value); setFoco(true); }} onFocus={() => setFoco(true)} onBlur={() => setTimeout(() => setFoco(false), 150)} onKeyDown={e => { if (e.key === 'Enter' && sugerencias[0]) { e.preventDefault(); elegir(sugerencias[0]); } }} className={inputCls + ' pl-10'} placeholder="Ej.: BNH o Jesús" autoComplete="off" role="combobox" aria-expanded={foco && sugerencias.length > 0} />
+            <input value={q} data-buscador="quien" onChange={e => { setQ(e.target.value); setFoco(true); setIdx(0); }} onFocus={() => setFoco(true)} onBlur={() => setTimeout(() => setFoco(false), 150)} onKeyDown={e => {
+              const n = sugerencias.length, abierto = foco && n > 0;
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); setFoco(true); setIdx(i => (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n); }
+              else if (e.key === 'Enter' && n) { e.preventDefault(); elegir(sugerencias[Math.min(idx, n - 1)]); }
+              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (abierto) setFoco(false); else if (q) { setQ(''); setIdx(0); } else e.target.blur(); }
+            }} className={inputCls + ' pl-10 pr-10'} placeholder="Ej.: BNH o Jesús" autoComplete="off" role="combobox" aria-expanded={foco && sugerencias.length > 0} />
+            {!q && <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
           </div>
         </label>
         {foco && sugerencias.length > 0 && <div role="listbox" className="absolute z-20 left-0 right-0 mt-1 bg-white border-2 border-slate-300 rounded-xl shadow-lg overflow-hidden">
-          {sugerencias.map(sg => <button key={sg.k} type="button" role="option" onMouseDown={e => e.preventDefault()} onClick={() => elegir(sg)} className="w-full text-left px-3 py-2 min-h-[48px] hover:bg-slate-50 flex items-center gap-2 border-b border-slate-100 last:border-0">
+          {sugerencias.map((sg, i) => <button key={sg.k} type="button" role="option" aria-selected={i === idx} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(sg)} className={`w-full text-left px-3 py-2 min-h-[48px] hover:bg-slate-50 flex items-center gap-2 border-b border-slate-100 last:border-0 ${i === idx ? 'bg-[#fbf3df]' : ''}`}>
             {sg.tipo === 'placa' ? <Car className="w-4 h-4 text-[#a87a1c] shrink-0" /> : <Users className="w-4 h-4 text-[#a87a1c] shrink-0" />}
             <span className="min-w-0"><span className="block font-semibold text-sm">{sg.titulo}</span><span className="block text-xs text-slate-500 truncate">{sg.tipo === 'placa' ? 'Conductor actual: ' + sg.sub : 'Unidades: ' + sg.sub}</span></span>
           </button>)}
@@ -2317,12 +2486,69 @@ function RevisionToggle({ value, onChange }) {
   );
 }
 
-function LecturaForm({ v, db, onClose, onSave }) {
+/* ---------- Revisión completa (14 dic 2026): combustible, papeletas, limpieza y observaciones ---------- */
+// Se guardan en el registro de la revisión como r.rv = { gasolina 0-4, gas 0-GAS_PUNTOS, montoComb, papeletas 'sin'|'tiene', limpInt, limpExt }; la observación va en r.nota.
+const GAS_PUNTOS = 5;
+const NIV_GASOLINA = ['Vacío', '1/4', '1/2', '3/4', 'Lleno'];
+const LIMPIEZA = [['limpio', 'Limpio'], ['regular', 'Regular'], ['sucio', 'Sucio']];
+const limpTxt = k => (LIMPIEZA.find(x => x[0] === k) || [, ''])[1];
+const rvTexto = rv => !rv ? '' : [rv.gasolina != null ? 'gasolina ' + NIV_GASOLINA[rv.gasolina] : '', rv.gas != null ? `gas ${rv.gas}/${GAS_PUNTOS} puntos` : '', rv.montoComb != null ? 'combustible ' + soles(rv.montoComb) : '', rv.papeletas ? (rv.papeletas === 'tiene' ? 'TIENE papeletas' : 'sin papeletas') : '', rv.limpInt ? 'interior ' + limpTxt(rv.limpInt).toLowerCase() : '', rv.limpExt ? 'exterior ' + limpTxt(rv.limpExt).toLowerCase() : ''].filter(Boolean).join(' · ');
+const usaGas = v => !(v.docs && v.docs.gas === 'NA');
+function Opciones({ label, ops, value, onChange, cols, req, aria }) {
+  return (
+    <div role="group" aria-label={aria || label}><span className="block text-sm font-semibold text-slate-700 mb-1.5">{label}{req ? <span className="text-red-700"> *</span> : <span className="font-normal text-slate-500"> (opcional)</span>}</span>
+      <div className={`grid gap-1.5 ${cols || 'grid-cols-5'}`}>{ops.map(([k, l, tono]) => { const on = value === k; return <button key={String(k)} type="button" aria-pressed={on} onClick={() => onChange(on && !req ? null : k)} className={`min-h-[48px] rounded-xl border-2 px-1 text-sm font-semibold ${on ? (tono === 'rojo' ? 'bg-red-700 border-red-700 text-white' : tono === 'ambar' ? 'bg-amber-500 border-amber-500 text-black' : tono === 'verde' ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-black border-black text-[#ecc35e]') : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>; })}</div>
+    </div>
+  );
+}
+function DetallesRevision({ v, records, rv, setRv, nota, setNota, toast, sinNota }) {
+  const set = k => x => setRv({ ...rv, [k]: x });
+  const pend = records.filter(r => r.placa === v.placa && papPendiente(r));
+  return (
+    <div className="space-y-4">
+      <Opciones label="Nivel de gasolina" ops={NIV_GASOLINA.map((l, i) => [i, l, i <= 1 ? 'ambar' : null])} value={rv.gasolina ?? null} onChange={set('gasolina')} />
+      {usaGas(v) && <Opciones label={`Gas (puntos de ${GAS_PUNTOS})`} cols="grid-cols-6" ops={Array.from({ length: GAS_PUNTOS + 1 }, (_, i) => [i, String(i), i <= 1 ? 'ambar' : null])} value={rv.gas ?? null} onChange={set('gas')} />}
+      <Field label="Monto de combustible (opcional)" hint="Lo que el conductor gastó en combustible. Solo es un dato informativo: no suma como gasto de la empresa.">
+        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-semibold">S/</span><input inputMode="decimal" aria-label="Monto de combustible" value={rv.montoComb ?? ''} onChange={e => { const x = e.target.value.replace(/[^\d.]/g, ''); setRv({ ...rv, montoComb: x === '' ? null : x }); }} className={inputCls + ' pl-10'} placeholder="0.00" /></div>
+      </Field>
+      <div className="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3"><p className="font-display font-extrabold flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Papeletas</p><p className="text-xs text-slate-500">Al tocar, la placa se copia sola para pegarla.</p></div>
+        <div className="grid grid-cols-4 gap-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+        {pend.length > 0 && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-900"><p className="font-bold">Ya registradas y pendientes ({pend.length}):</p>{pend.map(r => <p key={r.id}>{r.entidad || 'Sin entidad'} · {soles(r.monto)} · {fCorta(r.fecha)}{r.responsable ? ' · ' + r.responsable.nombre : ''}</p>)}</div>}
+        <Opciones label="Resultado de la consulta" cols="grid-cols-2" ops={[['sin', 'Sin papeletas nuevas', 'verde'], ['tiene', 'Tiene papeletas nuevas', 'rojo']]} value={rv.papeletas || null} onChange={set('papeletas')} aria="Papeletas" />
+        {rv.papeletas === 'tiene' && <p className="text-sm text-red-800 font-semibold">Al guardar la revisión se abrirá el registro de la papeleta (entidad, monto y responsable).</p>}
+      </div>
+      <Opciones label="Limpieza interior" cols="grid-cols-3" ops={LIMPIEZA.map(([k, l]) => [k, l, k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : 'verde'])} value={rv.limpInt || null} onChange={set('limpInt')} />
+      <Opciones label="Limpieza exterior" cols="grid-cols-3" ops={LIMPIEZA.map(([k, l]) => [k, l, k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : 'verde'])} value={rv.limpExt || null} onChange={set('limpExt')} />
+      {!sinNota && <Field label="Observaciones (opcional)"><textarea rows={3} value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder="Ej. se le cambió una llanta (registrar luego en Mantenimiento), golpe en la puerta, etc." /></Field>}
+    </div>
+  );
+}
+const rvLimpio = rv => { const o = {}; if (rv.gasolina != null) o.gasolina = rv.gasolina; if (rv.gas != null) o.gas = rv.gas; if (rv.montoComb != null && rv.montoComb !== '' && !isNaN(Number(rv.montoComb))) o.montoComb = Number(rv.montoComb); if (rv.papeletas) o.papeletas = rv.papeletas; if (rv.limpInt) o.limpInt = rv.limpInt; if (rv.limpExt) o.limpExt = rv.limpExt; return o; };
+// Avisos sobre el conductor actual (reglas por confirmar con Jefferson; 14 dic 2026)
+const AVISO_REGLAS = { sucio: 3, gasolina: 3, km: 2, incidentes: 2, diasInc: 90 };
+function avisosConductor(v, a) {
+  if (!v.conductor) return [];
+  const mio = r => norm(r.conductor || '') === norm(v.conductor);
+  const revs = a.recs.filter(r => r.tipo === 'lectura' && r.revision !== false && r.rv && mio(r)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const out = [];
+  const conLimp = revs.filter(r => r.rv.limpInt || r.rv.limpExt).slice(0, AVISO_REGLAS.sucio);
+  if (conLimp.length === AVISO_REGLAS.sucio && conLimp.every(r => r.rv.limpInt === 'sucio' || r.rv.limpExt === 'sucio')) out.push({ k: 'sucio', txt: `Carro sucio en las últimas ${AVISO_REGLAS.sucio} revisiones` });
+  const conGas = revs.filter(r => r.rv.gasolina != null).slice(0, AVISO_REGLAS.gasolina);
+  if (conGas.length === AVISO_REGLAS.gasolina && conGas.every(r => r.rv.gasolina <= 1)) out.push({ k: 'gasolina', txt: `Trae la gasolina baja (vacío o 1/4) en las últimas ${AVISO_REGLAS.gasolina} revisiones` });
+  const per = a.periodos.filter(p => norm(p.conductor || '') === norm(v.conductor)).slice(-AVISO_REGLAS.km);
+  if (per.length === AVISO_REGLAS.km && per.every(p => p.exceso > 0)) out.push({ k: 'km', txt: `Excedió el límite de KM en los últimos ${AVISO_REGLAS.km} periodos` });
+  const desde = Date.now() - AVISO_REGLAS.diasInc * DAY;
+  const inc = a.recs.filter(r => r.tipo === 'incidente' && new Date(r.fecha).getTime() >= desde && (mio(r) || (r.responsable && norm(r.responsable.nombre || '') === norm(v.conductor))));
+  if (inc.length >= AVISO_REGLAS.incidentes) out.push({ k: 'inc', txt: `${inc.length} incidentes o choques en los últimos ${AVISO_REGLAS.diasInc} días` });
+  return out;
+}
+function LecturaForm({ v, db, onClose, onSave, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now())); const [km, setKm] = useState(''); const [nota, setNota] = useState(''); const [foto, setFoto] = useState(null); const [rev, setRev] = useState(true);
-  const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null);
+  const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rv, setRv] = useState({});
   const t = new Date(fecha).getTime(); const kmN = Number(km);
   const val = km ? validarLectura(v.placa, db.records, t, kmN) : null;
-  const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota, foto, revision: rev });
+  const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota: nota.trim(), foto, revision: rev, ...(rev ? { rv: rvLimpio(rv) } : {}) });
   const submit = () => {
     if (!km) return setErr('Ingrese el kilometraje.');
     if (isNaN(t)) return setErr('Fecha inválida.');
@@ -2337,11 +2563,13 @@ function LecturaForm({ v, db, onClose, onSave }) {
         <input inputMode="numeric" autoFocus={!esTactil()} value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} placeholder={String(v.kmActual)} />
       </Field>
       {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
-      {val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">Recorrido desde la lectura anterior: <b>{fmt(kmN - val.prev.km)} km</b>{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
+      {rev && val && !val.error && <div className="-mt-2"><InfoLimite placa={v.placa} records={db.records} t={t} km={kmN} /></div>}
+      {!rev && val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">{rev ? null : <>Recorrido desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): <b>{fmt(kmN - val.prev.km)} km</b></>}{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
       <FechaField value={fecha} onChange={setFecha} />
       <RevisionToggle value={rev} onChange={setRev} />
       {rev && v.diaRevision != null && v.diaRevision !== '' && !isNaN(t) && new Date(t).getDay() !== Number(v.diaRevision) && <p className="text-sm bg-amber-50 border border-amber-300 rounded-lg p-2 text-amber-900 -mt-2">Su día de revisión es <b>{DIAS_SEM[Number(v.diaRevision)].toLowerCase()}</b>; esta fecha es {DIAS_SEM[new Date(t).getDay()].toLowerCase()}. Se registrará como revisión fuera de día y el límite se calculará con los días reales.</p>}
-      <Field label="Nota (opcional)"><input value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder={rev ? 'Ej. revisión en cochera' : 'Ej. dato enviado por el conductor por WhatsApp'} /></Field>
+      {rev ? <DetallesRevision v={v} records={db.records} rv={rv} setRv={x => { setRv(x); setErr(''); }} nota={nota} setNota={setNota} toast={toast} />
+        : <Field label="Nota (opcional)"><input value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder="Ej. dato enviado por el conductor por WhatsApp" /></Field>}
       <PhotoInput label="Foto del odómetro (opcional)" value={foto} onChange={setFoto} />
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-6 h-6" />{rev ? 'Guardar revisión' : 'Guardar lectura'}</Btn>
@@ -2350,43 +2578,97 @@ function LecturaForm({ v, db, onClose, onSave }) {
   );
 }
 
-function LecturaMasiva({ db, data, onClose, onSave }) {
+function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [vals, setVals] = useState({}); const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rev, setRev] = useState(true);
   const t = new Date(fecha).getTime();
-  const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val }; });
+  // Unidades ya registradas ese día (revisión en modo revisión; cualquier KM en modo lectura): se pintan de verde
+  const diaF = dayKey(t); const listas = new Set(db.records.filter(r => !r.anulado && r.tipo === 'lectura' && (!rev || r.revision !== false) && dayKey(r.fecha) === diaF).map(r => r.placa));
+  const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val, lista: listas.has(v.placa) }; });
   const llenas = filas.filter(f => f.km);
-  const build = () => llenas.map(f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: '', foto: null, revision: rev }));
+  // "+ Detalles" por placa (14 dic 2026): combustible, papeletas, limpieza y observaciones, solo en revisión presencial
+  const [det, setDet] = useState({}); const [abiertos, setAbiertos] = useState({});
+  const detDe = p => det[p] || { rv: {}, nota: '' };
+  const conDet = p => { const d = det[p]; return !!d && (Object.keys(rvLimpio(d.rv)).length > 0 || !!d.nota.trim()); };
+  // buscador con sugerencias: elige la unidad y salta a su casilla de KM; Enter en la casilla vuelve al buscador
+  const [bq, setBq] = useState(''); const [bOpen, setBOpen] = useState(false); const [bIdx, setBIdx] = useState(0); const [marca, setMarca] = useState(null); const buscRef = useRef(null);
+  const nb = norm(bq).replace(/[-\s]/g, '').trim();
+  const bSug = !nb ? [] : data.map(({ v }) => { const pl = norm(v.placa).replace(/-/g, ''), co = norm(v.conductor || '').replace(/\s/g, ''); const p = pl.startsWith(nb) ? 0 : pl.includes(nb) ? 1 : co.includes(nb) || norm(v.conductor || '').split(/\s+/).some(w => w.startsWith(norm(bq).trim())) ? 2 : -1; return { v, p }; })
+    .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
+  const irA = vv => { setBq(''); setBOpen(false); setBIdx(0); setMarca(vv.placa); const el = document.querySelector(`[data-km-placa="${vv.placa}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } setTimeout(() => setMarca(m => m === vv.placa ? null : m), 2500); };
+  const buildUno = f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: rev && conDet(f.v.placa) ? detDe(f.v.placa).nota.trim() : '', foto: null, revision: rev, ...(rev && conDet(f.v.placa) ? { rv: rvLimpio(detDe(f.v.placa).rv) } : {}) });
+  const build = () => llenas.map(buildUno);
+  // Guardar una sola unidad (14 dic 2026): para registrar al momento, vehículo por vehículo
+  const [hechas, setHechas] = useState([]); const [papPend, setPapPend] = useState([]); const [errFila, setErrFila] = useState({});
+  const guardarUnoYa = f => {
+    const rec = buildUno(f); onSaveUno(rec);
+    setVals(x => { const y = { ...x }; delete y[f.v.placa]; return y; }); setDet(x => { const y = { ...x }; delete y[f.v.placa]; return y; }); setAbiertos(x => ({ ...x, [f.v.placa]: false }));
+    setHechas(x => [...x, f.v.placa]); if (rec.rv && rec.rv.papeletas === 'tiene') setPapPend(x => [...x, f.v.placa]);
+    toast && toast(`${f.v.placa}: ${rev ? 'revisión' : 'lectura'} guardada`);
+  };
+  const guardarUno = placa => {
+    const f = filas.find(x => x.v.placa === placa); const e = m => setErrFila(x => ({ ...x, [placa]: m }));
+    if (isNaN(t)) return e('Fecha inválida.');
+    if (!f.km) return e('Escriba el KM.');
+    if (f.val.error) return e(f.val.error);
+    e('');
+    if (f.val.aviso) return setConfirm({ uno: f, txt: [`${placa}: ${f.val.aviso}`] });
+    guardarUnoYa(f);
+  };
+  const cerrar = () => onClose(papPend);
   const submit = () => {
     if (isNaN(t)) return setErr('Fecha inválida.');
+    if (rev) { const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', ')); }
     if (!llenas.length) return setErr('Ingrese al menos un kilometraje.');
     const malos = llenas.filter(f => f.val.error);
     if (malos.length) return setErr('Corrija: ' + malos.map(f => f.v.placa).join(', '));
+    if (rev) {
+      const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', '));
+    }
     setErr('');
     const avisos = llenas.filter(f => f.val.aviso);
     if (avisos.length) return setConfirm(avisos.map(f => `${f.v.placa}: ${f.val.aviso}`));
-    onSave(build());
+    onSave(build(), papPend);
   };
   return (
-    <Sheet title="Revisiones / KM de la flota" onClose={onClose} icon={ListChecks}>
+    <Sheet title="Revisiones / KM de la flota" onClose={cerrar} icon={ListChecks}>
       <FechaField value={fecha} onChange={setFecha} label="Fecha y hora" />
       <RevisionToggle value={rev} onChange={setRev} />
       <p className="text-sm text-slate-600">Deje vacío lo que no tenga hoy; solo se guardan las placas con dato.</p>
+      <div className="relative">
+        <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input ref={buscRef} autoFocus={!esTactil()} value={bq} data-buscador="km" autoComplete="off" role="combobox" aria-expanded={bOpen && bSug.length > 0} aria-label="Buscar unidad" placeholder="Buscar placa o conductor…" className={inputCls + ' pl-10 pr-10'}
+            onChange={e => { setBq(e.target.value); setBOpen(true); setBIdx(0); }} onFocus={() => setBOpen(true)} onBlur={e => { const el = e.target; setTimeout(() => { if (document.activeElement !== el) setBOpen(false); }, 150); }}
+            onKeyDown={e => { const n = bSug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (bOpen && n) setBOpen(false); else if (bq) setBq(''); else e.target.blur(); return; } if (!n) return; if (e.key === 'ArrowDown') { e.preventDefault(); setBOpen(true); setBIdx((bIdx + 1) % n); } if (e.key === 'ArrowUp') { e.preventDefault(); setBOpen(true); setBIdx((bIdx - 1 + n) % n); } if (e.key === 'Enter') { e.preventDefault(); irA(bSug[Math.min(bIdx, n - 1)]); } }} />
+          {bq ? <button type="button" onClick={() => setBq('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
+        </div>
+        {bOpen && bSug.length > 0 && <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
+          {bSug.map((vv, i) => <li key={vv.placa} role="option" aria-selected={i === bIdx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setBIdx(i)} onClick={() => irA(vv)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === bIdx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={vv.placa} /><span className="text-sm text-slate-600 truncate">{vv.conductor || 'Sin conductor'} · último {fmt(vv.kmActual)} km{vals[vv.placa] ? ' · ya escribió ' + fmt(Number(vals[vv.placa])) : ''}</span></button></li>)}
+        </ul>}
+        {bOpen && nb && bSug.length === 0 && <p className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-slate-300 px-3 py-2 text-sm text-slate-600">Ninguna unidad coincide.</p>}
+        <p className="text-xs text-slate-500 mt-1">Escriba placa o conductor, elija con ↑ ↓ y Enter: el cursor salta a su casilla de KM. Al pulsar Enter en la casilla vuelve aquí.</p>
+      </div>
       <div className="space-y-2">
-        {filas.map(({ v, a, km, val }) => (
-          <div key={v.placa} className={`rounded-xl border-2 p-2 ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
+        {filas.map(({ v, a, km, val, lista }) => (
+          <div key={v.placa} data-lista={lista ? '1' : undefined} className={`fila-rev rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : lista ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor} · último {fmt(v.kmActual)} km · revisión {haceTxt(a.diasDesdeRev)}</p></div>
-              <input inputMode="numeric" aria-label={'KM ' + v.placa} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
+              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{lista && <span className="text-[11px] font-bold bg-emerald-600 text-white rounded px-1.5 py-0.5">✓ {rev ? 'Revisada' : 'KM anotado'} {diaF === dayKey(Date.now()) ? 'hoy' : 'ese día'}</span>}{a.tocaHoy && !lista && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && !lista && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>{corteTxt(a.ultimaRev) === 'revisión' ? 'última revisión' : corteTxt(a.ultimaRev)} {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
+              <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
-            {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde la lectura anterior{val.aviso ? ' · inusual' : ''}</p>}
+            {val && !val.error && (rev ? <InfoLimite chico placa={v.placa} records={db.records} t={t} km={Number(km)} /> : val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</p>)}{val && !val.error && val.aviso && <p className="text-xs text-amber-700 font-semibold">Recorrido inusual: se pedirá confirmación</p>}
+            {rev && <button type="button" aria-expanded={!!abiertos[v.placa]} onClick={() => setAbiertos({ ...abiertos, [v.placa]: !abiertos[v.placa] })} className="mt-1 min-h-[40px] text-sm font-semibold text-[#a87a1c]">{abiertos[v.placa] ? '− Ocultar detalles' : conDet(v.placa) ? '+ Detalles (con datos: ' + (rvTexto(rvLimpio(detDe(v.placa).rv)) || 'observación') + ')' : '+ Detalles (combustible, papeletas, limpieza)'}</button>}
+            {(() => { const av = avisosConductor(v, a); return av.length > 0 && <div className="mt-1 rounded-lg bg-amber-50 border border-amber-300 px-2 py-1 text-xs text-amber-900"><b>Avisos de {v.conductor}:</b> {av.map(x => x.txt).join(' · ')}</div>; })()}
+            {rev && abiertos[v.placa] && <div className="mt-2 pt-3 border-t border-slate-200"><DetallesRevision v={v} records={db.records} rv={detDe(v.placa).rv} setRv={x => { setDet({ ...det, [v.placa]: { ...detDe(v.placa), rv: x } }); setErr(''); }} nota={detDe(v.placa).nota} setNota={x => setDet({ ...det, [v.placa]: { ...detDe(v.placa), nota: x } })} toast={toast} /></div>}
+            {errFila[v.placa] && <p className="text-xs text-red-700 font-semibold mt-1">{errFila[v.placa]}</p>}
+            {(km || conDet(v.placa)) ? <Btn variant="green" className="w-full mt-2" onClick={() => guardarUno(v.placa)}><Check className="w-5 h-5" />Guardar {rev ? 'revisión' : 'lectura'} de {v.placa}</Btn>
+              : hechas.includes(v.placa) && <p className="text-xs font-semibold text-emerald-700 mt-1">✓ Guardada hace un momento</p>}
           </div>
         ))}
       </div>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-6 h-6" />Guardar {llenas.length || ''} {rev ? 'revisi' + (llenas.length === 1 ? 'ón' : 'ones') : 'lectura' + (llenas.length === 1 ? '' : 's')}</Btn>
-      {confirm && <ConfirmBox title="Recorridos inusuales" text={<ul className="list-disc pl-5 text-sm">{confirm.map(c => <li key={c}>{c}</li>)}</ul>} onNo={() => setConfirm(null)} onYes={() => { setConfirm(null); onSave(build()); }} />}
+      {confirm && <ConfirmBox title={confirm.uno ? 'Recorrido inusual' : 'Recorridos inusuales'} text={<ul className="list-disc pl-5 text-sm">{(confirm.uno ? confirm.txt : confirm).map(c => <li key={c}>{c}</li>)}</ul>} onNo={() => setConfirm(null)} onYes={() => { const c = confirm; setConfirm(null); if (c.uno) guardarUnoYa(c.uno); else onSave(build(), papPend); }} />}
     </Sheet>
   );
 }
@@ -2533,8 +2815,8 @@ function MantForm({ v, onClose, onSave }) {
   );
 }
 
-function CombForm({ v, a, db, onClose, onSave }) {
-  const [tab, setTab] = useState('comb'); const [err, setErr] = useState(''); const [fecha, setFecha] = useState(toLocalInput(Date.now()));
+function CombForm({ v, a, db, onClose, onSave, tabInicial }) {
+  const [tab, setTab] = useState(tabInicial || 'comb'); const [err, setErr] = useState(''); const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [km, setKm] = useState(String(v.kmActual)); const [gal, setGal] = useState(''); const [sol, setSol] = useState(''); const [grifo, setGrifo] = useState('');
   const [monto, setMonto] = useState(''); const [desc, setDesc] = useState(''); const [estP, setEstP] = useState('Pendiente de pago');
   const [tipoInc, setTipoInc] = useState('Choque leve'); const [foto, setFoto] = useState(null);
@@ -4707,6 +4989,58 @@ function AltaForm({ db, onClose, onSave }) {
   );
 }
 
+/* ---------- atajos de teclado ---------- */
+// "/" o Ctrl+K: buscador de la pestaña (si no tiene, el buscador general de vehículos). Esc: cierra o borra.
+// Alt + número: cambia de pestaña. "?": lista de atajos. "/" y "?" no actúan mientras se escribe en una casilla.
+function useAtajos(setAtajo) {
+  useEffect(() => {
+    const visible = el => !!(el && el.offsetParent);
+    const k = e => {
+      if (e.defaultPrevented || !document.querySelector('[data-atajo-tab]')) return; // solo dentro de la app (no en el inicio de sesión)
+      const t = e.target, escribe = t.closest && t.closest('input,textarea,select,[contenteditable="true"]');
+      const hayVentana = !!document.querySelector('.sheet');
+      const ctrlK = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'k';
+      if (ctrlK || (e.key === '/' && !escribe && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+        e.preventDefault();
+        if (hayVentana) { const b = document.querySelector('.sheet [data-buscador]'); if (b) { b.focus(); b.select(); } return; }
+        const b = [...document.querySelectorAll('[data-buscador]')].find(visible);
+        if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.select(); } else setAtajo('buscar');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyR' && !hayVentana) { e.preventDefault(); setAtajo('masiva'); return; }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code) && !hayVentana) {
+        const tabs = [...document.querySelectorAll('[data-atajo-tab]')].filter(visible), b = tabs[+e.code.slice(5) - 1];
+        if (b) { e.preventDefault(); b.click(); }
+        return;
+      }
+      if (e.key === '?' && !escribe && !e.ctrlKey && !e.metaKey && !hayVentana) { e.preventDefault(); setAtajo('ayuda'); }
+    };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, []);
+}
+function BuscadorGeneral({ db, onOpen, onClose }) {
+  const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
+  const [q, setQ] = useState(''); const caja = useRef(null);
+  useEffect(() => { const f = () => onClose(); const el = caja.current; el && el.addEventListener('pj-cerrar', f); return () => el && el.removeEventListener('pj-cerrar', f); }, []);
+  return (
+    <Sheet title="Buscar vehículo" icon={Search} onClose={onClose}>
+      <div ref={caja} className="min-h-[320px]"><Buscador data={data} onOpen={onOpen} q={q} setQ={setQ} autoFocus /></div>
+      <p className="text-sm text-slate-600">Esta pantalla no tiene buscador propio. Escriba placa, conductor, modelo o propietario (sin importar tildes) y pulse Enter para abrir la ficha. Esc cierra.</p>
+    </Sheet>
+  );
+}
+function ListaAtajos({ ficha, esGer, onClose }) {
+  const tabs = ficha ? ['Resumen', 'Historial', 'Conductores', 'Gráficos y gastos', ...(esGer ? ['Contrato'] : [])] : TABS_PANEL.map(t => t[1]);
+  const filas = [['/ o Ctrl + K', 'Abre el buscador de la pantalla donde está (Vehículos, Gastos, Presupuestos, "¿Quién manejaba?" o la ventana de Revisiones / KM). Si no tiene, abre el buscador general de vehículos.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra las sugerencias. Si no hay, borra la búsqueda o cierra la ventana.'], ...tabs.map((t, i) => [`Alt + ${i + 1}`, `Ir a ${t}`]), ['Alt + R', 'Abre "Revisiones / KM de la flota" (desde cualquier pantalla)'], ['?', 'Muestra esta lista']];
+  return (
+    <Sheet title="Atajos de teclado" onClose={onClose}>
+      <table className="w-full text-sm"><tbody>{filas.map(([k, d]) => <tr key={k} className="border-b border-slate-100 last:border-0"><td className="py-2 pr-3 align-top nowrap"><kbd className="k">{k}</kbd></td><td className="py-2">{d}</td></tr>)}</tbody></table>
+      <p className="text-sm text-slate-600">{ficha ? 'Estos números son de las pestañas de la ficha. En la pantalla principal cambian a Inicio, Vehículos, Presupuestos, Gastos y Más.' : 'Dentro de la ficha de un vehículo, Alt + número cambia entre sus pestañas.'} "/" y "?" no hacen nada mientras escribe en una casilla; Ctrl + K y Alt + número sí. Solo sirven con teclado (computadora).</p>
+      <Btn className="w-full" onClick={onClose}>Listo</Btn>
+    </Sheet>
+  );
+}
+
 /* ---------- app ---------- */
 function App() {
   const [session, setSession] = useState(undefined);
@@ -4721,6 +5055,9 @@ function App() {
   const [online, setOnline] = useState(navigator.onLine !== false);
   const [msg, setMsg] = useState(null);
   const [clave, setClave] = useState(false);
+  const [atajo, setAtajo] = useState(null); // 'buscar' (buscador general) o 'ayuda' (lista de atajos)
+  useAtajos(setAtajo);
+  useEffect(() => { if (atajo === 'masiva' && view.name === 'vehiculo') volverPanel(); }, [atajo]);
   const toast = t => { setMsg(t); clearTimeout(window.__pjT); window.__pjT = setTimeout(() => setMsg(null), 3000); };
   const [avisos, setAvisos] = useState([]); const vistas = useRef(null);
   useEffect(() => {
@@ -4808,9 +5145,11 @@ function App() {
   if (!db) return <Cargando texto={loadErr === 'offline' ? 'Sin conexión. Conéctese a internet para descargar los datos por primera vez.' : loadErr ? 'Error al cargar: ' + loadErr : 'Descargando datos de la flota…'} />;
   return (
     <>
-      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
+      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel pedirMasiva={atajo === 'masiva'} onMasiva={() => setAtajo(null)} contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
       {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} contratos={contratos} recargarContratos={recargarContratos} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
       {clave && <CambiarClave onClose={() => setClave(false)} toast={toast} />}
+      {atajo === 'buscar' && <BuscadorGeneral db={db} onOpen={p => { setAtajo(null); abrirVehiculo(p); }} onClose={() => setAtajo(null)} />}
+      {atajo === 'ayuda' && <ListaAtajos ficha={view.name === 'vehiculo'} esGer={!!(acceso && acceso.autorizado)} onClose={() => setAtajo(null)} />}
       {avisos.length > 0 && <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[70] w-[min(92vw,460px)] space-y-2">{avisos.map(a => <div key={a.id} role="status" className="rounded-2xl bg-emerald-600 text-white shadow-xl p-3 flex items-center gap-3"><Check className="w-7 h-7 shrink-0" /><button className="flex-1 text-left" onClick={() => { setAvisos(x => x.filter(y => y.id !== a.id)); abrirVehiculo(a.placa); }}><p className="font-display font-extrabold text-lg leading-tight">Vehículo {a.placa} {a.txt.startsWith('devuelto') ? 'devuelto' : 'entregado'}</p><p className="text-sm text-emerald-50">{a.txt.replace(/^(entregado a|devuelto por) /, (m) => m)} · checklist y video completos</p></button><button aria-label="Cerrar aviso" onClick={() => setAvisos(x => x.filter(y => y.id !== a.id))} className="w-10 h-10 rounded-lg hover:bg-emerald-700 text-xl">×</button></div>)}</div>}
       {Toast}
     </>
