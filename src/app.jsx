@@ -238,6 +238,16 @@ function kmAt(lect, t) {
 }
 // Última REVISIÓN (o alta) antes de t: base del periodo y del límite de KM (las lecturas sueltas, entregas y ajustes no la cambian; el mantenimiento nunca cuenta)
 const ultimaRevAntes = (placa, records, t) => lecturasDe(placa, records).filter(x => x.t <= t && ((x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta')).pop() || null;
+// Recorrido y límite del periodo para una revisión (mismas reglas que analizar: días calendario × LIMITE_DIA, desde la última revisión)
+function InfoLimite({ placa, records, t, km, chico }) {
+  const ur = ultimaRevAntes(placa, records, t);
+  const cls = chico ? 'text-xs' : 'text-sm';
+  if (!ur) return <p className={`${cls} text-slate-600 mt-1`}>Primera revisión registrada: desde aquí empieza a contar el límite.</p>;
+  const dias = Math.max(1, Math.round((startOfDay(t) - startOfDay(ur.t)) / DAY)); const lim = dias * LIMITE_DIA; const rec = km - ur.km; const dif = rec - lim;
+  return (
+    <p className={`${cls} mt-1 ${dif > 0 ? 'text-red-700' : 'text-slate-700'}`}>Desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(rec)} km</b> en {dias} {dias === 1 ? 'día' : 'días'} · límite {fmt(lim)} km ({LIMITE_DIA} por día) · {dif > 0 ? <b>excede por {fmt(dif)} km</b> : <b className="text-emerald-700">dentro del límite (sobran {fmt(-dif)} km)</b>}</p>
+  );
+}
 function validarLectura(placa, records, t, km) {
   const lect = lecturasDe(placa, records);
   const prev = lect.filter(x => x.t <= t).pop();
@@ -803,7 +813,8 @@ const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 /* Evita que una placa (ABC-123) se parta en dos renglones dentro de un título */
 const sinCortarPlaca = t => typeof t !== 'string' ? t : t.split(/([A-Z0-9]{3}-[0-9]{3})/).map((x, i) => i % 2 ? <span key={i} className="nowrap">{x}</span> : x);
 function Sheet({ title, onClose, children, icon: Icon }) {
-  useEffect(() => { const k = e => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
+  const cierreRef = useRef(onClose); cierreRef.current = onClose; // Esc usa siempre el onClose actual (no el del primer dibujo)
+  useEffect(() => { const k = e => e.key === 'Escape' && cierreRef.current(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
   return (
     <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" onClick={onClose}>
       <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" onClick={e => e.stopPropagation()}>
@@ -1509,7 +1520,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
         </div>}
       </main>
 
-      {modal === 'masiva' && <LecturaMasiva db={db} data={data} toast={toast} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); const pap = recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa); setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
+      {modal === 'masiva' && <LecturaMasiva db={db} data={data} toast={toast} onSaveUno={rec => api.addLecturas([rec])} onClose={papAntes => setModal(papAntes && papAntes.length ? { papFaltan: papAntes } : null)} onSave={(recs, papAntes) => { api.addLecturas(recs); const pap = [...(papAntes || []), ...recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa)]; setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
       {modal && modal.papFaltan && <Sheet title="Falta registrar papeletas" icon={Receipt} onClose={() => setModal(null)}>
         <p className="text-sm text-slate-700">Las revisiones se guardaron. En estas unidades se marcó <b>"Tiene papeletas nuevas"</b>: registre cada papeleta (entidad, monto y responsable).</p>
         <div className="space-y-2">{modal.papFaltan.map(p => <button key={p} onClick={() => { setModal(null); onOpen(p, 'papeleta'); }} className="w-full min-h-[52px] rounded-xl border-2 border-red-300 bg-red-50 px-3 flex items-center justify-between gap-2"><Plate placa={p} /><span className="font-semibold text-red-800 text-sm">Registrar papeleta ›</span></button>)}</div>
@@ -2540,7 +2551,8 @@ function LecturaForm({ v, db, onClose, onSave, toast }) {
         <input inputMode="numeric" autoFocus={!esTactil()} value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} placeholder={String(v.kmActual)} />
       </Field>
       {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
-      {val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">{(() => { const ur = rev ? ultimaRevAntes(v.placa, db.records, t) : null; return ur ? <>Recorrido desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(kmN - ur.km)} km</b>{ur.t !== val.prev.t ? <> · desde el último KM anotado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): {fmt(kmN - val.prev.km)} km</> : null}</> : <>Recorrido desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): <b>{fmt(kmN - val.prev.km)} km</b></>; })()}{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
+      {rev && val && !val.error && <div className="-mt-2"><InfoLimite placa={v.placa} records={db.records} t={t} km={kmN} /></div>}
+      {!rev && val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">{rev ? null : <>Recorrido desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): <b>{fmt(kmN - val.prev.km)} km</b></>}{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
       <FechaField value={fecha} onChange={setFecha} />
       <RevisionToggle value={rev} onChange={setRev} />
       {rev && v.diaRevision != null && v.diaRevision !== '' && !isNaN(t) && new Date(t).getDay() !== Number(v.diaRevision) && <p className="text-sm bg-amber-50 border border-amber-300 rounded-lg p-2 text-amber-900 -mt-2">Su día de revisión es <b>{DIAS_SEM[Number(v.diaRevision)].toLowerCase()}</b>; esta fecha es {DIAS_SEM[new Date(t).getDay()].toLowerCase()}. Se registrará como revisión fuera de día y el límite se calculará con los días reales.</p>}
@@ -2554,7 +2566,7 @@ function LecturaForm({ v, db, onClose, onSave, toast }) {
   );
 }
 
-function LecturaMasiva({ db, data, onClose, onSave, toast }) {
+function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [vals, setVals] = useState({}); const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rev, setRev] = useState(true);
   const t = new Date(fecha).getTime();
@@ -2570,7 +2582,27 @@ function LecturaMasiva({ db, data, onClose, onSave, toast }) {
   const bSug = !nb ? [] : data.map(({ v }) => { const pl = norm(v.placa).replace(/-/g, ''), co = norm(v.conductor || '').replace(/\s/g, ''); const p = pl.startsWith(nb) ? 0 : pl.includes(nb) ? 1 : co.includes(nb) || norm(v.conductor || '').split(/\s+/).some(w => w.startsWith(norm(bq).trim())) ? 2 : -1; return { v, p }; })
     .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
   const irA = vv => { setBq(''); setBOpen(false); setBIdx(0); setMarca(vv.placa); const el = document.querySelector(`[data-km-placa="${vv.placa}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } setTimeout(() => setMarca(m => m === vv.placa ? null : m), 2500); };
-  const build = () => llenas.map(f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: rev && conDet(f.v.placa) ? detDe(f.v.placa).nota.trim() : '', foto: null, revision: rev, ...(rev && conDet(f.v.placa) ? { rv: rvLimpio(detDe(f.v.placa).rv) } : {}) }));
+  const buildUno = f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: rev && conDet(f.v.placa) ? detDe(f.v.placa).nota.trim() : '', foto: null, revision: rev, ...(rev && conDet(f.v.placa) ? { rv: rvLimpio(detDe(f.v.placa).rv) } : {}) });
+  const build = () => llenas.map(buildUno);
+  // Guardar una sola unidad (14 dic 2026): para registrar al momento, vehículo por vehículo
+  const [hechas, setHechas] = useState([]); const [papPend, setPapPend] = useState([]); const [errFila, setErrFila] = useState({});
+  const guardarUnoYa = f => {
+    const rec = buildUno(f); onSaveUno(rec);
+    setVals(x => { const y = { ...x }; delete y[f.v.placa]; return y; }); setDet(x => { const y = { ...x }; delete y[f.v.placa]; return y; }); setAbiertos(x => ({ ...x, [f.v.placa]: false }));
+    setHechas(x => [...x, f.v.placa]); if (rec.rv && rec.rv.papeletas === 'tiene') setPapPend(x => [...x, f.v.placa]);
+    toast && toast(`${f.v.placa}: ${rev ? 'revisión' : 'lectura'} guardada`);
+  };
+  const guardarUno = placa => {
+    const f = filas.find(x => x.v.placa === placa); const e = m => setErrFila(x => ({ ...x, [placa]: m }));
+    if (isNaN(t)) return e('Fecha inválida.');
+    if (!f.km) return e('Escriba el KM.');
+    if (f.val.error) return e(f.val.error);
+    if (rev && !(det[placa] && det[placa].rv.papeletas)) { setAbiertos(x => ({ ...x, [placa]: true })); return e('Indique el resultado de papeletas en "+ Detalles".'); }
+    e('');
+    if (f.val.aviso) return setConfirm({ uno: f, txt: [`${placa}: ${f.val.aviso}`] });
+    guardarUnoYa(f);
+  };
+  const cerrar = () => onClose(papPend);
   const submit = () => {
     if (isNaN(t)) return setErr('Fecha inválida.');
     if (rev) { const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', ')); }
@@ -2584,10 +2616,10 @@ function LecturaMasiva({ db, data, onClose, onSave, toast }) {
     setErr('');
     const avisos = llenas.filter(f => f.val.aviso);
     if (avisos.length) return setConfirm(avisos.map(f => `${f.v.placa}: ${f.val.aviso}`));
-    onSave(build());
+    onSave(build(), papPend);
   };
   return (
-    <Sheet title="Revisiones / KM de la flota" onClose={onClose} icon={ListChecks}>
+    <Sheet title="Revisiones / KM de la flota" onClose={cerrar} icon={ListChecks}>
       <FechaField value={fecha} onChange={setFecha} label="Fecha y hora" />
       <RevisionToggle value={rev} onChange={setRev} />
       <p className="text-sm text-slate-600">Deje vacío lo que no tenga hoy; solo se guardan las placas con dato.</p>
@@ -2608,19 +2640,23 @@ function LecturaMasiva({ db, data, onClose, onSave, toast }) {
         {filas.map(({ v, a, km, val }) => (
           <div key={v.placa} className={`rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor} · último {fmt(v.kmActual)} km · revisión {haceTxt(a.diasDesdeRev)}</p></div>
+              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>última revisión {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
               <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
-            {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">{(() => { const ur = rev ? ultimaRevAntes(v.placa, db.records, t) : null; return ur ? <>+{fmt(Number(km) - ur.km)} km desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}){ur.t !== val.prev.t ? <> · +{fmt(Number(km) - val.prev.km)} desde el último KM anotado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</> : null}</> : <>+{fmt(Number(km) - val.prev.km)} km desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</>; })()}{val.aviso ? ' · inusual' : ''}</p>}
+            {val && !val.error && (rev ? <InfoLimite chico placa={v.placa} records={db.records} t={t} km={Number(km)} /> : val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</p>)}{val && !val.error && val.aviso && <p className="text-xs text-amber-700 font-semibold">Recorrido inusual: se pedirá confirmación</p>}
             {rev && <button type="button" aria-expanded={!!abiertos[v.placa]} onClick={() => setAbiertos({ ...abiertos, [v.placa]: !abiertos[v.placa] })} className="mt-1 min-h-[40px] text-sm font-semibold text-[#a87a1c]">{abiertos[v.placa] ? '− Ocultar detalles' : conDet(v.placa) ? '+ Detalles (con datos: ' + (rvTexto(rvLimpio(detDe(v.placa).rv)) || 'observación') + ')' : '+ Detalles (combustible, papeletas, limpieza)'}</button>}
+            {(() => { const av = avisosConductor(v, a); return av.length > 0 && <div className="mt-1 rounded-lg bg-amber-50 border border-amber-300 px-2 py-1 text-xs text-amber-900"><b>Avisos de {v.conductor}:</b> {av.map(x => x.txt).join(' · ')}</div>; })()}
             {rev && abiertos[v.placa] && <div className="mt-2 pt-3 border-t border-slate-200"><DetallesRevision v={v} records={db.records} rv={detDe(v.placa).rv} setRv={x => { setDet({ ...det, [v.placa]: { ...detDe(v.placa), rv: x } }); setErr(''); }} nota={detDe(v.placa).nota} setNota={x => setDet({ ...det, [v.placa]: { ...detDe(v.placa), nota: x } })} toast={toast} /></div>}
+            {errFila[v.placa] && <p className="text-xs text-red-700 font-semibold mt-1">{errFila[v.placa]}</p>}
+            {(km || conDet(v.placa)) ? <Btn variant="green" className="w-full mt-2" onClick={() => guardarUno(v.placa)}><Check className="w-5 h-5" />Guardar {rev ? 'revisión' : 'lectura'} de {v.placa}</Btn>
+              : hechas.includes(v.placa) && <p className="text-xs font-semibold text-emerald-700 mt-1">✓ Guardada hace un momento</p>}
           </div>
         ))}
       </div>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-6 h-6" />Guardar {llenas.length || ''} {rev ? 'revisi' + (llenas.length === 1 ? 'ón' : 'ones') : 'lectura' + (llenas.length === 1 ? '' : 's')}</Btn>
-      {confirm && <ConfirmBox title="Recorridos inusuales" text={<ul className="list-disc pl-5 text-sm">{confirm.map(c => <li key={c}>{c}</li>)}</ul>} onNo={() => setConfirm(null)} onYes={() => { setConfirm(null); onSave(build()); }} />}
+      {confirm && <ConfirmBox title={confirm.uno ? 'Recorrido inusual' : 'Recorridos inusuales'} text={<ul className="list-disc pl-5 text-sm">{(confirm.uno ? confirm.txt : confirm).map(c => <li key={c}>{c}</li>)}</ul>} onNo={() => setConfirm(null)} onYes={() => { const c = confirm; setConfirm(null); if (c.uno) guardarUnoYa(c.uno); else onSave(build(), papPend); }} />}
     </Sheet>
   );
 }
