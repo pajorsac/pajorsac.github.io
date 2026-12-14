@@ -822,9 +822,12 @@ const sinCortarPlaca = t => typeof t !== 'string' ? t : t.split(/([A-Z0-9]{3}-[0
 function Sheet({ title, onClose, children, icon: Icon }) {
   const cierreRef = useRef(onClose); cierreRef.current = onClose; // Esc usa siempre el onClose actual (no el del primer dibujo)
   useEffect(() => { const k = e => e.key === 'Escape' && cierreRef.current(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
+  // Celular con teclado abierto: la ventana se ajusta a lo que se ve (si no, queda parte debajo del teclado y el desliz "pelea" entre la pantalla y la ventana)
+  const [vv, setVv] = useState(null);
+  useEffect(() => { const w = window.visualViewport; if (!w) return; const f = () => setVv(window.innerWidth < 640 && w.height < window.innerHeight - 80 ? { top: w.offsetTop, height: w.height } : null); w.addEventListener('resize', f); w.addEventListener('scroll', f); return () => { w.removeEventListener('resize', f); w.removeEventListener('scroll', f); }; }, []);
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" onClick={onClose}>
-      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" style={vv ? { top: vv.top, height: vv.height, bottom: 'auto' } : undefined} onClick={onClose}>
+      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" style={vv ? { maxHeight: vv.height } : undefined} onClick={e => e.stopPropagation()}>
         <div className="sticky top-0 bg-white z-10 flex items-center gap-3 px-4 py-3 border-b border-slate-200">
           {Icon && <Icon className="w-6 h-6 text-[#a87a1c]" />}
           <h2 className="font-display font-extrabold text-lg flex-1 min-w-0">{sinCortarPlaca(title)}</h2>
@@ -2642,7 +2645,7 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
       </div>
       <div className="space-y-2">
         {filas.map(({ v, a, km, val }) => (
-          <div key={v.placa} className={`rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
+          <div key={v.placa} className={`fila-rev rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>{corteTxt(a.ultimaRev) === 'revisión' ? 'última revisión' : corteTxt(a.ultimaRev)} {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
               <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
