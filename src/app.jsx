@@ -1280,26 +1280,26 @@ function GastosTab({ db, data, onOpen, toast }) {
           {PER.map(([k, l]) => <button key={k} onClick={() => { setPer(k); setAbierta(null); }} aria-pressed={per === k} className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold border-2 ${per === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>)}
           {per === 'elegir' && <input type="month" aria-label="Mes" value={mesSel} max={hoy} onChange={e => e.target.value && setMesSel(e.target.value)} className={inputCls + ' !w-auto'} />}
         </div>
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="text-sm text-slate-600">Total {mk ? 'de ' : ''}<b className="capitalize">{periodoTxt}</b>: <b className="font-display font-extrabold text-xl text-black nowrap">{soles(total)}</b></p>{mk && <p className="text-sm text-slate-600">{dif(total, totalAnt)}</p>}</div>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="text-sm text-slate-600">Total {mk ? 'de ' : ''}<b className={mk ? "capitalize" : ""}>{periodoTxt}</b>: <b className="font-display font-extrabold text-xl text-black nowrap">{soles(total)}</b></p>{mk && <p className="text-sm text-slate-600">{dif(total, totalAnt)}</p>}</div>
         <div className="max-w-xl"><FiltroUnidades nombre="gastos" q={q} setQ={setQ} vehiculos={conGasto.map(f => f.v)} /></div>
       </div>
       {conGasto.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">No hay gastos de mantenimiento en {periodoTxt}.</p>}
       {conGasto.length > 0 && vis.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">Ninguna unidad con gastos coincide con la búsqueda.</p>}
       <div className="space-y-2">
         {vis.map(({ v, g, ant }) => { const open = abierta === v.placa || (vis.length === 1 && abierta !== '-' + v.placa); const pendT = g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0); return (
-          <div key={v.placa} className={`bg-white rounded-2xl border-2 ${open ? 'border-black' : 'border-slate-200'}`}>
+          <div key={v.placa} className={`bg-white rounded-2xl border-2 min-w-0 overflow-hidden ${open ? 'border-black' : 'border-slate-200'}`}>
             <button onClick={() => setAbierta(open ? '-' + v.placa : v.placa)} aria-expanded={open} className="w-full text-left p-3">
-              <div className="flex justify-between gap-2 items-baseline"><span className="font-bold">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}{v.conductor ? ' · ' + v.conductor : ''}</span></span><span className="font-display font-extrabold nowrap text-lg">{soles(g.total)}</span></div>
+              <div className="flex justify-between gap-2 items-baseline"><span className="font-bold min-w-0 break-words">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}{v.conductor ? ' · ' + v.conductor : ''}</span></span><span className="font-display font-extrabold nowrap text-lg shrink-0">{soles(g.total)}</span></div>
               <div className="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div className="h-full bg-[#c9962b]" style={{ width: (g.total / maxG * 100) + '%' }} /></div>
               <p className="text-xs text-slate-600 mt-1">{g.items.length} {g.items.length === 1 ? 'trabajo' : 'trabajos'}{g.cats.length ? ' · ' + g.cats.slice(0, 3).map(([c, x]) => `${c} ${soles(x.total)}`).join(' · ') + (g.cats.length > 3 ? ' · …' : '') : ''}{mk ? ' · ' + dif(g.total, ant) : ''}{g.pend.length ? ` · por aprobar ${soles(pendT)} (no suma)` : ''}</p>
               <p className="text-xs font-semibold text-[#a87a1c] mt-1">{open ? 'Ocultar detalle ▲' : 'Ver detalle ▼'}</p>
             </button>
             {open && <div className="border-t-2 border-slate-100 p-3 space-y-3">
               {g.cats.map(([c, x]) => <div key={c}>
-                <div className="flex justify-between gap-2 bg-slate-100 rounded-lg px-2 py-1"><p className="font-bold text-sm">{c} <span className="font-normal text-slate-600">({x.items.length})</span></p><p className="font-bold text-sm nowrap">{soles(x.total)}</p></div>
+                <div className="flex justify-between gap-2 bg-slate-100 rounded-lg px-2 py-1"><p className="font-bold text-sm min-w-0 break-words">{c} <span className="font-normal text-slate-600">({x.items.length})</span></p><p className="font-bold text-sm nowrap shrink-0">{soles(x.total)}</p></div>
                 <ul className="divide-y divide-slate-100">{x.items.map(r => <li key={r.id} className="py-2 flex gap-3 justify-between text-sm">
-                  <div className="min-w-0"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p></div>
-                  <p className="font-bold nowrap">{soles(r.costo)}</p></li>)}</ul>
+                  <div className="min-w-0 break-words"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p></div>
+                  <p className="font-bold nowrap shrink-0">{soles(r.costo)}</p></li>)}</ul>
               </div>)}
               {g.items.length === 0 && <p className="text-sm text-slate-500">Sin gastos registrados en este periodo.</p>}
               {g.pend.length > 0 && <div className="rounded-xl bg-amber-50 border border-amber-300 p-2"><p className="text-sm font-bold text-amber-900">Por aprobar (no suma al total)</p>{g.pend.map(r => <p key={r.id} className="text-sm text-amber-900 flex justify-between gap-2"><span>{fCorta(r.fecha)} · {gastoDetalle(r)}{r.taller ? ' · ' + r.taller : ''}</span><b className="nowrap">{soles(r.costo)}</b></p>)}</div>}
