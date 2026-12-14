@@ -1206,6 +1206,114 @@ function Buscador({ data, onOpen, q, setQ, autoFocus }) {
   );
 }
 
+/* ---------- Gastos de mantenimiento por unidad (14 dic 2026) ---------- */
+// Solo mantenimiento aprobado/registrado (los presupuestos pendientes se muestran aparte, sin sumar). Periodo: mes, mes pasado, mes elegido o todo.
+const mesPrevio = mk => { const [y, m] = mk.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+const mesTxt = mk => { const [y, m] = mk.split('-').map(Number); return `${MESES_C[m - 1]} ${y}`; };
+const gastoDetalle = r => { const p = (r.pieza || '').trim(), d = (r.descripcion || '').trim(); const base = p + (r.posicion ? ` (${r.posicion})` : ''); return d && norm(d) !== norm(p) ? (base ? `${base}: ${d.startsWith(p) ? d.slice(p.length).replace(/^[\s\n:·-]+/, '') || d : d}` : d) : base || 'Sin detalle'; };
+const gastosDeUnidad = (a, mk) => {
+  const en = r => !mk || monthKey(r.fecha) === mk;
+  const m = a.recs.filter(r => r.tipo === 'mantenimiento' && en(r));
+  const items = m.filter(r => ['registrado', 'aprobado'].includes(r.estado)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const pend = m.filter(r => r.estado === 'pendiente');
+  const total = items.reduce((s, r) => s + (Number(r.costo) || 0), 0);
+  const cats = {}; items.forEach(r => { const c = r.categoria || 'Sin categoría'; (cats[c] = cats[c] || { items: [], total: 0 }).items.push(r); cats[c].total += Number(r.costo) || 0; });
+  return { items, pend, total, cats: Object.entries(cats).sort((x, y) => y[1].total - x[1].total) };
+};
+async function crearExcelGastos(filas, periodoTxt, conAnterior) {
+  const ExcelJS = await cargarExcelJS();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Pajor SAC'; wb.created = new Date();
+  const borde = { style: 'thin', color: { argb: XC.borde } };
+  const hoja = (nombre, titulo, cols, rows, totCols) => {
+    const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    ws.columns = cols.map(c => ({ width: c.w || 14 })); const n = cols.length;
+    ws.mergeCells(1, 1, 1, n); ws.mergeCells(2, 1, 2, n);
+    const t = ws.getCell(1, 1); t.value = 'PAJOR SAC  ·  ' + titulo; t.font = { bold: true, size: 15, color: { argb: XC.oro } }; t.alignment = { vertical: 'middle', indent: 1 };
+    for (let i = 1; i <= n; i++) ws.getCell(1, i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } };
+    ws.getRow(1).height = 34;
+    const s2 = ws.getCell(2, 1); s2.value = `Periodo: ${periodoTxt}  ·  Solo mantenimiento (registrado o aprobado; los presupuestos por aprobar no suman)  ·  Generado el ${fLarga(Date.now())}`; s2.font = { italic: true, size: 10, color: { argb: 'FF52525B' } };
+    ws.getRow(3).height = 6;
+    const hr = ws.getRow(4); hr.height = 30;
+    cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
+    rows.forEach((v, ri) => { const row = ws.getRow(5 + ri); cols.forEach((c, ci) => { const cell = row.getCell(ci + 1); cell.value = v[ci] == null ? null : v[ci]; if (c.fmt) cell.numFmt = c.fmt; cell.alignment = { vertical: 'top', horizontal: c.num ? 'right' : 'left', wrapText: !!c.wrap }; cell.border = { bottom: borde }; if (ri % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.gris } }; }); });
+    if (rows.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + rows.length, column: n } };
+    const r = ws.getRow(5 + rows.length); r.getCell(1).value = rows.length ? 'TOTAL (filas visibles)' : 'Sin registros en este periodo';
+    if (rows.length) totCols.forEach(ci => { const L = ws.getColumn(ci + 1).letter; r.getCell(ci + 1).value = { formula: `SUBTOTAL(9,${L}5:${L}${4 + rows.length})` }; r.getCell(ci + 1).numFmt = F.sol; });
+    for (let i = 1; i <= n; i++) { const cell = r.getCell(i); cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; }
+    return ws;
+  };
+  hoja('Resumen', 'Gasto de mantenimiento por unidad', [{ h: 'Placa', w: 11 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 26 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Gasto del periodo', w: 16, num: 1, fmt: F.sol }, ...(conAnterior ? [{ h: 'Mes anterior', w: 16, num: 1, fmt: F.sol }] : []), { h: 'Por aprobar (no suma)', w: 16, num: 1, fmt: F.sol }],
+    filas.map(({ v, g, ant }) => [v.placa, `${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || '', g.items.length, g.total, ...(conAnterior ? [ant] : []), g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0)]), conAnterior ? [4, 5, 6] : [4, 5]);
+  hoja('Por categoría', 'Gasto por categoría', [{ h: 'Placa', w: 11 }, { h: 'Categoría', w: 26 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Subtotal', w: 16, num: 1, fmt: F.sol }],
+    filas.flatMap(({ v, g }) => g.cats.map(([c, x]) => [v.placa, c, x.items.length, x.total])), [3]);
+  hoja('Detalle', 'Detalle de cada gasto', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hizo', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'KM', w: 10, num: 1, fmt: F.num }, { h: 'Tipo de costo', w: 18 }, { h: 'Producto / repuesto', w: 14, num: 1, fmt: F.sol }, { h: 'Servicio', w: 13, num: 1, fmt: F.sol }, { h: 'Costo total', w: 14, num: 1, fmt: F.sol }, { h: 'Registrado por', w: 16 }],
+    filas.flatMap(({ v, g }) => g.items.slice().reverse().map(r => [v.placa, xd(r.fecha), r.categoria || 'Sin categoría', gastoDetalle(r), r.taller || '', typeof r.km === 'number' ? r.km : null, costoTipoTxt(r), r.costoProducto ?? null, r.costoServicio ?? null, Number(r.costo) || 0, aUsuario(r.registradoPor || '')])), [7, 8, 9]);
+  const pend = filas.flatMap(({ v, g }) => g.pend.map(r => [v.placa, xd(r.fecha), r.categoria || '', gastoDetalle(r), r.taller || '', Number(r.costo) || 0]));
+  if (pend.length) hoja('Por aprobar', 'Presupuestos por aprobar (no suman)', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hará', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'Monto', w: 14, num: 1, fmt: F.sol }], pend, [5]);
+  return wb.xlsx.writeBuffer();
+}
+function GastosTab({ db, data, onOpen, toast }) {
+  const hoy = monthKey(Date.now());
+  const [per, setPer] = useState('mes'); const [mesSel, setMesSel] = useState(mesPrevio(mesPrevio(hoy))); const [q, setQ] = useState(''); const [abierta, setAbierta] = useState(null); const [busy, setBusy] = useState('');
+  const mk = per === 'mes' ? hoy : per === 'ant' ? mesPrevio(hoy) : per === 'elegir' ? mesSel : null;
+  const periodoTxt = mk ? mesTxt(mk) : 'Todo el historial';
+  const filas = useMemo(() => data.map(({ v, a }) => { const g = gastosDeUnidad(a, mk); return { v, a, g, ant: mk ? gastosDeUnidad(a, mesPrevio(mk)).total : null }; }), [data, mk]);
+  const total = filas.reduce((s, f) => s + f.g.total, 0), totalAnt = mk ? filas.reduce((s, f) => s + f.ant, 0) : null;
+  const conGasto = filas.filter(f => f.g.items.length || f.g.pend.length).sort((x, y) => y.g.total - x.g.total || x.v.placa.localeCompare(y.v.placa));
+  const vis = conGasto.filter(f => coincideUnidad(f.v, q));
+  const sinGasto = filas.length - conGasto.length;
+  const maxG = Math.max(1, ...conGasto.map(f => f.g.total));
+  const descargar = async (lista, quien) => {
+    if (busy) return; setBusy(quien);
+    try { const buf = await crearExcelGastos(lista, periodoTxt, !!mk); const nombre = `Pajor_Gastos_${lista.length === 1 ? lista[0].v.placa + '_' : ''}${mk || 'todo'}_${dayKey(Date.now())}.xlsx`;
+      if (downloadsNS) await downloadsNS.save({ filename: nombre, data: buf }); else guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); toast('Excel descargado');
+    } catch (e) { toast('No se pudo generar el Excel. Revise su conexión.'); } finally { setBusy(''); }
+  };
+  const dif = (a, b) => { if (b == null) return null; const d = a - b; return d === 0 ? 'igual que el mes anterior' : `${d > 0 ? '+' : '−'}${soles(Math.abs(d))} vs. mes anterior (${soles(b)})`; };
+  const PER = [['mes', 'Este mes'], ['ant', 'Mes pasado'], ['elegir', 'Elegir mes'], ['todo', 'Todo']];
+  return (
+    <section className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto de mantenimiento por unidad</h2>
+        <button onClick={() => descargar(filas.filter(f => f.g.items.length || f.g.pend.length), 'todas')} disabled={!!busy || !conGasto.length} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-emerald-700" />{busy === 'todas' ? 'Generando…' : 'Excel de todas las unidades'}</button></div>
+      <div className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Periodo">
+          {PER.map(([k, l]) => <button key={k} onClick={() => { setPer(k); setAbierta(null); }} aria-pressed={per === k} className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold border-2 ${per === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>)}
+          {per === 'elegir' && <input type="month" aria-label="Mes" value={mesSel} max={hoy} onChange={e => e.target.value && setMesSel(e.target.value)} className={inputCls + ' !w-auto'} />}
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="text-sm text-slate-600">Total {mk ? 'de ' : ''}<b className="capitalize">{periodoTxt}</b>: <b className="font-display font-extrabold text-xl text-black nowrap">{soles(total)}</b></p>{mk && <p className="text-sm text-slate-600">{dif(total, totalAnt)}</p>}</div>
+        <div className="max-w-xl"><FiltroUnidades nombre="gastos" q={q} setQ={setQ} vehiculos={conGasto.map(f => f.v)} /></div>
+      </div>
+      {conGasto.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">No hay gastos de mantenimiento en {periodoTxt}.</p>}
+      {conGasto.length > 0 && vis.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">Ninguna unidad con gastos coincide con la búsqueda.</p>}
+      <div className="space-y-2">
+        {vis.map(({ v, g, ant }) => { const open = abierta === v.placa || (vis.length === 1 && abierta !== '-' + v.placa); const pendT = g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0); return (
+          <div key={v.placa} className={`bg-white rounded-2xl border-2 ${open ? 'border-black' : 'border-slate-200'}`}>
+            <button onClick={() => setAbierta(open ? '-' + v.placa : v.placa)} aria-expanded={open} className="w-full text-left p-3">
+              <div className="flex justify-between gap-2 items-baseline"><span className="font-bold">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}{v.conductor ? ' · ' + v.conductor : ''}</span></span><span className="font-display font-extrabold nowrap text-lg">{soles(g.total)}</span></div>
+              <div className="h-3 rounded-full bg-slate-100 overflow-hidden mt-1"><div className="h-full bg-[#c9962b]" style={{ width: (g.total / maxG * 100) + '%' }} /></div>
+              <p className="text-xs text-slate-600 mt-1">{g.items.length} {g.items.length === 1 ? 'trabajo' : 'trabajos'}{g.cats.length ? ' · ' + g.cats.slice(0, 3).map(([c, x]) => `${c} ${soles(x.total)}`).join(' · ') + (g.cats.length > 3 ? ' · …' : '') : ''}{mk ? ' · ' + dif(g.total, ant) : ''}{g.pend.length ? ` · por aprobar ${soles(pendT)} (no suma)` : ''}</p>
+              <p className="text-xs font-semibold text-[#a87a1c] mt-1">{open ? 'Ocultar detalle ▲' : 'Ver detalle ▼'}</p>
+            </button>
+            {open && <div className="border-t-2 border-slate-100 p-3 space-y-3">
+              {g.cats.map(([c, x]) => <div key={c}>
+                <div className="flex justify-between gap-2 bg-slate-100 rounded-lg px-2 py-1"><p className="font-bold text-sm">{c} <span className="font-normal text-slate-600">({x.items.length})</span></p><p className="font-bold text-sm nowrap">{soles(x.total)}</p></div>
+                <ul className="divide-y divide-slate-100">{x.items.map(r => <li key={r.id} className="py-2 flex gap-3 justify-between text-sm">
+                  <div className="min-w-0"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p></div>
+                  <p className="font-bold nowrap">{soles(r.costo)}</p></li>)}</ul>
+              </div>)}
+              {g.items.length === 0 && <p className="text-sm text-slate-500">Sin gastos registrados en este periodo.</p>}
+              {g.pend.length > 0 && <div className="rounded-xl bg-amber-50 border border-amber-300 p-2"><p className="text-sm font-bold text-amber-900">Por aprobar (no suma al total)</p>{g.pend.map(r => <p key={r.id} className="text-sm text-amber-900 flex justify-between gap-2"><span>{fCorta(r.fecha)} · {gastoDetalle(r)}{r.taller ? ' · ' + r.taller : ''}</span><b className="nowrap">{soles(r.costo)}</b></p>)}</div>}
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => descargar([{ v, g, ant }], v.placa)} disabled={!!busy} className="min-h-[44px] px-3 rounded-xl bg-black text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-[#e3b54a]" />{busy === v.placa ? 'Generando…' : `Excel de ${v.placa} · ${periodoTxt}`}</button>
+                <button onClick={() => onOpen(v.placa, 'gastos')} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold">Abrir ficha</button>
+              </div>
+            </div>}
+          </div>); })}
+      </div>
+      {sinGasto > 0 && <p className="text-xs text-slate-500 text-center">{sinGasto} {sinGasto === 1 ? 'unidad' : 'unidades'} sin gastos de mantenimiento en {periodoTxt}.</p>}
+    </section>
+  );
+}
 /* Buscador con sugerencias que filtra una lista por unidad (Gastos, Presupuestos) */
 function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
   const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
@@ -1217,7 +1325,7 @@ function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
     <div className="relative">
       <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={q} data-buscador={nombre} autoComplete="off" role="combobox" aria-expanded={open && sug.length > 0} aria-label={'Buscar en ' + nombre} placeholder={placeholder || 'Buscar placa, conductor o modelo…'} className={inputCls + ' pl-10 pr-10'}
-          onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={e => { const el = e.target; setTimeout(() => { if (document.activeElement !== el) setOpen(false); }, 150); }}
           onKeyDown={e => { const k = sug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open && k && norm(q).replace(/-/g, '') !== norm(sug[0].placa).replace(/-/g, '')) setOpen(false); else if (q) setQ(''); else e.target.blur(); return; } if (!k) return; if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setIdx((idx + 1) % k); } if (e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setIdx((idx - 1 + k) % k); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[Math.min(idx, k - 1)]); } }} />
         {q ? <button type="button" onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
       </div>
@@ -1232,7 +1340,7 @@ const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos
 function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedirMasiva, onMasiva }) {
   const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
-  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [qGas, setQGas] = useState(''); const [qPre, setQPre] = useState('');
+  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [qPre, setQPre] = useState('');
   const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
   const [fil, setFilRaw] = useState(() => ss('pajor_fil', 'todos')); const [prob, setProbRaw] = useState(() => ss('pajor_prob', ''));
   const setFil = k => { setFilRaw(k); try { sessionStorage.setItem('pajor_fil', k); } catch (e) {} };
@@ -1356,26 +1464,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
           )}
         </section>
         </>}
-        {tab === 'gastos' && <>
-        <section>
-          <div className="flex items-baseline justify-between gap-2 mb-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto acumulado por placa</h2><p className="text-sm text-slate-600">Este mes: <b className="nowrap">{soles(totalMes)}</b> · Total: <b className="nowrap">{soles(totalFlota)}</b></p></div>
-          <div className="mb-2 max-w-xl"><FiltroUnidades nombre="gastos" q={qGas} setQ={setQGas} vehiculos={db.vehicles} /></div>
-          <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 grid lg:grid-cols-2 2xl:grid-cols-3 gap-x-8 gap-y-4">
-            {!data.some(({ v }) => coincideUnidad(v, qGas)) && <p className="text-slate-500 text-center py-4 lg:col-span-2 2xl:col-span-3">Ninguna unidad coincide con la búsqueda.</p>}
-            {data.filter(({ v }) => coincideUnidad(v, qGas)).sort((x, y) => y.a.gasto.total - x.a.gasto.total).map(({ v, a }) => {
-              const g = a.gasto; const w = x => (x / maxG * 100) + '%';
-              return (
-                <button key={v.placa} onClick={() => onOpen(v.placa, 'gastos')} className="block w-full text-left">
-                  <div className="flex justify-between gap-2"><span className="font-bold">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}</span></span><span className="font-display font-extrabold nowrap">{soles(g.total)}</span></div>
-                  <div className="h-4 rounded-full bg-slate-100 flex overflow-hidden mt-1"><div className="bg-[#c9962b]" style={{ width: w(g.mant) }} /><div className="bg-zinc-400" style={{ width: w(g.comb) }} /><div className="bg-red-500" style={{ width: w(g.pap) }} /></div>
-                  <p className="text-xs text-slate-600 mt-1">Mant. {soles(g.mant)} · Comb. {soles(g.comb)} · Papeletas {soles(g.pap)} · este mes {soles((a.meses[mesActual] || {}).total || 0)}</p>
-                </button>
-              );
-            })}
-            <div className="lg:col-span-2 2xl:col-span-3 flex flex-wrap gap-3 text-xs text-slate-600"><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-[#c9962b] inline-block" />Mantenimiento</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-zinc-400 inline-block" />Combustible</span><span className="inline-flex items-center gap-1"><i className="w-3 h-3 rounded-sm bg-red-500 inline-block" />Papeletas</span><span>Toque una placa para ver el gasto por mes.</span></div>
-          </div>
-        </section>
-        </>}
+        {tab === 'gastos' && <GastosTab db={db} data={data} onOpen={onOpen} toast={toast} />}
         {tab === 'mas' && <div className="grid lg:grid-cols-2 gap-6 items-start">
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Download className="w-5 h-5 text-[#a87a1c]" />Exportar y respaldo</h2>
@@ -2411,8 +2500,8 @@ function LecturaMasiva({ db, data, onClose, onSave }) {
       <p className="text-sm text-slate-600">Deje vacío lo que no tenga hoy; solo se guardan las placas con dato.</p>
       <div className="relative">
         <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input ref={buscRef} value={bq} data-buscador="km" autoComplete="off" role="combobox" aria-expanded={bOpen && bSug.length > 0} aria-label="Buscar unidad" placeholder="Buscar placa o conductor…" className={inputCls + ' pl-10 pr-10'}
-            onChange={e => { setBq(e.target.value); setBOpen(true); setBIdx(0); }} onFocus={() => setBOpen(true)} onBlur={() => setTimeout(() => setBOpen(false), 150)}
+          <input ref={buscRef} autoFocus={!esTactil()} value={bq} data-buscador="km" autoComplete="off" role="combobox" aria-expanded={bOpen && bSug.length > 0} aria-label="Buscar unidad" placeholder="Buscar placa o conductor…" className={inputCls + ' pl-10 pr-10'}
+            onChange={e => { setBq(e.target.value); setBOpen(true); setBIdx(0); }} onFocus={() => setBOpen(true)} onBlur={e => { const el = e.target; setTimeout(() => { if (document.activeElement !== el) setBOpen(false); }, 150); }}
             onKeyDown={e => { const n = bSug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (bOpen && n) setBOpen(false); else if (bq) setBq(''); else e.target.blur(); return; } if (!n) return; if (e.key === 'ArrowDown') { e.preventDefault(); setBOpen(true); setBIdx((bIdx + 1) % n); } if (e.key === 'ArrowUp') { e.preventDefault(); setBOpen(true); setBIdx((bIdx - 1 + n) % n); } if (e.key === 'Enter') { e.preventDefault(); irA(bSug[Math.min(bIdx, n - 1)]); } }} />
           {bq ? <button type="button" onClick={() => setBq('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
         </div>
