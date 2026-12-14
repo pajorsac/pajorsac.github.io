@@ -1164,7 +1164,7 @@ function Usuarios({ acceso, toast }) {
 }
 
 /* ---------- panel principal ---------- */
-function Buscador({ data, onOpen, q, setQ }) {
+function Buscador({ data, onOpen, q, setQ, autoFocus }) {
   const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
   const n = norm(q).trim();
   const sug = !n ? [] : data.map(({ v, a }) => {
@@ -1181,9 +1181,11 @@ function Buscador({ data, onOpen, q, setQ }) {
       <div className="relative">
         <Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={q} onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-          onKeyDown={e => { if (!sug.length) return; if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((idx + 1) % sug.length); } if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((idx - 1 + sug.length) % sug.length); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[idx]); } if (e.key === 'Escape') setOpen(false); }}
+          onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open && sug.length) setOpen(false); else if (q) setQ(''); else if (!autoFocus) e.target.blur(); else e.target.dispatchEvent(new CustomEvent('pj-cerrar', { bubbles: true })); return; } if (!sug.length) return; if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((idx + 1) % sug.length); } if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((idx - 1 + sug.length) % sug.length); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[idx]); } }}
+          autoFocus={autoFocus} data-buscador="vehiculos" autoComplete="off"
           placeholder="Buscar placa, conductor, modelo o propietario…" aria-label="Buscar vehículo" role="combobox" aria-expanded={open && sug.length > 0} className={inputCls + ' pl-10 pr-10'} />
-        {q && <button onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button>}
+        {q ? <button onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button>
+          : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K (pulse ? para ver todos los atajos)">/</kbd>}
       </div>
       {open && sug.length > 0 && (
         <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
@@ -1203,11 +1205,33 @@ function Buscador({ data, onOpen, q, setQ }) {
   );
 }
 
+/* Buscador con sugerencias que filtra una lista por unidad (Gastos, Presupuestos) */
+function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
+  const [open, setOpen] = useState(false); const [idx, setIdx] = useState(0);
+  const n = norm(q).replace(/[-\s]/g, '').trim();
+  const sug = !n ? [] : vehiculos.map(v => { const pl = norm(v.placa).replace(/-/g, ''); const otros = [v.conductor, `${v.marca || ''} ${v.modelo || ''}`, v.propietario].map(t => norm(t || '').replace(/\s/g, '')); const p = pl.startsWith(n) ? 0 : pl.includes(n) ? 1 : otros.some(t => t.includes(n)) ? 2 : -1; return { v, p }; })
+    .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
+  const elegir = v => { setQ(v.placa); setOpen(false); };
+  return (
+    <div className="relative">
+      <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input value={q} data-buscador={nombre} autoComplete="off" role="combobox" aria-expanded={open && sug.length > 0} aria-label={'Buscar en ' + nombre} placeholder={placeholder || 'Buscar placa, conductor o modelo…'} className={inputCls + ' pl-10 pr-10'}
+          onChange={e => { setQ(e.target.value); setOpen(true); setIdx(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={e => { const k = sug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open && k && norm(q).replace(/-/g, '') !== norm(sug[0].placa).replace(/-/g, '')) setOpen(false); else if (q) setQ(''); else e.target.blur(); return; } if (!k) return; if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setIdx((idx + 1) % k); } if (e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setIdx((idx - 1 + k) % k); } if (e.key === 'Enter') { e.preventDefault(); elegir(sug[Math.min(idx, k - 1)]); } }} />
+        {q ? <button type="button" onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
+      </div>
+      {open && sug.length > 0 && !(sug.length === 1 && sug[0].placa === q) && <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
+        {sug.map((v, i) => <li key={v.placa} role="option" aria-selected={i === idx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(v)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === idx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={v.placa} /><span className="text-sm text-slate-600 truncate">{[`${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || 'Sin conductor'].filter(Boolean).join(' · ')}</span></button></li>)}
+      </ul>}
+    </div>
+  );
+}
+const coincideUnidad = (v, q) => { const n = norm(q).replace(/[-\s]/g, '').trim(); return !n || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo}`].some(t => norm(t || '').replace(/[-\s]/g, '').includes(n)); };
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
-function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
+function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedirMasiva, onMasiva }) {
   const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
-  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
+  const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [qGas, setQGas] = useState(''); const [qPre, setQPre] = useState('');
   const ss = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch (e) { return d; } };
   const [fil, setFilRaw] = useState(() => ss('pajor_fil', 'todos')); const [prob, setProbRaw] = useState(() => ss('pajor_prob', ''));
   const setFil = k => { setFilRaw(k); try { sessionStorage.setItem('pajor_fil', k); } catch (e) {} };
@@ -1232,6 +1256,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
   const cambiarTab = k => { setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); };
+  useEffect(() => { if (pedirMasiva) { setModal('masiva'); onMasiva && onMasiva(); } }, [pedirMasiva]); // atajo Alt + R
 
   const excel = async () => {
     if (busy) return; setBusy(true);
@@ -1261,7 +1286,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         </div>
         <nav className="fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid grid-cols-5 lg:flex lg:gap-2" aria-label="Secciones">
           {TABS_PANEL.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k; return (
-            <button key={k} onClick={() => cambiarTab(k)} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
+            <button key={k} onClick={() => cambiarTab(k)} data-atajo-tab={k} title={`${l} (Alt + ${TABS_PANEL.findIndex(t => t[0] === k) + 1})`} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
               <span className={`relative ${badge > 0 ? 'sm:mr-2' : ''}`}><I className="w-5 h-5 sm:w-5 sm:h-5" />{badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}</span>
               {l}
               {on && <span className="absolute top-0 sm:top-auto sm:bottom-0 left-2 right-2 h-[3px] rounded-b sm:rounded-b-none sm:rounded-t bg-[#e3b54a]" />}
@@ -1271,7 +1296,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
       <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-6 pb-28 sm:pb-12">
         {tab === 'inicio' && <>
         <section className="grid grid-cols-2 gap-2">
-          <button onClick={() => setModal('masiva')} className="min-h-[88px] rounded-2xl bg-black text-white p-3 text-left ring-1 ring-[#c9962b] flex flex-col justify-between"><ListChecks className="w-7 h-7 text-[#e3b54a]" /><span className="font-display font-extrabold leading-tight">Registrar revisiones / KM de la flota</span></button>
+          <button onClick={() => setModal('masiva')} title="Atajo: Alt + R" className="min-h-[88px] rounded-2xl bg-black text-white p-3 text-left ring-1 ring-[#c9962b] flex flex-col justify-between"><ListChecks className="w-7 h-7 text-[#e3b54a]" /><span className="font-display font-extrabold leading-tight">Registrar revisiones / KM de la flota</span></button>
           <button onClick={excel} disabled={busy} className="min-h-[88px] rounded-2xl bg-white border-2 border-slate-300 p-3 text-left flex flex-col justify-between disabled:opacity-60"><FileSpreadsheet className="w-7 h-7 text-emerald-700" /><span className="font-display font-extrabold leading-tight">{busy ? 'Generando Excel…' : 'Descargar reporte Excel'}</span></button>
         </section>
 
@@ -1317,8 +1342,9 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         {tab === 'presupuestos' && <>
         <section>
           <h2 className="font-display font-extrabold text-xl mb-2 flex items-center gap-2"><Receipt className="w-6 h-6 text-[#a87a1c]" />Presupuestos de taller por aprobar</h2>
-          {pendientes.length === 0 ? <p className="text-slate-500 bg-white rounded-xl p-3 border">No hay presupuestos pendientes.</p> : (
-            <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2 items-start">{pendientes.map(p => (
+          {pendientes.length > 0 && <div className="mb-2 max-w-xl"><FiltroUnidades nombre="presupuestos" q={qPre} setQ={setQPre} vehiculos={db.vehicles.filter(v => pendientes.some(p => p.placa === v.placa))} /></div>}
+          {pendientes.length === 0 ? <p className="text-slate-500 bg-white rounded-xl p-3 border">No hay presupuestos pendientes.</p> : !pendientes.some(p => coincideUnidad(p.v, qPre)) ? <p className="text-slate-500 bg-white rounded-xl p-3 border">Ningún presupuesto coincide con la búsqueda.</p> : (
+            <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-2 items-start">{pendientes.filter(p => coincideUnidad(p.v, qPre)).map(p => (
               <div key={p.id} className="bg-white rounded-2xl border-2 border-amber-300 p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2"><div><p className="font-bold">{p.placa} · {p.pieza}{p.posicion ? ' (' + p.posicion + ')' : ''}</p><p className="text-sm text-slate-600">{p.taller || 'Sin taller'} · {fmt(p.km)} km · {fLarga(p.fecha)}</p></div><p className="font-display font-extrabold text-xl nowrap">{soles(p.costo)}</p></div>
                 {p.descripcion && <p className="text-sm text-slate-700">{p.descripcion}</p>}
@@ -1332,8 +1358,10 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos }) {
         {tab === 'gastos' && <>
         <section>
           <div className="flex items-baseline justify-between gap-2 mb-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto acumulado por placa</h2><p className="text-sm text-slate-600">Este mes: <b className="nowrap">{soles(totalMes)}</b> · Total: <b className="nowrap">{soles(totalFlota)}</b></p></div>
+          <div className="mb-2 max-w-xl"><FiltroUnidades nombre="gastos" q={qGas} setQ={setQGas} vehiculos={db.vehicles} /></div>
           <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 grid lg:grid-cols-2 2xl:grid-cols-3 gap-x-8 gap-y-4">
-            {data.slice().sort((x, y) => y.a.gasto.total - x.a.gasto.total).map(({ v, a }) => {
+            {!data.some(({ v }) => coincideUnidad(v, qGas)) && <p className="text-slate-500 text-center py-4 lg:col-span-2 2xl:col-span-3">Ninguna unidad coincide con la búsqueda.</p>}
+            {data.filter(({ v }) => coincideUnidad(v, qGas)).sort((x, y) => y.a.gasto.total - x.a.gasto.total).map(({ v, a }) => {
               const g = a.gasto; const w = x => (x / maxG * 100) + '%';
               return (
                 <button key={v.placa} onClick={() => onOpen(v.placa, 'gastos')} className="block w-full text-left">
@@ -1664,7 +1692,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
         <div className="pt-1">
           <Deslizable foco={vtab} fondo="#ffffff" className={`flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
-            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I]) => <button key={k} role="tab" aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[48px] px-3 lg:px-1 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="nowrap lg:truncate">{l}</span></button>)}
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I], n) => <button key={k} role="tab" data-atajo-tab={k} title={`${l} (Alt + ${n + 1})`} aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[48px] px-3 lg:px-1 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="nowrap lg:truncate">{l}</span></button>)}
           </Deslizable>
         </div>
 
@@ -2032,7 +2060,7 @@ function FirmaDuenoForm({ d, onClose, onDone }) {
 
 function QuienManejaba({ db, esGer, onOpen, api, toast }) {
   const [placa, setPlaca] = useState(''); const [cuando, setCuando] = useState(toLocalInput(Date.now()));
-  const [q, setQ] = useState(''); const [foco, setFoco] = useState(false); const [persona, setPersona] = useState(null);
+  const [q, setQ] = useState(''); const [foco, setFoco] = useState(false); const [persona, setPersona] = useState(null); const [idx, setIdx] = useState(0);
   const t = new Date(cuando).getTime();
   const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
   // índice para el buscador: placas (con conductor actual) y personas (con las unidades que manejaron)
@@ -2064,11 +2092,17 @@ function QuienManejaba({ db, esGer, onOpen, api, toast }) {
       <div className="relative">
         <label className="text-xs font-semibold text-slate-600">Placa o conductor
           <div className="relative mt-1"><Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={q} onChange={e => { setQ(e.target.value); setFoco(true); }} onFocus={() => setFoco(true)} onBlur={() => setTimeout(() => setFoco(false), 150)} onKeyDown={e => { if (e.key === 'Enter' && sugerencias[0]) { e.preventDefault(); elegir(sugerencias[0]); } }} className={inputCls + ' pl-10'} placeholder="Ej.: BNH o Jesús" autoComplete="off" role="combobox" aria-expanded={foco && sugerencias.length > 0} />
+            <input value={q} data-buscador="quien" onChange={e => { setQ(e.target.value); setFoco(true); setIdx(0); }} onFocus={() => setFoco(true)} onBlur={() => setTimeout(() => setFoco(false), 150)} onKeyDown={e => {
+              const n = sugerencias.length, abierto = foco && n > 0;
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); setFoco(true); setIdx(i => (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n); }
+              else if (e.key === 'Enter' && n) { e.preventDefault(); elegir(sugerencias[Math.min(idx, n - 1)]); }
+              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (abierto) setFoco(false); else if (q) { setQ(''); setIdx(0); } else e.target.blur(); }
+            }} className={inputCls + ' pl-10 pr-10'} placeholder="Ej.: BNH o Jesús" autoComplete="off" role="combobox" aria-expanded={foco && sugerencias.length > 0} />
+            {!q && <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
           </div>
         </label>
         {foco && sugerencias.length > 0 && <div role="listbox" className="absolute z-20 left-0 right-0 mt-1 bg-white border-2 border-slate-300 rounded-xl shadow-lg overflow-hidden">
-          {sugerencias.map(sg => <button key={sg.k} type="button" role="option" onMouseDown={e => e.preventDefault()} onClick={() => elegir(sg)} className="w-full text-left px-3 py-2 min-h-[48px] hover:bg-slate-50 flex items-center gap-2 border-b border-slate-100 last:border-0">
+          {sugerencias.map((sg, i) => <button key={sg.k} type="button" role="option" aria-selected={i === idx} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(sg)} className={`w-full text-left px-3 py-2 min-h-[48px] hover:bg-slate-50 flex items-center gap-2 border-b border-slate-100 last:border-0 ${i === idx ? 'bg-[#fbf3df]' : ''}`}>
             {sg.tipo === 'placa' ? <Car className="w-4 h-4 text-[#a87a1c] shrink-0" /> : <Users className="w-4 h-4 text-[#a87a1c] shrink-0" />}
             <span className="min-w-0"><span className="block font-semibold text-sm">{sg.titulo}</span><span className="block text-xs text-slate-500 truncate">{sg.tipo === 'placa' ? 'Conductor actual: ' + sg.sub : 'Unidades: ' + sg.sub}</span></span>
           </button>)}
@@ -2352,6 +2386,12 @@ function LecturaMasiva({ db, data, onClose, onSave }) {
   const t = new Date(fecha).getTime();
   const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val }; });
   const llenas = filas.filter(f => f.km);
+  // buscador con sugerencias: elige la unidad y salta a su casilla de KM; Enter en la casilla vuelve al buscador
+  const [bq, setBq] = useState(''); const [bOpen, setBOpen] = useState(false); const [bIdx, setBIdx] = useState(0); const [marca, setMarca] = useState(null); const buscRef = useRef(null);
+  const nb = norm(bq).replace(/[-\s]/g, '').trim();
+  const bSug = !nb ? [] : data.map(({ v }) => { const pl = norm(v.placa).replace(/-/g, ''), co = norm(v.conductor || '').replace(/\s/g, ''); const p = pl.startsWith(nb) ? 0 : pl.includes(nb) ? 1 : co.includes(nb) || norm(v.conductor || '').split(/\s+/).some(w => w.startsWith(norm(bq).trim())) ? 2 : -1; return { v, p }; })
+    .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
+  const irA = vv => { setBq(''); setBOpen(false); setBIdx(0); setMarca(vv.placa); const el = document.querySelector(`[data-km-placa="${vv.placa}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } setTimeout(() => setMarca(m => m === vv.placa ? null : m), 2500); };
   const build = () => llenas.map(f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: '', foto: null, revision: rev }));
   const submit = () => {
     if (isNaN(t)) return setErr('Fecha inválida.');
@@ -2368,12 +2408,25 @@ function LecturaMasiva({ db, data, onClose, onSave }) {
       <FechaField value={fecha} onChange={setFecha} label="Fecha y hora" />
       <RevisionToggle value={rev} onChange={setRev} />
       <p className="text-sm text-slate-600">Deje vacío lo que no tenga hoy; solo se guardan las placas con dato.</p>
+      <div className="relative">
+        <div className="relative"><Search className="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input ref={buscRef} value={bq} data-buscador="km" autoComplete="off" role="combobox" aria-expanded={bOpen && bSug.length > 0} aria-label="Buscar unidad" placeholder="Buscar placa o conductor…" className={inputCls + ' pl-10 pr-10'}
+            onChange={e => { setBq(e.target.value); setBOpen(true); setBIdx(0); }} onFocus={() => setBOpen(true)} onBlur={() => setTimeout(() => setBOpen(false), 150)}
+            onKeyDown={e => { const n = bSug.length; if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (bOpen && n) setBOpen(false); else if (bq) setBq(''); else e.target.blur(); return; } if (!n) return; if (e.key === 'ArrowDown') { e.preventDefault(); setBOpen(true); setBIdx((bIdx + 1) % n); } if (e.key === 'ArrowUp') { e.preventDefault(); setBOpen(true); setBIdx((bIdx - 1 + n) % n); } if (e.key === 'Enter') { e.preventDefault(); irA(bSug[Math.min(bIdx, n - 1)]); } }} />
+          {bq ? <button type="button" onClick={() => setBq('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
+        </div>
+        {bOpen && bSug.length > 0 && <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
+          {bSug.map((vv, i) => <li key={vv.placa} role="option" aria-selected={i === bIdx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setBIdx(i)} onClick={() => irA(vv)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === bIdx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={vv.placa} /><span className="text-sm text-slate-600 truncate">{vv.conductor || 'Sin conductor'} · último {fmt(vv.kmActual)} km{vals[vv.placa] ? ' · ya escribió ' + fmt(Number(vals[vv.placa])) : ''}</span></button></li>)}
+        </ul>}
+        {bOpen && nb && bSug.length === 0 && <p className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-slate-300 px-3 py-2 text-sm text-slate-600">Ninguna unidad coincide.</p>}
+        <p className="text-xs text-slate-500 mt-1">Escriba placa o conductor, elija con ↑ ↓ y Enter: el cursor salta a su casilla de KM. Al pulsar Enter en la casilla vuelve aquí.</p>
+      </div>
       <div className="space-y-2">
         {filas.map(({ v, a, km, val }) => (
-          <div key={v.placa} className={`rounded-xl border-2 p-2 ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
+          <div key={v.placa} className={`rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor} · último {fmt(v.kmActual)} km · revisión {haceTxt(a.diasDesdeRev)}</p></div>
-              <input inputMode="numeric" aria-label={'KM ' + v.placa} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
+              <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
             {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde la lectura anterior{val.aviso ? ' · inusual' : ''}</p>}
@@ -4665,6 +4718,58 @@ function AltaForm({ db, onClose, onSave }) {
   );
 }
 
+/* ---------- atajos de teclado ---------- */
+// "/" o Ctrl+K: buscador de la pestaña (si no tiene, el buscador general de vehículos). Esc: cierra o borra.
+// Alt + número: cambia de pestaña. "?": lista de atajos. "/" y "?" no actúan mientras se escribe en una casilla.
+function useAtajos(setAtajo) {
+  useEffect(() => {
+    const visible = el => !!(el && el.offsetParent);
+    const k = e => {
+      if (e.defaultPrevented || !document.querySelector('[data-atajo-tab]')) return; // solo dentro de la app (no en el inicio de sesión)
+      const t = e.target, escribe = t.closest && t.closest('input,textarea,select,[contenteditable="true"]');
+      const hayVentana = !!document.querySelector('.sheet');
+      const ctrlK = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'k';
+      if (ctrlK || (e.key === '/' && !escribe && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+        e.preventDefault();
+        if (hayVentana) { const b = document.querySelector('.sheet [data-buscador]'); if (b) { b.focus(); b.select(); } return; }
+        const b = [...document.querySelectorAll('[data-buscador]')].find(visible);
+        if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.select(); } else setAtajo('buscar');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyR' && !hayVentana) { e.preventDefault(); setAtajo('masiva'); return; }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code) && !hayVentana) {
+        const tabs = [...document.querySelectorAll('[data-atajo-tab]')].filter(visible), b = tabs[+e.code.slice(5) - 1];
+        if (b) { e.preventDefault(); b.click(); }
+        return;
+      }
+      if (e.key === '?' && !escribe && !e.ctrlKey && !e.metaKey && !hayVentana) { e.preventDefault(); setAtajo('ayuda'); }
+    };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, []);
+}
+function BuscadorGeneral({ db, onOpen, onClose }) {
+  const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
+  const [q, setQ] = useState(''); const caja = useRef(null);
+  useEffect(() => { const f = () => onClose(); const el = caja.current; el && el.addEventListener('pj-cerrar', f); return () => el && el.removeEventListener('pj-cerrar', f); }, []);
+  return (
+    <Sheet title="Buscar vehículo" icon={Search} onClose={onClose}>
+      <div ref={caja} className="min-h-[320px]"><Buscador data={data} onOpen={onOpen} q={q} setQ={setQ} autoFocus /></div>
+      <p className="text-sm text-slate-600">Esta pantalla no tiene buscador propio. Escriba placa, conductor, modelo o propietario (sin importar tildes) y pulse Enter para abrir la ficha. Esc cierra.</p>
+    </Sheet>
+  );
+}
+function ListaAtajos({ ficha, esGer, onClose }) {
+  const tabs = ficha ? ['Resumen', 'Historial', 'Conductores', 'Gráficos y gastos', ...(esGer ? ['Contrato'] : [])] : TABS_PANEL.map(t => t[1]);
+  const filas = [['/ o Ctrl + K', 'Abre el buscador de la pantalla donde está (Vehículos, Gastos, Presupuestos, "¿Quién manejaba?" o la ventana de Revisiones / KM). Si no tiene, abre el buscador general de vehículos.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra las sugerencias. Si no hay, borra la búsqueda o cierra la ventana.'], ...tabs.map((t, i) => [`Alt + ${i + 1}`, `Ir a ${t}`]), ['Alt + R', 'Abre "Revisiones / KM de la flota" (desde cualquier pantalla)'], ['?', 'Muestra esta lista']];
+  return (
+    <Sheet title="Atajos de teclado" onClose={onClose}>
+      <table className="w-full text-sm"><tbody>{filas.map(([k, d]) => <tr key={k} className="border-b border-slate-100 last:border-0"><td className="py-2 pr-3 align-top nowrap"><kbd className="k">{k}</kbd></td><td className="py-2">{d}</td></tr>)}</tbody></table>
+      <p className="text-sm text-slate-600">{ficha ? 'Estos números son de las pestañas de la ficha. En la pantalla principal cambian a Inicio, Vehículos, Presupuestos, Gastos y Más.' : 'Dentro de la ficha de un vehículo, Alt + número cambia entre sus pestañas.'} "/" y "?" no hacen nada mientras escribe en una casilla; Ctrl + K y Alt + número sí. Solo sirven con teclado (computadora).</p>
+      <Btn className="w-full" onClick={onClose}>Listo</Btn>
+    </Sheet>
+  );
+}
+
 /* ---------- app ---------- */
 function App() {
   const [session, setSession] = useState(undefined);
@@ -4679,6 +4784,9 @@ function App() {
   const [online, setOnline] = useState(navigator.onLine !== false);
   const [msg, setMsg] = useState(null);
   const [clave, setClave] = useState(false);
+  const [atajo, setAtajo] = useState(null); // 'buscar' (buscador general) o 'ayuda' (lista de atajos)
+  useAtajos(setAtajo);
+  useEffect(() => { if (atajo === 'masiva' && view.name === 'vehiculo') volverPanel(); }, [atajo]);
   const toast = t => { setMsg(t); clearTimeout(window.__pjT); window.__pjT = setTimeout(() => setMsg(null), 3000); };
   const [avisos, setAvisos] = useState([]); const vistas = useRef(null);
   useEffect(() => {
@@ -4766,9 +4874,11 @@ function App() {
   if (!db) return <Cargando texto={loadErr === 'offline' ? 'Sin conexión. Conéctese a internet para descargar los datos por primera vez.' : loadErr ? 'Error al cargar: ' + loadErr : 'Descargando datos de la flota…'} />;
   return (
     <>
-      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
+      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel pedirMasiva={atajo === 'masiva'} onMasiva={() => setAtajo(null)} contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
       {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} contratos={contratos} recargarContratos={recargarContratos} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
       {clave && <CambiarClave onClose={() => setClave(false)} toast={toast} />}
+      {atajo === 'buscar' && <BuscadorGeneral db={db} onOpen={p => { setAtajo(null); abrirVehiculo(p); }} onClose={() => setAtajo(null)} />}
+      {atajo === 'ayuda' && <ListaAtajos ficha={view.name === 'vehiculo'} esGer={!!(acceso && acceso.autorizado)} onClose={() => setAtajo(null)} />}
       {avisos.length > 0 && <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[70] w-[min(92vw,460px)] space-y-2">{avisos.map(a => <div key={a.id} role="status" className="rounded-2xl bg-emerald-600 text-white shadow-xl p-3 flex items-center gap-3"><Check className="w-7 h-7 shrink-0" /><button className="flex-1 text-left" onClick={() => { setAvisos(x => x.filter(y => y.id !== a.id)); abrirVehiculo(a.placa); }}><p className="font-display font-extrabold text-lg leading-tight">Vehículo {a.placa} {a.txt.startsWith('devuelto') ? 'devuelto' : 'entregado'}</p><p className="text-sm text-emerald-50">{a.txt.replace(/^(entregado a|devuelto por) /, (m) => m)} · checklist y video completos</p></button><button aria-label="Cerrar aviso" onClick={() => setAvisos(x => x.filter(y => y.id !== a.id))} className="w-10 h-10 rounded-lg hover:bg-emerald-700 text-xl">×</button></div>)}</div>}
       {Toast}
     </>
