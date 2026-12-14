@@ -2218,7 +2218,7 @@
                                         React.createElement("span", { className: `min-w-[28px] h-7 px-1.5 rounded-lg flex items-center justify-center text-sm font-bold ${col.chip}` }, n),
                                         React.createElement("span", { className: "text-sm font-semibold flex-1 text-slate-900" }, it.titulo),
                                         it.filtro && onFiltrar && React.createElement("button", { onClick: () => onFiltrar(it.filtro), className: "shrink-0 min-h-[36px] px-2 text-xs font-semibold text-[#a87a1c] underline" }, "Ver en lista")),
-                                    React.createElement("div", { className: "grid sm:grid-cols-2 gap-x-4 mt-1 pl-10" }, vis.map(h => React.createElement("button", { key: h.v.placa, onClick: () => onOpen(h.v.placa), className: "min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50" },
+                                    React.createElement("div", { className: "grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 mt-1 pl-10" }, vis.map(h => React.createElement("button", { key: h.v.placa, onClick: () => onOpen(h.v.placa), className: "min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50" },
                                         React.createElement(EstadoIcon, { estado: it.nivel, className: "w-3.5 h-3.5 shrink-0" }),
                                         React.createElement("b", { className: "font-semibold tracking-wide nowrap shrink-0" }, h.v.placa),
                                         React.createElement("span", { className: "text-slate-600 leading-snug py-1" }, h.det)))),
