@@ -1224,14 +1224,14 @@ async function crearExcelGastos(filas, periodoTxt, conAnterior) {
   const ExcelJS = await cargarExcelJS();
   const wb = new ExcelJS.Workbook(); wb.creator = 'Pajor SAC'; wb.created = new Date();
   const borde = { style: 'thin', color: { argb: XC.borde } };
-  const hoja = (nombre, titulo, cols, rows, totCols) => {
+  const hoja = (nombre, titulo, cols, rows, totCols, nota) => {
     const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
     ws.columns = cols.map(c => ({ width: c.w || 14 })); const n = cols.length;
     ws.mergeCells(1, 1, 1, n); ws.mergeCells(2, 1, 2, n);
     const t = ws.getCell(1, 1); t.value = 'PAJOR SAC  ·  ' + titulo; t.font = { bold: true, size: 15, color: { argb: XC.oro } }; t.alignment = { vertical: 'middle', indent: 1 };
     for (let i = 1; i <= n; i++) ws.getCell(1, i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } };
     ws.getRow(1).height = 34;
-    const s2 = ws.getCell(2, 1); s2.value = `Periodo: ${periodoTxt}  ·  Solo mantenimiento (registrado o aprobado; los presupuestos por aprobar no suman)  ·  Generado el ${fLarga(Date.now())}`; s2.font = { italic: true, size: 10, color: { argb: 'FF52525B' } };
+    const s2 = ws.getCell(2, 1); s2.value = `${nota || 'Periodo: ' + periodoTxt}  ·  Solo mantenimiento (registrado o aprobado; los presupuestos por aprobar no suman)  ·  Generado el ${fLarga(Date.now())}`; s2.font = { italic: true, size: 10, color: { argb: 'FF52525B' } };
     ws.getRow(3).height = 6;
     const hr = ws.getRow(4); hr.height = 30;
     cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
@@ -1242,14 +1242,23 @@ async function crearExcelGastos(filas, periodoTxt, conAnterior) {
     for (let i = 1; i <= n; i++) { const cell = r.getCell(i); cell.font = { bold: true, color: { argb: XC.oro } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; }
     return ws;
   };
-  hoja('Resumen', 'Gasto de mantenimiento por unidad', [{ h: 'Placa', w: 11 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 26 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Gasto del periodo', w: 16, num: 1, fmt: F.sol }, ...(conAnterior ? [{ h: 'Mes anterior', w: 16, num: 1, fmt: F.sol }] : []), { h: 'Por aprobar (no suma)', w: 16, num: 1, fmt: F.sol }],
-    filas.map(({ v, g, ant }) => [v.placa, `${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || '', g.items.length, g.total, ...(conAnterior ? [ant] : []), g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0)]), conAnterior ? [4, 5, 6] : [4, 5]);
-  hoja('Por categoría', 'Gasto por categoría', [{ h: 'Placa', w: 11 }, { h: 'Categoría', w: 26 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Subtotal', w: 16, num: 1, fmt: F.sol }],
-    filas.flatMap(({ v, g }) => g.cats.map(([c, x]) => [v.placa, c, x.items.length, x.total])), [3]);
-  hoja('Detalle', 'Detalle de cada gasto', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hizo', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'KM', w: 10, num: 1, fmt: F.num }, { h: 'Tipo de costo', w: 18 }, { h: 'Producto / repuesto', w: 14, num: 1, fmt: F.sol }, { h: 'Servicio', w: 13, num: 1, fmt: F.sol }, { h: 'Costo total', w: 14, num: 1, fmt: F.sol }, { h: 'Registrado por', w: 16 }],
-    filas.flatMap(({ v, g }) => g.items.slice().reverse().map(r => [v.placa, xd(r.fecha), r.categoria || 'Sin categoría', gastoDetalle(r), r.taller || '', typeof r.km === 'number' ? r.km : null, costoTipoTxt(r), r.costoProducto ?? null, r.costoServicio ?? null, Number(r.costo) || 0, aUsuario(r.registradoPor || '')])), [7, 8, 9]);
-  const pend = filas.flatMap(({ v, g }) => g.pend.map(r => [v.placa, xd(r.fecha), r.categoria || '', gastoDetalle(r), r.taller || '', Number(r.costo) || 0]));
-  if (pend.length) hoja('Por aprobar', 'Presupuestos por aprobar (no suman)', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hará', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'Monto', w: 14, num: 1, fmt: F.sol }], pend, [5]);
+  // 1) Detalle: TODO el historial, con Año y Mes para filtrar por fechas; producto y servicio por separado (vacío si no aplica)
+  const prodDe = r => ['producto', 'ambos'].includes(r.costoTipo) ? Number(r.costoProducto) || 0 : null;
+  const servDe = r => ['servicio', 'ambos'].includes(r.costoTipo) ? Number(r.costoServicio) || 0 : null;
+  const mesCol = f => { const d = new Date(f); return `${String(d.getMonth() + 1).padStart(2, '0')} - ${MESES_C[d.getMonth()]}`; };
+  const hist = filas.flatMap(({ v, h }) => h.items.map(r => ({ v, r }))).sort((x, y) => new Date(y.r.fecha) - new Date(x.r.fecha) || x.v.placa.localeCompare(y.v.placa));
+  const dws = hoja('Detalle', 'Detalle de cada gasto de mantenimiento (todo el historial)', [{ h: 'Placa', w: 11 }, { h: 'Vehículo', w: 18 }, { h: 'Conductor en ese momento', w: 24 }, { h: 'Año', w: 8, num: 1 }, { h: 'Mes', w: 14 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hizo', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'KM', w: 10, num: 1, fmt: F.num }, { h: 'Tipo de costo', w: 18 }, { h: 'Producto / repuesto', w: 14, num: 1, fmt: F.sol }, { h: 'Servicio (mano de obra)', w: 14, num: 1, fmt: F.sol }, { h: 'Costo total', w: 14, num: 1, fmt: F.sol }, { h: 'Registrado por', w: 16 }],
+    hist.map(({ v, r }) => [v.placa, `${v.marca || ''} ${v.modelo || ''}`.trim(), r.conductor || '', new Date(r.fecha).getFullYear(), mesCol(r.fecha), xd(r.fecha), r.categoria || 'Sin categoría', gastoDetalle(r), r.taller || '', typeof r.km === 'number' ? r.km : null, costoTipoTxt(r), prodDe(r), servDe(r), Number(r.costo) || 0, aUsuario(r.registradoPor || '')]), [11, 12, 13]);
+  dws.getCell(2, 1).value = `Todo el historial de mantenimiento (registrado o aprobado)  ·  Use las flechas de Año, Mes, Fecha, Placa o Categoría para filtrar  ·  Producto y servicio vacíos = no aplica o registro antiguo sin desglose  ·  Generado el ${fLarga(Date.now())}`;
+  // 2) Resumen del periodo elegido en pantalla
+  hoja('Resumen ' + (conAnterior ? 'del mes' : 'total'), 'Gasto de mantenimiento por unidad', [{ h: 'Placa', w: 11 }, { h: 'Vehículo', w: 22 }, { h: 'Conductor', w: 26 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Gasto del periodo', w: 16, num: 1, fmt: F.sol }, ...(conAnterior ? [{ h: 'Mes anterior', w: 16, num: 1, fmt: F.sol }] : []), { h: 'Por aprobar (no suma)', w: 16, num: 1, fmt: F.sol }],
+    filas.filter(({ g }) => g.items.length || g.pend.length).map(({ v, g, ant }) => [v.placa, `${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || '', g.items.length, g.total, ...(conAnterior ? [ant] : []), g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0)]), conAnterior ? [4, 5, 6] : [4, 5]);
+  // 3) Por mes y categoría (todo el historial)
+  const pm = {}; hist.forEach(({ v, r }) => { const d = new Date(r.fecha); const k = [v.placa, d.getFullYear(), mesCol(r.fecha), r.categoria || 'Sin categoría'].join('|'); (pm[k] = pm[k] || { k: [v.placa, d.getFullYear(), mesCol(r.fecha), r.categoria || 'Sin categoría'], n: 0, t: 0, p: 0, s: 0 }); pm[k].n++; pm[k].t += Number(r.costo) || 0; pm[k].p += prodDe(r) || 0; pm[k].s += servDe(r) || 0; });
+  hoja('Por mes y categoría', 'Gasto por mes y categoría (todo el historial)', [{ h: 'Placa', w: 11 }, { h: 'Año', w: 8, num: 1 }, { h: 'Mes', w: 14 }, { h: 'Categoría', w: 24 }, { h: 'N.º de trabajos', w: 11, num: 1 }, { h: 'Producto / repuesto', w: 14, num: 1, fmt: F.sol }, { h: 'Servicio (mano de obra)', w: 14, num: 1, fmt: F.sol }, { h: 'Subtotal', w: 14, num: 1, fmt: F.sol }],
+    Object.values(pm).sort((x, y) => y.k[1] - x.k[1] || y.k[2].localeCompare(x.k[2]) || x.k[0].localeCompare(y.k[0]) || y.t - x.t).map(x => [...x.k, x.n, x.p, x.s, x.t]), [5, 6, 7], 'Todo el historial');
+  const pend = filas.flatMap(({ v, h }) => h.pend.map(r => [v.placa, xd(r.fecha), r.categoria || '', gastoDetalle(r), r.taller || '', Number(r.costo) || 0]));
+  if (pend.length) hoja('Por aprobar', 'Presupuestos por aprobar (no suman)', [{ h: 'Placa', w: 11 }, { h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Categoría', w: 20 }, { h: 'Qué se hará', w: 44, wrap: 1 }, { h: 'Taller', w: 18 }, { h: 'Monto', w: 14, num: 1, fmt: F.sol }], pend, [5], 'Todos los presupuestos pendientes');
   return wb.xlsx.writeBuffer();
 }
 function GastosTab({ db, data, onOpen, toast }) {
@@ -1257,7 +1266,7 @@ function GastosTab({ db, data, onOpen, toast }) {
   const [per, setPer] = useState('mes'); const [mesSel, setMesSel] = useState(mesPrevio(mesPrevio(hoy))); const [q, setQ] = useState(''); const [abierta, setAbierta] = useState(null); const [busy, setBusy] = useState('');
   const mk = per === 'mes' ? hoy : per === 'ant' ? mesPrevio(hoy) : per === 'elegir' ? mesSel : null;
   const periodoTxt = mk ? mesTxt(mk) : 'Todo el historial';
-  const filas = useMemo(() => data.map(({ v, a }) => { const g = gastosDeUnidad(a, mk); return { v, a, g, ant: mk ? gastosDeUnidad(a, mesPrevio(mk)).total : null }; }), [data, mk]);
+  const filas = useMemo(() => data.map(({ v, a }) => { const g = gastosDeUnidad(a, mk); return { v, a, g, h: mk ? gastosDeUnidad(a, null) : g, ant: mk ? gastosDeUnidad(a, mesPrevio(mk)).total : null }; }), [data, mk]);
   const total = filas.reduce((s, f) => s + f.g.total, 0), totalAnt = mk ? filas.reduce((s, f) => s + f.ant, 0) : null;
   const conGasto = filas.filter(f => f.g.items.length || f.g.pend.length).sort((x, y) => y.g.total - x.g.total || x.v.placa.localeCompare(y.v.placa));
   const vis = conGasto.filter(f => coincideUnidad(f.v, q));
@@ -1274,7 +1283,7 @@ function GastosTab({ db, data, onOpen, toast }) {
   return (
     <section className="space-y-3">
       <div className="flex items-baseline justify-between gap-2 flex-wrap"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wallet className="w-6 h-6 text-[#a87a1c]" />Gasto de mantenimiento por unidad</h2>
-        <button onClick={() => descargar(filas.filter(f => f.g.items.length || f.g.pend.length), 'todas')} disabled={!!busy || !conGasto.length} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-emerald-700" />{busy === 'todas' ? 'Generando…' : 'Excel de todas las unidades'}</button></div>
+        <button onClick={() => descargar(filas.filter(f => f.h.items.length || f.h.pend.length), 'todas')} disabled={!!busy || !filas.some(f => f.h.items.length || f.h.pend.length)} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-emerald-700" />{busy === 'todas' ? 'Generando…' : 'Excel de todas las unidades (todo el historial)'}</button></div>
       <div className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Periodo">
           {PER.map(([k, l]) => <button key={k} onClick={() => { setPer(k); setAbierta(null); }} aria-pressed={per === k} className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold border-2 ${per === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>)}
@@ -1286,7 +1295,7 @@ function GastosTab({ db, data, onOpen, toast }) {
       {conGasto.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">No hay gastos de mantenimiento en {periodoTxt}.</p>}
       {conGasto.length > 0 && vis.length === 0 && <p className="text-slate-500 bg-white rounded-xl p-4 border text-center">Ninguna unidad con gastos coincide con la búsqueda.</p>}
       <div className="space-y-2">
-        {vis.map(({ v, g, ant }) => { const open = abierta === v.placa || (vis.length === 1 && abierta !== '-' + v.placa); const pendT = g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0); return (
+        {vis.map(({ v, g, h, ant }) => { const open = abierta === v.placa || (vis.length === 1 && abierta !== '-' + v.placa); const pendT = g.pend.reduce((s, r) => s + (Number(r.costo) || 0), 0); return (
           <div key={v.placa} className={`bg-white rounded-2xl border-2 min-w-0 overflow-hidden ${open ? 'border-black' : 'border-slate-200'}`}>
             <button onClick={() => setAbierta(open ? '-' + v.placa : v.placa)} aria-expanded={open} className="w-full text-left p-3">
               <div className="flex justify-between gap-2 items-baseline"><span className="font-bold min-w-0 break-words">{v.placa} <span className="font-normal text-slate-600 text-sm">{v.marca} {v.modelo}{v.conductor ? ' · ' + v.conductor : ''}</span></span><span className="font-display font-extrabold nowrap text-lg shrink-0">{soles(g.total)}</span></div>
@@ -1304,7 +1313,7 @@ function GastosTab({ db, data, onOpen, toast }) {
               {g.items.length === 0 && <p className="text-sm text-slate-500">Sin gastos registrados en este periodo.</p>}
               {g.pend.length > 0 && <div className="rounded-xl bg-amber-50 border border-amber-300 p-2"><p className="text-sm font-bold text-amber-900">Por aprobar (no suma al total)</p>{g.pend.map(r => <p key={r.id} className="text-sm text-amber-900 flex justify-between gap-2"><span>{fCorta(r.fecha)} · {gastoDetalle(r)}{r.taller ? ' · ' + r.taller : ''}</span><b className="nowrap">{soles(r.costo)}</b></p>)}</div>}
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => descargar([{ v, g, ant }], v.placa)} disabled={!!busy} className="min-h-[44px] px-3 rounded-xl bg-black text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-[#e3b54a]" />{busy === v.placa ? 'Generando…' : `Excel de ${v.placa} · ${periodoTxt}`}</button>
+                <button onClick={() => descargar([{ v, g, h, ant }], v.placa)} disabled={!!busy} className="min-h-[44px] px-3 rounded-xl bg-black text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"><FileSpreadsheet className="w-5 h-5 text-[#e3b54a]" />{busy === v.placa ? 'Generando…' : `Excel de ${v.placa} (todo su historial)`}</button>
                 <button onClick={() => onOpen(v.placa, 'gastos')} className="min-h-[44px] px-3 rounded-xl bg-white border-2 border-slate-300 text-sm font-semibold">Abrir ficha</button>
               </div>
             </div>}
