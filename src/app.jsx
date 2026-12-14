@@ -491,7 +491,7 @@ const toCSV = rows => '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n
 let downloadsNS = null;
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { downloadsNS = d; }).catch(() => {}); } catch (e) {}
 function detalle(r) {
-  if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.nota ? ' · ' + r.nota : ''}`;
+  if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.rv && rvTexto(r.rv) ? ' · ' + rvTexto(r.rv) : ''}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)}${r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
   if (r.tipo === 'papeleta') return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
@@ -578,6 +578,7 @@ async function crearExcel(db, data) {
     ['Últimos trabajos', 'Lo registrado en los últimos 30 días, lo más nuevo arriba: mantenimientos, papeletas, incidentes, entregas y ajustes. Las revisiones de KM y el combustible tienen su propia hoja.'],
     ['Resumen', 'Una fila por vehículo: estado general, conductor, KM actual, última revisión, si excedió el límite de kilometraje, la pieza y el documento más urgentes, y el gasto del mes y total.'],
     ['Revisiones y límite', 'Cada periodo entre dos revisiones: días transcurridos, kilómetros recorridos, límite permitido (200 km por día) y la diferencia. Sirve para cobrar el exceso de kilometraje.'],
+    ['Revisión del conductor', 'Cada revisión presencial: nivel de gasolina y gas, monto de combustible (informativo), papeletas, limpieza interior y exterior y observaciones. Filtre por conductor, año o mes para evaluar en el tiempo. Debajo, los avisos de cada conductor (carro sucio, gasolina baja, exceso de KM o incidentes seguidos).'],
     ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente. Al final de cada placa salen también las piezas cambiadas que no tienen frecuencia (último cambio, sin aviso de próximo).'],
     ['Documentos', 'SOAT, revisión técnica, revisión anual de gas y certificación de cilindro de cada unidad, ordenados por fecha de vencimiento. No se listan los que no aplican.'],
     ['Gasto mensual', 'Lo gastado por placa y por mes: mantenimiento, combustible y papeletas. La última fila suma solo las filas visibles, así que puede filtrar por mes o por placa.'],
@@ -585,8 +586,8 @@ async function crearExcel(db, data) {
     ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
     ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
   ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
-  g.getCell(13, 1).font = { bold: true, size: 12 };
-  for (let r = 5; r <= 12; r++) g.getRow(r).height = 34;
+  g.getCell(14, 1).font = { bold: true, size: 12 };
+  for (let r = 5; r <= 13; r++) g.getRow(r).height = 34;
   // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
   const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
   hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST,
@@ -611,6 +612,20 @@ async function crearExcel(db, data) {
   ], per.map(({ v, p }) => ({ v: [v.placa, p.conductor || v.conductor, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', xd(startOfDay(p.desde)), xd(startOfDay(p.hasta)), DIAS_SEM[p.dow], p.enDia ? 'Sí' : 'No', p.dias, p.kmIni, p.kmFin, p.km, p.limite, p.exceso, p.km / p.dias, p.exceso > 0 ? 'Excedió' : 'Dentro'],
     p: { 6: p.enDia ? null : 'ambar', 12: p.exceso > 0 ? 'rojo' : 'verde', 14: p.exceso > 0 ? 'rojo' : 'verde' } })));
   per.forEach((_, i) => { const r = 5 + i; wsR.getCell(r, 11).value = { formula: `J${r}-I${r}`, result: per[i].p.km }; wsR.getCell(r, 12).value = { formula: `H${r}*${LIMITE_DIA}`, result: per[i].p.limite }; wsR.getCell(r, 13).value = { formula: `K${r}-L${r}`, result: per[i].p.exceso }; });
+  // Revisión del conductor (14 dic 2026): datos de cada revisión presencial, para evaluar al conductor en el tiempo
+  const revsC = [];
+  orden.forEach(({ v, a }) => a.recs.filter(r => r.tipo === 'lectura' && r.revision !== false).forEach(r => revsC.push({ v, r })));
+  revsC.sort((x, y) => new Date(y.r.fecha) - new Date(x.r.fecha) || x.v.placa.localeCompare(y.v.placa));
+  const tonoL = k => k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : k === 'limpio' ? 'verde' : null;
+  const wsC = hoja('Revisión del conductor', 'Revisión del conductor', 'Una fila por revisión presencial, lo más nuevo arriba · vacío = no se anotó', [
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Conductor', w: 24 }, { h: 'Año', w: 8, num: 1 }, { h: 'Mes', w: 14 }, { h: 'Fecha', w: 16, fmt: F.fh }, { h: 'KM', w: 11, num: 1, fmt: F.num }, { h: 'Gasolina', w: 10 }, { h: 'Gas (puntos)', w: 10, num: 1 }, { h: 'Monto combustible', w: 13, num: 1, fmt: F.sol }, { h: 'Papeletas', w: 16 }, { h: 'Limpieza interior', w: 12 }, { h: 'Limpieza exterior', w: 12 }, { h: 'Observaciones', w: 44, wrap: 1 }, { h: 'Registrado por', w: 16 },
+  ], revsC.map(({ v, r }) => { const rv = r.rv || {}; const d = new Date(r.fecha); return { v: [v.placa, r.conductor || '', d.getFullYear(), `${String(d.getMonth() + 1).padStart(2, '0')} - ${MESES_C[d.getMonth()]}`, xd(r.fecha), r.km, rv.gasolina != null ? NIV_GASOLINA[rv.gasolina] : null, rv.gas != null ? rv.gas : null, rv.montoComb != null ? rv.montoComb : null, rv.papeletas ? (rv.papeletas === 'tiene' ? 'Tiene papeletas' : 'Sin papeletas') : null, rv.limpInt ? limpTxt(rv.limpInt) : null, rv.limpExt ? limpTxt(rv.limpExt) : null, r.nota || '', aUsuario(r.registradoPor || '')],
+    p: { 6: rv.gasolina != null && rv.gasolina <= 1 ? 'ambar' : null, 9: rv.papeletas === 'tiene' ? 'rojo' : rv.papeletas === 'sin' ? 'verde' : null, 10: tonoL(rv.limpInt), 11: tonoL(rv.limpExt) } }; }), [8]);
+  const avs = orden.flatMap(({ v, a }) => avisosConductor(v, a).map(x => [v.placa, v.conductor, x.txt]));
+  if (avs.length) {
+    let r0 = 5 + revsC.length + 2; wsC.getCell(r0, 1).value = 'AVISOS DE CONDUCTORES (conductor actual de cada unidad)'; wsC.getCell(r0, 1).font = { bold: true, size: 12, color: { argb: 'FF92400E' } };
+    avs.forEach((x, i) => { const row = wsC.getRow(r0 + 1 + i); row.getCell(1).value = x[0]; row.getCell(2).value = x[1]; wsC.mergeCells(r0 + 1 + i, 3, r0 + 1 + i, 13); row.getCell(3).value = x[2]; for (let c = 1; c <= 3; c++) { row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.ambar[0] } }; row.getCell(c).font = { bold: c === 3, color: { argb: XC.ambar[1] } }; } });
+  }
 
   const comp = [];
   orden.forEach(({ v, a }) => {
@@ -1492,7 +1507,12 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
         </div>}
       </main>
 
-      {modal === 'masiva' && <LecturaMasiva db={db} data={data} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); setModal(null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
+      {modal === 'masiva' && <LecturaMasiva db={db} data={data} toast={toast} onClose={() => setModal(null)} onSave={recs => { api.addLecturas(recs); const pap = recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa); setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
+      {modal && modal.papFaltan && <Sheet title="Falta registrar papeletas" icon={Receipt} onClose={() => setModal(null)}>
+        <p className="text-sm text-slate-700">Las revisiones se guardaron. En estas unidades se marcó <b>"Tiene papeletas nuevas"</b>: registre cada papeleta (entidad, monto y responsable).</p>
+        <div className="space-y-2">{modal.papFaltan.map(p => <button key={p} onClick={() => { setModal(null); onOpen(p, 'papeleta'); }} className="w-full min-h-[52px] rounded-xl border-2 border-red-300 bg-red-50 px-3 flex items-center justify-between gap-2"><Plate placa={p} /><span className="font-semibold text-red-800 text-sm">Registrar papeleta ›</span></button>)}</div>
+        <Btn variant="ghost" className="w-full" onClick={() => setModal(null)}>Más tarde</Btn>
+      </Sheet>}
       {modal === 'alta' && <AltaForm db={db} onClose={() => setModal(null)} onSave={v => { api.addVehicle(v); setModal(null); toast('Vehículo agregado: ' + v.placa); }} />}
       {modal && modal.csv && (
         <Sheet title="Historial en texto (CSV)" onClose={() => setModal(null)} icon={FileText}>
@@ -1723,7 +1743,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const a = useMemo(() => v ? analizar(v, db.records) : null, [v, db.records]);
   const pendActa = useMemo(() => v ? actaPendienteDe(v, db.records) : null, [v, db.records]);
   const pendVideo = useMemo(() => { if (!v) return null; const u = ultimoChecklist(v.placa, db.records); return u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY ? u : null; }, [v, db.records]);
-  const [modal, setModal] = useState(null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
+  const [modal, setModal] = useState(() => foco === 'papeleta' ? 'pap' : null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
@@ -1790,6 +1810,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
         {vtab === 'resumen' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
+        {(() => { const av = avisosConductor(v, a); return av.length > 0 && <section aria-label="Avisos del conductor" className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3"><p className="font-display font-extrabold flex items-center gap-2 text-amber-900"><ShieldAlert className="w-5 h-5" />Avisos del conductor · {v.conductor}</p><ul className="mt-1 space-y-1">{av.map(x => <li key={x.k} className="text-sm text-amber-900">• {x.txt}</li>)}</ul></section>; })()}
         <ControlKm v={v} a={a} />
 
 
@@ -1849,9 +1870,9 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </div>}
       </main>
 
-      {modal === 'lectura' && <LecturaForm v={v} db={db} onClose={close} onSave={rec => { api.addLecturas([rec]); close(); toast('Lectura guardada'); }} />}
+      {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
-      {modal === 'comb' && <CombForm v={v} a={a} db={db} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
+      {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} onClose={close} onSave={(rec, patch) => {
         api.addRecord(rec, patch); setModal({ video: rec });
         toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
@@ -2439,16 +2460,74 @@ function RevisionToggle({ value, onChange }) {
   );
 }
 
-function LecturaForm({ v, db, onClose, onSave }) {
+/* ---------- Revisión completa (14 dic 2026): combustible, papeletas, limpieza y observaciones ---------- */
+// Se guardan en el registro de la revisión como r.rv = { gasolina 0-4, gas 0-GAS_PUNTOS, montoComb, papeletas 'sin'|'tiene', limpInt, limpExt }; la observación va en r.nota.
+const GAS_PUNTOS = 5;
+const NIV_GASOLINA = ['Vacío', '1/4', '1/2', '3/4', 'Lleno'];
+const LIMPIEZA = [['limpio', 'Limpio'], ['regular', 'Regular'], ['sucio', 'Sucio']];
+const limpTxt = k => (LIMPIEZA.find(x => x[0] === k) || [, ''])[1];
+const rvTexto = rv => !rv ? '' : [rv.gasolina != null ? 'gasolina ' + NIV_GASOLINA[rv.gasolina] : '', rv.gas != null ? `gas ${rv.gas}/${GAS_PUNTOS} puntos` : '', rv.montoComb != null ? 'combustible ' + soles(rv.montoComb) : '', rv.papeletas ? (rv.papeletas === 'tiene' ? 'TIENE papeletas' : 'sin papeletas') : '', rv.limpInt ? 'interior ' + limpTxt(rv.limpInt).toLowerCase() : '', rv.limpExt ? 'exterior ' + limpTxt(rv.limpExt).toLowerCase() : ''].filter(Boolean).join(' · ');
+const usaGas = v => !(v.docs && v.docs.gas === 'NA');
+function Opciones({ label, ops, value, onChange, cols, req, aria }) {
+  return (
+    <div role="group" aria-label={aria || label}><span className="block text-sm font-semibold text-slate-700 mb-1.5">{label}{req ? <span className="text-red-700"> *</span> : <span className="font-normal text-slate-500"> (opcional)</span>}</span>
+      <div className={`grid gap-1.5 ${cols || 'grid-cols-5'}`}>{ops.map(([k, l, tono]) => { const on = value === k; return <button key={String(k)} type="button" aria-pressed={on} onClick={() => onChange(on && !req ? null : k)} className={`min-h-[48px] rounded-xl border-2 px-1 text-sm font-semibold ${on ? (tono === 'rojo' ? 'bg-red-700 border-red-700 text-white' : tono === 'ambar' ? 'bg-amber-500 border-amber-500 text-black' : tono === 'verde' ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-black border-black text-[#ecc35e]') : 'bg-white border-slate-300 text-slate-700'}`}>{l}</button>; })}</div>
+    </div>
+  );
+}
+function DetallesRevision({ v, records, rv, setRv, nota, setNota, toast, sinNota }) {
+  const set = k => x => setRv({ ...rv, [k]: x });
+  const pend = records.filter(r => r.placa === v.placa && papPendiente(r));
+  return (
+    <div className="space-y-4">
+      <Opciones label="Nivel de gasolina" ops={NIV_GASOLINA.map((l, i) => [i, l, i <= 1 ? 'ambar' : null])} value={rv.gasolina ?? null} onChange={set('gasolina')} />
+      {usaGas(v) && <Opciones label={`Gas (puntos de ${GAS_PUNTOS})`} cols="grid-cols-6" ops={Array.from({ length: GAS_PUNTOS + 1 }, (_, i) => [i, String(i), i <= 1 ? 'ambar' : null])} value={rv.gas ?? null} onChange={set('gas')} />}
+      <Field label="Monto de combustible (opcional)" hint="Lo que el conductor gastó en combustible. Solo es un dato informativo: no suma como gasto de la empresa.">
+        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-semibold">S/</span><input inputMode="decimal" aria-label="Monto de combustible" value={rv.montoComb ?? ''} onChange={e => { const x = e.target.value.replace(/[^\d.]/g, ''); setRv({ ...rv, montoComb: x === '' ? null : x }); }} className={inputCls + ' pl-10'} placeholder="0.00" /></div>
+      </Field>
+      <div className="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3"><p className="font-display font-extrabold flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Papeletas</p><p className="text-xs text-slate-500">Al tocar, la placa se copia sola para pegarla.</p></div>
+        <div className="grid grid-cols-4 gap-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+        {pend.length > 0 && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-900"><p className="font-bold">Ya registradas y pendientes ({pend.length}):</p>{pend.map(r => <p key={r.id}>{r.entidad || 'Sin entidad'} · {soles(r.monto)} · {fCorta(r.fecha)}{r.responsable ? ' · ' + r.responsable.nombre : ''}</p>)}</div>}
+        <Opciones label="Resultado de la consulta" req cols="grid-cols-2" ops={[['sin', 'Sin papeletas nuevas', 'verde'], ['tiene', 'Tiene papeletas nuevas', 'rojo']]} value={rv.papeletas || null} onChange={set('papeletas')} aria="Papeletas" />
+        {rv.papeletas === 'tiene' && <p className="text-sm text-red-800 font-semibold">Al guardar la revisión se abrirá el registro de la papeleta (entidad, monto y responsable).</p>}
+      </div>
+      <Opciones label="Limpieza interior" cols="grid-cols-3" ops={LIMPIEZA.map(([k, l]) => [k, l, k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : 'verde'])} value={rv.limpInt || null} onChange={set('limpInt')} />
+      <Opciones label="Limpieza exterior" cols="grid-cols-3" ops={LIMPIEZA.map(([k, l]) => [k, l, k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : 'verde'])} value={rv.limpExt || null} onChange={set('limpExt')} />
+      {!sinNota && <Field label="Observaciones (opcional)"><textarea rows={3} value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder="Ej. se le cambió una llanta (registrar luego en Mantenimiento), golpe en la puerta, etc." /></Field>}
+    </div>
+  );
+}
+const rvLimpio = rv => { const o = {}; if (rv.gasolina != null) o.gasolina = rv.gasolina; if (rv.gas != null) o.gas = rv.gas; if (rv.montoComb != null && rv.montoComb !== '' && !isNaN(Number(rv.montoComb))) o.montoComb = Number(rv.montoComb); if (rv.papeletas) o.papeletas = rv.papeletas; if (rv.limpInt) o.limpInt = rv.limpInt; if (rv.limpExt) o.limpExt = rv.limpExt; return o; };
+// Avisos sobre el conductor actual (reglas por confirmar con Jefferson; 14 dic 2026)
+const AVISO_REGLAS = { sucio: 3, gasolina: 3, km: 2, incidentes: 2, diasInc: 90 };
+function avisosConductor(v, a) {
+  if (!v.conductor) return [];
+  const mio = r => norm(r.conductor || '') === norm(v.conductor);
+  const revs = a.recs.filter(r => r.tipo === 'lectura' && r.revision !== false && r.rv && mio(r)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const out = [];
+  const conLimp = revs.filter(r => r.rv.limpInt || r.rv.limpExt).slice(0, AVISO_REGLAS.sucio);
+  if (conLimp.length === AVISO_REGLAS.sucio && conLimp.every(r => r.rv.limpInt === 'sucio' || r.rv.limpExt === 'sucio')) out.push({ k: 'sucio', txt: `Carro sucio en las últimas ${AVISO_REGLAS.sucio} revisiones` });
+  const conGas = revs.filter(r => r.rv.gasolina != null).slice(0, AVISO_REGLAS.gasolina);
+  if (conGas.length === AVISO_REGLAS.gasolina && conGas.every(r => r.rv.gasolina <= 1)) out.push({ k: 'gasolina', txt: `Trae la gasolina baja (vacío o 1/4) en las últimas ${AVISO_REGLAS.gasolina} revisiones` });
+  const per = a.periodos.filter(p => norm(p.conductor || '') === norm(v.conductor)).slice(-AVISO_REGLAS.km);
+  if (per.length === AVISO_REGLAS.km && per.every(p => p.exceso > 0)) out.push({ k: 'km', txt: `Excedió el límite de KM en los últimos ${AVISO_REGLAS.km} periodos` });
+  const desde = Date.now() - AVISO_REGLAS.diasInc * DAY;
+  const inc = a.recs.filter(r => r.tipo === 'incidente' && new Date(r.fecha).getTime() >= desde && (mio(r) || (r.responsable && norm(r.responsable.nombre || '') === norm(v.conductor))));
+  if (inc.length >= AVISO_REGLAS.incidentes) out.push({ k: 'inc', txt: `${inc.length} incidentes o choques en los últimos ${AVISO_REGLAS.diasInc} días` });
+  return out;
+}
+function LecturaForm({ v, db, onClose, onSave, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now())); const [km, setKm] = useState(''); const [nota, setNota] = useState(''); const [foto, setFoto] = useState(null); const [rev, setRev] = useState(true);
-  const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null);
+  const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rv, setRv] = useState({});
   const t = new Date(fecha).getTime(); const kmN = Number(km);
   const val = km ? validarLectura(v.placa, db.records, t, kmN) : null;
-  const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota, foto, revision: rev });
+  const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota: nota.trim(), foto, revision: rev, ...(rev ? { rv: rvLimpio(rv) } : {}) });
   const submit = () => {
     if (!km) return setErr('Ingrese el kilometraje.');
     if (isNaN(t)) return setErr('Fecha inválida.');
     if (val.error) return setErr(val.error);
+    if (rev && !rv.papeletas) return setErr('Indique el resultado de la consulta de papeletas.');
     setErr('');
     if (val.aviso) return setConfirm(val.aviso);
     onSave(build());
@@ -2463,7 +2542,8 @@ function LecturaForm({ v, db, onClose, onSave }) {
       <FechaField value={fecha} onChange={setFecha} />
       <RevisionToggle value={rev} onChange={setRev} />
       {rev && v.diaRevision != null && v.diaRevision !== '' && !isNaN(t) && new Date(t).getDay() !== Number(v.diaRevision) && <p className="text-sm bg-amber-50 border border-amber-300 rounded-lg p-2 text-amber-900 -mt-2">Su día de revisión es <b>{DIAS_SEM[Number(v.diaRevision)].toLowerCase()}</b>; esta fecha es {DIAS_SEM[new Date(t).getDay()].toLowerCase()}. Se registrará como revisión fuera de día y el límite se calculará con los días reales.</p>}
-      <Field label="Nota (opcional)"><input value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder={rev ? 'Ej. revisión en cochera' : 'Ej. dato enviado por el conductor por WhatsApp'} /></Field>
+      {rev ? <DetallesRevision v={v} records={db.records} rv={rv} setRv={x => { setRv(x); setErr(''); }} nota={nota} setNota={setNota} toast={toast} />
+        : <Field label="Nota (opcional)"><input value={nota} onChange={e => setNota(e.target.value)} className={inputCls} placeholder="Ej. dato enviado por el conductor por WhatsApp" /></Field>}
       <PhotoInput label="Foto del odómetro (opcional)" value={foto} onChange={setFoto} />
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-6 h-6" />{rev ? 'Guardar revisión' : 'Guardar lectura'}</Btn>
@@ -2472,24 +2552,33 @@ function LecturaForm({ v, db, onClose, onSave }) {
   );
 }
 
-function LecturaMasiva({ db, data, onClose, onSave }) {
+function LecturaMasiva({ db, data, onClose, onSave, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [vals, setVals] = useState({}); const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rev, setRev] = useState(true);
   const t = new Date(fecha).getTime();
   const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val }; });
   const llenas = filas.filter(f => f.km);
+  // "+ Detalles" por placa (14 dic 2026): combustible, papeletas, limpieza y observaciones, solo en revisión presencial
+  const [det, setDet] = useState({}); const [abiertos, setAbiertos] = useState({});
+  const detDe = p => det[p] || { rv: {}, nota: '' };
+  const conDet = p => { const d = det[p]; return !!d && (Object.keys(rvLimpio(d.rv)).length > 0 || !!d.nota.trim()); };
   // buscador con sugerencias: elige la unidad y salta a su casilla de KM; Enter en la casilla vuelve al buscador
   const [bq, setBq] = useState(''); const [bOpen, setBOpen] = useState(false); const [bIdx, setBIdx] = useState(0); const [marca, setMarca] = useState(null); const buscRef = useRef(null);
   const nb = norm(bq).replace(/[-\s]/g, '').trim();
   const bSug = !nb ? [] : data.map(({ v }) => { const pl = norm(v.placa).replace(/-/g, ''), co = norm(v.conductor || '').replace(/\s/g, ''); const p = pl.startsWith(nb) ? 0 : pl.includes(nb) ? 1 : co.includes(nb) || norm(v.conductor || '').split(/\s+/).some(w => w.startsWith(norm(bq).trim())) ? 2 : -1; return { v, p }; })
     .filter(x => x.p >= 0).sort((x, y) => x.p - y.p || x.v.placa.localeCompare(y.v.placa)).slice(0, 6).map(x => x.v);
   const irA = vv => { setBq(''); setBOpen(false); setBIdx(0); setMarca(vv.placa); const el = document.querySelector(`[data-km-placa="${vv.placa}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } setTimeout(() => setMarca(m => m === vv.placa ? null : m), 2500); };
-  const build = () => llenas.map(f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: '', foto: null, revision: rev }));
+  const build = () => llenas.map(f => ({ id: uid() + f.v.placa, tipo: 'lectura', placa: f.v.placa, conductor: f.v.conductor, km: Number(f.km), fecha: new Date(t).toISOString(), nota: rev && conDet(f.v.placa) ? detDe(f.v.placa).nota.trim() : '', foto: null, revision: rev, ...(rev && conDet(f.v.placa) ? { rv: rvLimpio(detDe(f.v.placa).rv) } : {}) }));
   const submit = () => {
     if (isNaN(t)) return setErr('Fecha inválida.');
+    if (rev) { const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', ')); }
     if (!llenas.length) return setErr('Ingrese al menos un kilometraje.');
     const malos = llenas.filter(f => f.val.error);
     if (malos.length) return setErr('Corrija: ' + malos.map(f => f.v.placa).join(', '));
+    if (rev) {
+      const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', '));
+      const sinPap = llenas.filter(f => conDet(f.v.placa) && !detDe(f.v.placa).rv.papeletas); if (sinPap.length) return setErr('Indique el resultado de papeletas en: ' + sinPap.map(f => f.v.placa).join(', '));
+    }
     setErr('');
     const avisos = llenas.filter(f => f.val.aviso);
     if (avisos.length) return setConfirm(avisos.map(f => `${f.v.placa}: ${f.val.aviso}`));
@@ -2522,6 +2611,8 @@ function LecturaMasiva({ db, data, onClose, onSave }) {
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
             {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde la lectura anterior{val.aviso ? ' · inusual' : ''}</p>}
+            {rev && <button type="button" aria-expanded={!!abiertos[v.placa]} onClick={() => setAbiertos({ ...abiertos, [v.placa]: !abiertos[v.placa] })} className="mt-1 min-h-[40px] text-sm font-semibold text-[#a87a1c]">{abiertos[v.placa] ? '− Ocultar detalles' : conDet(v.placa) ? '+ Detalles (con datos: ' + (rvTexto(rvLimpio(detDe(v.placa).rv)) || 'observación') + ')' : '+ Detalles (combustible, papeletas, limpieza)'}</button>}
+            {rev && abiertos[v.placa] && <div className="mt-2 pt-3 border-t border-slate-200"><DetallesRevision v={v} records={db.records} rv={detDe(v.placa).rv} setRv={x => { setDet({ ...det, [v.placa]: { ...detDe(v.placa), rv: x } }); setErr(''); }} nota={detDe(v.placa).nota} setNota={x => setDet({ ...det, [v.placa]: { ...detDe(v.placa), nota: x } })} toast={toast} /></div>}
           </div>
         ))}
       </div>
@@ -2674,8 +2765,8 @@ function MantForm({ v, onClose, onSave }) {
   );
 }
 
-function CombForm({ v, a, db, onClose, onSave }) {
-  const [tab, setTab] = useState('comb'); const [err, setErr] = useState(''); const [fecha, setFecha] = useState(toLocalInput(Date.now()));
+function CombForm({ v, a, db, onClose, onSave, tabInicial }) {
+  const [tab, setTab] = useState(tabInicial || 'comb'); const [err, setErr] = useState(''); const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [km, setKm] = useState(String(v.kmActual)); const [gal, setGal] = useState(''); const [sol, setSol] = useState(''); const [grifo, setGrifo] = useState('');
   const [monto, setMonto] = useState(''); const [desc, setDesc] = useState(''); const [estP, setEstP] = useState('Pendiente de pago');
   const [tipoInc, setTipoInc] = useState('Choque leve'); const [foto, setFoto] = useState(null);
