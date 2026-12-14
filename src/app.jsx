@@ -1018,13 +1018,22 @@ function OfflineBadge({ online, corto }) {
 }
 
 /* ---------- acceso ---------- */
-function SelectorBase() {
+const UserIc = ico([C(12, 8, 4), 'M4 21c0-4 4-6 8-6s8 2 8 6']);
+const EyeIc = ico(['M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z', C(12, 12, 3)]);
+const EyeOffIc = ico(['M3 3l18 18', 'M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4', 'M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.8 9.8 0 0 0 5.4-1.6', 'M9.9 9.9a3 3 0 0 0 4.2 4.2']);
+/* auto insignia de cada flota (pantalla de ingreso) */
+const AUTO_BASE = { oscar: '/img/login/oscar.webp', minaya: '/img/login/minaya.webp' };
+function SelectorBase({ elegido = BASE_ID, elegir = cambiarBase }) {
   return (
-    <div className="mt-5" role="group" aria-label="Gerencia">
-      <p className="text-sm text-zinc-300 mb-1 text-center">Vehículos de</p>
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/10">
-        {Object.entries(BASES).map(([id, b]) => <button key={id} type="button" onClick={() => cambiarBase(id)} aria-pressed={id === BASE_ID} className={`min-h-[44px] rounded-lg font-semibold text-sm ${id === BASE_ID ? 'bg-[#ecc35e] text-black' : 'text-zinc-300 hover:text-white'}`}>{b.nombre}</button>)}
-      </div>
+    <div role="group" aria-label="¿De quién son los vehículos?" className="grid grid-cols-2 gap-2.5 sm:gap-3">
+      {Object.entries(BASES).map(([id, b]) => {
+        const sel = id === elegido;
+        return <button key={id} type="button" onClick={() => elegir(id)} aria-pressed={sel} className={`login-auto relative text-white flex flex-col items-center text-center w-full px-2 pt-2.5 pb-2 sm:px-3 sm:pt-3 sm:pb-2.5`}>
+          {AUTO_BASE[id] && <img src={AUTO_BASE[id]} alt="" className="login-mini h-[50px] sm:h-[60px] w-auto max-w-full object-contain" />}
+          <span className="block font-semibold leading-tight mt-1 nowrap text-[15px] sm:text-base">{b.nombre}</span>
+          <span className={`absolute top-2 right-2 w-5 h-5 rounded-full grid place-items-center ${sel ? 'bg-[#ecc35e] text-black' : 'border-2 border-white/30'}`}>{sel && <Check className="w-3.5 h-3.5" />}</span>
+        </button>;
+      })}
     </div>
   );
 }
@@ -1032,9 +1041,13 @@ function SelectorBase() {
 function Login({ online }) {
   const [usr, setUsr] = useState(''); const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(null); const [ver, setVer] = useState(false);
+  const [elegido, setElegido] = useState(BASE_ID);
+  // cambia el auto con un fundido y luego recarga en la base elegida (cada flota es una base aparte)
+  const elegir = id => { if (id === elegido) return; setElegido(id); setTimeout(() => cambiarBase(id), 380); };
   const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a la administración.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
   const submit = async e => {
     e.preventDefault(); setMsg(null);
+    if (elegido !== BASE_ID) return;
     if (!sb) return setMsg({ t: 'err', m: 'No se pudo cargar el sistema. Revise su conexión y recargue.' });
     const u = usr.trim().toLowerCase();
     if (!u.includes('@') && !USR_RE.test(u)) return setMsg({ t: 'err', m: 'Escriba su usuario (sin espacios ni tildes).' });
@@ -1044,24 +1057,37 @@ function Login({ online }) {
     catch (err) { setMsg({ t: 'err', m: traducir(String(err.message || err)) }); }
     setBusy(false);
   };
-  const inp = 'w-full min-h-[52px] px-3 rounded-xl border-2 border-white/15 bg-white/5 text-white placeholder:text-zinc-500 focus:border-[#c9962b] outline-none';
+  const campo = 'flex items-center gap-3 min-h-[52px] px-4 border border-white/15 bg-black/50 text-zinc-400 focus-within:border-[#c9962b]';
+  const inp = 'flex-1 min-w-0 bg-transparent outline-none text-white placeholder:text-zinc-400 min-h-[50px]';
+  const escenario = <div className="login-escenario" aria-hidden="true"><div className="login-piso" /><div className="login-sombra" />
+    {Object.keys(BASES).filter(id => AUTO_BASE[id]).map(id => <img key={id} src={AUTO_BASE[id]} alt="" className={`login-carro ${id === elegido ? 'ver' : ''}`} />)}</div>;
+  const titulo = <><h1 className="login-tit font-extrabold leading-none text-[30px] lg:text-[34px] nowrap"><span className="chrome">Control de </span><span className="text-[#ecc35e]">flota</span></h1>
+    <p className="text-zinc-400 text-[11px] tracking-[.2em] mt-2 nowrap">PAJOR SAC · SISTEMA INTERNO</p></>;
   return (
-    <div className="hero min-h-[100dvh] text-white px-5 pt-5 pb-10">
-      <div className="max-w-sm mx-auto">
-        <div className="flex justify-end"><OfflineBadge online={online} /></div>
-        <img src={LOGO} alt="Pajor – Dios guía el camino, nosotros el volante" className="w-64 mx-auto mt-4 drop-shadow-[0_8px_30px_rgba(212,166,74,.28)]" />
-        <h1 className="font-display font-extrabold text-[28px] leading-[1.05] mt-3 text-center chrome">Control de flota</h1>
-        <p className="text-zinc-400 mt-1 text-center text-sm">Uso interno · Pajor SAC</p>
-        <SelectorBase />
-        <form onSubmit={submit} className="space-y-3 mt-4">
-          <label className="block"><span className="block text-sm text-zinc-300 mb-1">Usuario</span><input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={usr} onChange={e => setUsr(e.target.value)} className={inp} placeholder="ej. oscar" /></label>
-          <label className="block"><span className="block text-sm text-zinc-300 mb-1">Contraseña</span>
-            <div className="relative"><input type={ver ? 'text' : 'password'} autoComplete="current-password" value={pass} onChange={e => setPass(e.target.value)} className={inp + ' pr-20'} />
-              <button type="button" onClick={() => setVer(!ver)} className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] px-3 text-sm text-[#e3b54a] font-semibold">{ver ? 'Ocultar' : 'Ver'}</button></div></label>
-          {msg && <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{msg.m}</p>}
-          <button type="submit" disabled={busy} className="w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60">{busy ? 'Un momento…' : 'Ingresar'}</button>
+    <div className="login text-white">
+      <div className="login-cielo" /><div className="login-velo" />
+      <div className="login-auto-grande">{escenario}</div>
+      <div className="absolute right-4 top-4 lg:right-8 lg:top-6 z-10"><OfflineBadge online={online} /></div>
+      <div className="login-col">
+        <div className="login-marca">
+          <img src={LOGO} alt="Pajor – Dios guía el camino, nosotros el volante" className="login-logo drop-shadow-[0_8px_30px_rgba(0,0,0,.6)]" />
+          <span className="hidden lg:block w-px h-16 bg-[#ecc35e]/60" />
+          <div>{titulo}</div>
+        </div>
+        <div className="login-auto-cel">{escenario}</div>
+        <div className="mt-5 lg:mt-8">
+          <p className="font-semibold text-white text-base lg:text-lg leading-tight">¿De quién son los vehículos?</p>
+          <p className="text-zinc-400 text-sm">Elige la flota con la que vas a trabajar.</p>
+        </div>
+        <div className="mt-3"><SelectorBase elegido={elegido} elegir={elegir} /></div>
+        <form onSubmit={submit} className="space-y-3 mt-5 lg:mt-6">
+          <label className={campo}><UserIc className="w-5 h-5 shrink-0" /><span className="sr-only">Usuario</span><input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={usr} onChange={e => setUsr(e.target.value)} className={inp} placeholder="Usuario" /></label>
+          <label className={campo}><Lock className="w-5 h-5 shrink-0" /><span className="sr-only">Contraseña</span><input type={ver ? 'text' : 'password'} autoComplete="current-password" value={pass} onChange={e => setPass(e.target.value)} className={inp} placeholder="Contraseña" />
+            <button type="button" onClick={() => setVer(!ver)} aria-label={ver ? 'Ocultar contraseña' : 'Ver contraseña'} className="text-zinc-300 min-h-[44px] min-w-[44px] grid place-items-center -mr-2">{ver ? <EyeOffIc className="w-5 h-5" /> : <EyeIc className="w-5 h-5" />}</button></label>
+          {msg && <p className={`text-sm font-semibold px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{msg.m}</p>}
+          <button type="submit" disabled={busy || elegido !== BASE_ID} className="w-full min-h-[52px] font-bold uppercase tracking-wider bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black shadow-[0_8px_24px_rgba(236,195,94,.25)] disabled:opacity-60">{busy ? 'Un momento…' : 'Ingresar →'}</button>
         </form>
-        <p className="text-xs text-zinc-500 text-center mt-4">¿No tiene usuario u olvidó su contraseña? Pida a la administración que se lo asigne.</p>
+        <p className="text-center mt-4 text-sm"><span className="inline-flex items-center gap-1.5 text-white font-semibold"><ShieldCheck className="w-4 h-4 text-[#ecc35e]" />¿Necesitas acceso?</span><span className="block text-zinc-400 text-xs mt-0.5">Pídelo a la administración.</span></p>
       </div>
     </div>
   );
@@ -1424,7 +1450,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
     <div className="min-h-[100dvh]">
       <header className="bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight nowrap">Pajor SAC · {BASE.nombre}</p><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap">Control de flota</h1></div></div>
+          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap">PAJOR SAC</p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span></div></div></div>
           <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>

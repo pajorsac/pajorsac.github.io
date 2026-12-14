@@ -1454,10 +1454,19 @@
             "Sincronizado");
     }
     /* ---------- acceso ---------- */
-    function SelectorBase() {
-        return (React.createElement("div", { className: "mt-5", role: "group", "aria-label": "Gerencia" },
-            React.createElement("p", { className: "text-sm text-zinc-300 mb-1 text-center" }, "Veh\u00EDculos de"),
-            React.createElement("div", { className: "grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/10" }, Object.entries(BASES).map(([id, b]) => React.createElement("button", { key: id, type: "button", onClick: () => cambiarBase(id), "aria-pressed": id === BASE_ID, className: `min-h-[44px] rounded-lg font-semibold text-sm ${id === BASE_ID ? 'bg-[#ecc35e] text-black' : 'text-zinc-300 hover:text-white'}` }, b.nombre)))));
+    const UserIc = ico([C(12, 8, 4), 'M4 21c0-4 4-6 8-6s8 2 8 6']);
+    const EyeIc = ico(['M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z', C(12, 12, 3)]);
+    const EyeOffIc = ico(['M3 3l18 18', 'M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4', 'M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.8 9.8 0 0 0 5.4-1.6', 'M9.9 9.9a3 3 0 0 0 4.2 4.2']);
+    /* auto insignia de cada flota (pantalla de ingreso) */
+    const AUTO_BASE = { oscar: '/img/login/oscar.webp', minaya: '/img/login/minaya.webp' };
+    function SelectorBase({ elegido = BASE_ID, elegir = cambiarBase }) {
+        return (React.createElement("div", { role: "group", "aria-label": "\u00BFDe qui\u00E9n son los veh\u00EDculos?", className: "grid grid-cols-2 gap-2.5 sm:gap-3" }, Object.entries(BASES).map(([id, b]) => {
+            const sel = id === elegido;
+            return React.createElement("button", { key: id, type: "button", onClick: () => elegir(id), "aria-pressed": sel, className: `login-auto relative text-white flex flex-col items-center text-center w-full px-2 pt-2.5 pb-2 sm:px-3 sm:pt-3 sm:pb-2.5` },
+                AUTO_BASE[id] && React.createElement("img", { src: AUTO_BASE[id], alt: "", className: "login-mini h-[50px] sm:h-[60px] w-auto max-w-full object-contain" }),
+                React.createElement("span", { className: "block font-semibold leading-tight mt-1 nowrap text-[15px] sm:text-base" }, b.nombre),
+                React.createElement("span", { className: `absolute top-2 right-2 w-5 h-5 rounded-full grid place-items-center ${sel ? 'bg-[#ecc35e] text-black' : 'border-2 border-white/30'}` }, sel && React.createElement(Check, { className: "w-3.5 h-3.5" })));
+        })));
     }
     function Login({ online }) {
         const [usr, setUsr] = useState('');
@@ -1465,10 +1474,16 @@
         const [busy, setBusy] = useState(false);
         const [msg, setMsg] = useState(null);
         const [ver, setVer] = useState(false);
+        const [elegido, setElegido] = useState(BASE_ID);
+        // cambia el auto con un fundido y luego recarga en la base elegida (cada flota es una base aparte)
+        const elegir = id => { if (id === elegido)
+            return; setElegido(id); setTimeout(() => cambiarBase(id), 380); };
         const traducir = m => /invalid login/i.test(m) ? 'Usuario o contraseña incorrectos.' : /email not confirmed/i.test(m) ? 'Esta cuenta aún no está activada. Pida ayuda a la administración.' : /fetch|network/i.test(m) ? 'Sin conexión. Para ingresar por primera vez necesita internet.' : m;
         const submit = async (e) => {
             e.preventDefault();
             setMsg(null);
+            if (elegido !== BASE_ID)
+                return;
             if (!sb)
                 return setMsg({ t: 'err', m: 'No se pudo cargar el sistema. Revise su conexión y recargue.' });
             const u = usr.trim().toLowerCase();
@@ -1487,27 +1502,51 @@
             }
             setBusy(false);
         };
-        const inp = 'w-full min-h-[52px] px-3 rounded-xl border-2 border-white/15 bg-white/5 text-white placeholder:text-zinc-500 focus:border-[#c9962b] outline-none';
-        return (React.createElement("div", { className: "hero min-h-[100dvh] text-white px-5 pt-5 pb-10" },
-            React.createElement("div", { className: "max-w-sm mx-auto" },
-                React.createElement("div", { className: "flex justify-end" },
-                    React.createElement(OfflineBadge, { online: online })),
-                React.createElement("img", { src: LOGO, alt: "Pajor \u2013 Dios gu\u00EDa el camino, nosotros el volante", className: "w-64 mx-auto mt-4 drop-shadow-[0_8px_30px_rgba(212,166,74,.28)]" }),
-                React.createElement("h1", { className: "font-display font-extrabold text-[28px] leading-[1.05] mt-3 text-center chrome" }, "Control de flota"),
-                React.createElement("p", { className: "text-zinc-400 mt-1 text-center text-sm" }, "Uso interno \u00B7 Pajor SAC"),
-                React.createElement(SelectorBase, null),
-                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-4" },
-                    React.createElement("label", { className: "block" },
-                        React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Usuario"),
-                        React.createElement("input", { autoComplete: "username", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, value: usr, onChange: e => setUsr(e.target.value), className: inp, placeholder: "ej. oscar" })),
-                    React.createElement("label", { className: "block" },
-                        React.createElement("span", { className: "block text-sm text-zinc-300 mb-1" }, "Contrase\u00F1a"),
-                        React.createElement("div", { className: "relative" },
-                            React.createElement("input", { type: ver ? 'text' : 'password', autoComplete: "current-password", value: pass, onChange: e => setPass(e.target.value), className: inp + ' pr-20' }),
-                            React.createElement("button", { type: "button", onClick: () => setVer(!ver), className: "absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] px-3 text-sm text-[#e3b54a] font-semibold" }, ver ? 'Ocultar' : 'Ver'))),
-                    msg && React.createElement("p", { className: `text-sm font-semibold rounded-lg px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}` }, msg.m),
-                    React.createElement("button", { type: "submit", disabled: busy, className: "w-full min-h-[52px] rounded-xl font-bold bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black disabled:opacity-60" }, busy ? 'Un momento…' : 'Ingresar')),
-                React.createElement("p", { className: "text-xs text-zinc-500 text-center mt-4" }, "\u00BFNo tiene usuario u olvid\u00F3 su contrase\u00F1a? Pida a la administraci\u00F3n que se lo asigne."))));
+        const campo = 'flex items-center gap-3 min-h-[52px] px-4 border border-white/15 bg-black/50 text-zinc-400 focus-within:border-[#c9962b]';
+        const inp = 'flex-1 min-w-0 bg-transparent outline-none text-white placeholder:text-zinc-400 min-h-[50px]';
+        const escenario = React.createElement("div", { className: "login-escenario", "aria-hidden": "true" },
+            React.createElement("div", { className: "login-piso" }),
+            React.createElement("div", { className: "login-sombra" }),
+            Object.keys(BASES).filter(id => AUTO_BASE[id]).map(id => React.createElement("img", { key: id, src: AUTO_BASE[id], alt: "", className: `login-carro ${id === elegido ? 'ver' : ''}` })));
+        const titulo = React.createElement(React.Fragment, null,
+            React.createElement("h1", { className: "login-tit font-extrabold leading-none text-[30px] lg:text-[34px] nowrap" },
+                React.createElement("span", { className: "chrome" }, "Control de "),
+                React.createElement("span", { className: "text-[#ecc35e]" }, "flota")),
+            React.createElement("p", { className: "text-zinc-400 text-[11px] tracking-[.2em] mt-2 nowrap" }, "PAJOR SAC \u00B7 SISTEMA INTERNO"));
+        return (React.createElement("div", { className: "login text-white" },
+            React.createElement("div", { className: "login-cielo" }),
+            React.createElement("div", { className: "login-velo" }),
+            React.createElement("div", { className: "login-auto-grande" }, escenario),
+            React.createElement("div", { className: "absolute right-4 top-4 lg:right-8 lg:top-6 z-10" },
+                React.createElement(OfflineBadge, { online: online })),
+            React.createElement("div", { className: "login-col" },
+                React.createElement("div", { className: "login-marca" },
+                    React.createElement("img", { src: LOGO, alt: "Pajor \u2013 Dios gu\u00EDa el camino, nosotros el volante", className: "login-logo drop-shadow-[0_8px_30px_rgba(0,0,0,.6)]" }),
+                    React.createElement("span", { className: "hidden lg:block w-px h-16 bg-[#ecc35e]/60" }),
+                    React.createElement("div", null, titulo)),
+                React.createElement("div", { className: "login-auto-cel" }, escenario),
+                React.createElement("div", { className: "mt-5 lg:mt-8" },
+                    React.createElement("p", { className: "font-semibold text-white text-base lg:text-lg leading-tight" }, "\u00BFDe qui\u00E9n son los veh\u00EDculos?"),
+                    React.createElement("p", { className: "text-zinc-400 text-sm" }, "Elige la flota con la que vas a trabajar.")),
+                React.createElement("div", { className: "mt-3" },
+                    React.createElement(SelectorBase, { elegido: elegido, elegir: elegir })),
+                React.createElement("form", { onSubmit: submit, className: "space-y-3 mt-5 lg:mt-6" },
+                    React.createElement("label", { className: campo },
+                        React.createElement(UserIc, { className: "w-5 h-5 shrink-0" }),
+                        React.createElement("span", { className: "sr-only" }, "Usuario"),
+                        React.createElement("input", { autoComplete: "username", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, value: usr, onChange: e => setUsr(e.target.value), className: inp, placeholder: "Usuario" })),
+                    React.createElement("label", { className: campo },
+                        React.createElement(Lock, { className: "w-5 h-5 shrink-0" }),
+                        React.createElement("span", { className: "sr-only" }, "Contrase\u00F1a"),
+                        React.createElement("input", { type: ver ? 'text' : 'password', autoComplete: "current-password", value: pass, onChange: e => setPass(e.target.value), className: inp, placeholder: "Contrase\u00F1a" }),
+                        React.createElement("button", { type: "button", onClick: () => setVer(!ver), "aria-label": ver ? 'Ocultar contraseña' : 'Ver contraseña', className: "text-zinc-300 min-h-[44px] min-w-[44px] grid place-items-center -mr-2" }, ver ? React.createElement(EyeOffIc, { className: "w-5 h-5" }) : React.createElement(EyeIc, { className: "w-5 h-5" }))),
+                    msg && React.createElement("p", { className: `text-sm font-semibold px-3 py-2 ${msg.t === 'err' ? 'bg-red-500/15 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}` }, msg.m),
+                    React.createElement("button", { type: "submit", disabled: busy || elegido !== BASE_ID, className: "w-full min-h-[52px] font-bold uppercase tracking-wider bg-gradient-to-b from-[#ecc35e] to-[#b8862a] text-black shadow-[0_8px_24px_rgba(236,195,94,.25)] disabled:opacity-60" }, busy ? 'Un momento…' : 'Ingresar →')),
+                React.createElement("p", { className: "text-center mt-4 text-sm" },
+                    React.createElement("span", { className: "inline-flex items-center gap-1.5 text-white font-semibold" },
+                        React.createElement(ShieldCheck, { className: "w-4 h-4 text-[#ecc35e]" }),
+                        "\u00BFNecesitas acceso?"),
+                    React.createElement("span", { className: "block text-zinc-400 text-xs mt-0.5" }, "P\u00EDdelo a la administraci\u00F3n.")))));
     }
     function NoAutorizado({ email }) {
         return (React.createElement("div", { className: "hero min-h-[100dvh] text-white px-5 pt-16 text-center" },
@@ -2099,10 +2138,10 @@
                     React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                         React.createElement("img", { src: LOGO, alt: "Pajor", className: "w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" }),
                         React.createElement("div", { className: "min-w-0" },
-                            React.createElement("p", { className: "text-[11px] sm:text-xs text-[#e3b54a] font-semibold leading-tight nowrap" },
-                                "Pajor SAC \u00B7 ",
-                                BASE.nombre),
-                            React.createElement("h1", { className: "font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap" }, "Control de flota"))),
+                            React.createElement("p", { className: "text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap" }, "PAJOR SAC"),
+                            React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
+                                React.createElement("h1", { className: "font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0" }, "Control de flota"),
+                                React.createElement("span", { className: "nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre)))),
                     React.createElement("div", { className: "flex items-center gap-2" },
                         React.createElement("span", { className: "hidden sm:inline" },
                             React.createElement(OfflineBadge, { online: online })),

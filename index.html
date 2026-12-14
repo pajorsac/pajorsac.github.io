@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pajor Flota">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Jost:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
@@ -66,10 +66,38 @@ input:focus,select:focus,textarea:focus{border-color:#a87a1c}
 @media (prefers-reduced-motion:reduce){button,a{transition:none}button:active{transform:none}}
 </style>
 <style>kbd.k,kbd.kh{display:inline-block;font:700 12px/1.6 ui-monospace,Menlo,monospace;border:1.5px solid #cbd5e1;border-bottom-width:3px;border-radius:6px;padding:0 6px;color:#64748b;background:#fff;white-space:nowrap}kbd.kh{pointer-events:auto;cursor:help}@media(pointer:coarse){kbd.kh{display:none}}</style>
+<style>
+/* pantalla de ingreso (14 dic): fondo Costa Verde, auto de la flota elegida, esquinas rectas, letra Jost */
+.login{position:relative;min-height:100dvh;overflow:hidden;background:#050403;isolation:isolate;font-family:Jost,Inter,system-ui,sans-serif}
+.login .login-tit{font-family:Jost,Inter,sans-serif;font-weight:600;letter-spacing:-.01em}
+.login-cielo{position:absolute;inset:0;z-index:-2;background:url(/img/login/costa-v.webp) center top/100% auto no-repeat}
+.login-velo{position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(5,4,3,.35) 0,rgba(5,4,3,.15) 110px,rgba(5,4,3,.55) 230px,#050403 340px)}
+.login-col{position:relative;max-width:26rem;margin:0 auto;padding:3.25rem 1.25rem 2.5rem}
+.login-marca{text-align:center}.login-logo{width:10rem;margin:0 auto}
+.login-auto-grande{display:none}
+.login-escenario{position:relative;width:100%;aspect-ratio:1.9/1}
+.login-auto-cel .login-escenario{width:100%;margin:.5rem auto 0}
+.login-piso{position:absolute;left:50%;bottom:4%;width:92%;height:26%;transform:translateX(-50%);background:radial-gradient(50% 50% at 50% 50%,rgba(236,195,94,.22),rgba(236,195,94,.06) 45%,transparent 70%);filter:blur(6px)}
+.login-sombra{position:absolute;left:50%;bottom:13%;width:70%;height:9%;transform:translateX(-50%);background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.85),transparent 70%)}
+.login-carro{position:absolute;left:50%;bottom:0;width:100%;transform:translateX(-46%);opacity:0;transition:opacity .5s ease,transform .6s cubic-bezier(.2,.8,.2,1);-webkit-mask-image:linear-gradient(180deg,#000 78%,transparent);mask-image:linear-gradient(180deg,#000 78%,transparent)}
+.login-carro.ver{opacity:1;transform:translateX(-50%)}
+.login-auto{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.12);transition:border-color .2s,background .2s}
+.login-auto[aria-pressed=true]{border-color:#ecc35e;background:linear-gradient(180deg,rgba(236,195,94,.16),rgba(236,195,94,.04))}
+.login-mini{-webkit-mask-image:linear-gradient(180deg,#000 70%,transparent);mask-image:linear-gradient(180deg,#000 70%,transparent)}
+@media (min-width:1024px){
+ .login-cielo{background:url(/img/login/costa-h.webp) center 35%/cover no-repeat;transform:scale(1.04)}
+ .login-velo{background:linear-gradient(90deg,rgba(5,4,3,.94) 0,rgba(5,4,3,.82) 30%,rgba(5,4,3,.25) 55%,rgba(5,4,3,0) 70%),linear-gradient(180deg,rgba(5,4,3,.1) 0,rgba(5,4,3,0) 30%,rgba(5,4,3,.55) 58%,#050403 80%)}
+ .login-col{margin:0;max-width:none;width:540px;min-height:100dvh;padding:2.5rem 3rem;display:flex;flex-direction:column;justify-content:center}
+ .login-marca{display:flex;align-items:center;gap:1rem;text-align:left}.login-logo{width:7rem;margin:0;flex-shrink:0}
+ .login-auto-cel{display:none}
+ .login-auto-grande{display:block;position:absolute;right:1%;bottom:6%;width:min(58%,calc(100% - 560px))}
+}
+@media (prefers-reduced-motion:reduce){.login-carro{transition:none}}
+</style>
 </head>
 <body>
 <div id="root"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#e3b54a;font-family:Inter,sans-serif">Cargando Pajor Flota…</div></div>
-<script src="/app.js?v=e92235e13e"></script>
+<script src="/app.js?v=c6b6fb47f0"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}</script>
 </body>
 </html>
