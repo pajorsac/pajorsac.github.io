@@ -236,8 +236,14 @@ function kmAt(lect, t) {
   for (let i = 1; i < lect.length; i++) if (t <= lect[i].t) { const a = lect[i - 1], b = lect[i]; return b.t === a.t ? b.km : a.km + (b.km - a.km) * (t - a.t) / (b.t - a.t); }
   return lect[lect.length - 1].km;
 }
-// Última REVISIÓN (o alta) antes de t: base del periodo y del límite de KM (las lecturas sueltas, entregas y ajustes no la cambian; el mantenimiento nunca cuenta)
-const ultimaRevAntes = (placa, records, t) => lecturasDe(placa, records).filter(x => x.t <= t && ((x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta')).pop() || null;
+// Cortes del periodo de KM: revisión, alta, entrega y devolución (las lecturas sueltas y ajustes no cortan; el mantenimiento nunca cuenta).
+// La entrega cierra el tramo del conductor anterior y es el punto de partida de la 1.ª revisión del nuevo.
+const esCorte = x => (x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta' || x.r.tipo === 'entrega';
+const corteTxt = x => !x ? 'revisión' : x.r.tipo === 'entrega' ? (x.r.modo === 'devolucion' ? 'devolución' : 'entrega') : x.r.tipo === 'alta' ? 'alta' : 'revisión';
+const corteUltTxt = x => corteTxt(x) === 'revisión' ? 'la última revisión' : corteTxt(x) === 'alta' ? 'el alta' : 'la ' + corteTxt(x);
+// Quién manejaba en el tramo que termina en este corte
+const conductorDelTramo = q => q.r.tipo === 'entrega' ? (q.r.modo === 'devolucion' ? q.r.conductor : q.r.conductorAnterior) : q.r.conductor;
+const ultimaRevAntes = (placa, records, t) => lecturasDe(placa, records).filter(x => x.t <= t && esCorte(x)).pop() || null;
 // Recorrido y límite del periodo para una revisión (mismas reglas que analizar: días calendario × LIMITE_DIA, desde la última revisión)
 function InfoLimite({ placa, records, t, km, chico }) {
   const ur = ultimaRevAntes(placa, records, t);
@@ -245,7 +251,7 @@ function InfoLimite({ placa, records, t, km, chico }) {
   if (!ur) return <p className={`${cls} text-slate-600 mt-1`}>Primera revisión registrada: desde aquí empieza a contar el límite.</p>;
   const dias = Math.max(1, Math.round((startOfDay(t) - startOfDay(ur.t)) / DAY)); const lim = dias * LIMITE_DIA; const rec = km - ur.km; const dif = rec - lim;
   return (
-    <p className={`${cls} mt-1 ${dif > 0 ? 'text-red-700' : 'text-slate-700'}`}>Desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(rec)} km</b> en {dias} {dias === 1 ? 'día' : 'días'} · límite {fmt(lim)} km ({LIMITE_DIA} por día) · {dif > 0 ? <b>excede por {fmt(dif)} km</b> : <b className="text-emerald-700">dentro del límite (sobran {fmt(-dif)} km)</b>}</p>
+    <p className={`${cls} mt-1 ${dif > 0 ? 'text-red-700' : 'text-slate-700'}`}>Desde {corteUltTxt(ur)} ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(rec)} km</b> en {dias} {dias === 1 ? 'día' : 'días'} · límite {fmt(lim)} km ({LIMITE_DIA} por día) · {dif > 0 ? <b>excede por {fmt(dif)} km</b> : <b className="text-emerald-700">dentro del límite (sobran {fmt(-dif)} km)</b>}</p>
   );
 }
 function validarLectura(placa, records, t, km) {
@@ -385,11 +391,12 @@ function analizar(v, records) {
   const lect = lecturasDe(v.placa, records);
   const ultima = lect.length ? lect[lect.length - 1] : null;
   const calDias = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY);
-  const revs = lect.filter(x => (x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta');
+  const revs = lect.filter(esCorte);
   const periodos = [];
   for (let i = 1; i < revs.length; i++) {
     const p = revs[i - 1], q = revs[i]; const dias = Math.max(1, calDias(p.t, q.t)); const km = q.km - p.km; const limite = dias * LIMITE_DIA;
-    periodos.push({ desde: p.t, hasta: q.t, dias, kmIni: p.km, kmFin: q.km, km, limite, exceso: km - limite, dow: new Date(q.t).getDay(), enDia: v.diaRevision == null || v.diaRevision === '' || new Date(q.t).getDay() === Number(v.diaRevision), conductor: q.r.conductor });
+    const fin = corteTxt(q); const porActa = fin === 'entrega' || fin === 'devolución'; const cond = conductorDelTramo(q) || '';
+    periodos.push({ desde: p.t, hasta: q.t, dias, kmIni: p.km, kmFin: q.km, km, limite, exceso: km - limite, dow: new Date(q.t).getDay(), enDia: porActa || v.diaRevision == null || v.diaRevision === '' || new Date(q.t).getDay() === Number(v.diaRevision), conductor: cond, sinConductor: !cond, inicio: corteTxt(p), fin });
   }
   const ultimaRev = revs.length ? revs[revs.length - 1] : null;
   const ultimoPeriodo = periodos.length ? periodos[periodos.length - 1] : null;
@@ -399,7 +406,7 @@ function analizar(v, records) {
   const tieneDia = v.diaRevision != null && v.diaRevision !== '';
   const tocaHoy = tieneDia && Number(v.diaRevision) === new Date(now).getDay() && diasDesdeRev !== 0;
   const revEstado = diasDesdeRev == null || diasDesdeRev > 7 ? 'rojo' : (tocaHoy || diasDesdeRev === 7) ? 'ambar' : 'verde';
-  const kmEstado = ultimoPeriodo && ultimoPeriodo.exceso > 0 ? 'rojo' : enCurso && enCurso.exceso > 0 ? 'ambar' : 'verde';
+  const kmEstado = ultimoPeriodo && ultimoPeriodo.exceso > 0 && ultimoPeriodo.fin !== 'entrega' && ultimoPeriodo.fin !== 'devolución' ? 'rojo' : enCurso && enCurso.exceso > 0 ? 'ambar' : 'verde';
   const baseProm = lect.filter(x => ultima && x.t <= ultima.t - 14 * DAY).pop() || lect[0];
   const promDia = ultima && baseProm && ultima.t > baseProm.t ? (ultima.km - baseProm.km) / Math.max(1, (ultima.t - baseProm.t) / DAY) : 0;
   const diasSinLectura = ultima ? diasDesde(ultima.t) : null;
@@ -618,10 +625,10 @@ async function crearExcel(db, data) {
 
   const per = [];
   orden.forEach(({ v, a }) => a.periodos.forEach(p => per.push({ v, p })));
-  const wsR = hoja('Revisiones y límite', 'Revisiones y límite de kilometraje', `Límite = ${LIMITE_DIA} km × días transcurridos entre revisiones`, [
+  const wsR = hoja('Revisiones y límite', 'Revisiones y límite de kilometraje', `Límite = ${LIMITE_DIA} km × días transcurridos entre revisiones (la entrega y la devolución de la unidad también cierran el periodo)`, [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Conductor', w: 20 }, { h: 'Día contrato', w: 11 }, { h: 'Revisión anterior', w: 13, fmt: F.fecha }, { h: 'Revisión', w: 13, fmt: F.fecha }, { h: 'Día que vino', w: 11 }, { h: '¿En su día?', w: 9 },
     { h: 'Días', w: 7, num: 1 }, { h: 'KM anterior', w: 12, num: 1, fmt: F.num }, { h: 'KM revisión', w: 12, num: 1, fmt: F.num }, { h: 'Recorrido', w: 12, num: 1, fmt: F.km }, { h: 'Límite', w: 12, num: 1, fmt: F.km }, { h: 'Diferencia', w: 12, num: 1, fmt: '+#,##0" km";-#,##0" km";0' }, { h: 'Promedio diario', w: 11, num: 1, fmt: '#,##0" km/d"' }, { h: 'Resultado', w: 11 },
-  ], per.map(({ v, p }) => ({ v: [v.placa, p.conductor || v.conductor, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', xd(startOfDay(p.desde)), xd(startOfDay(p.hasta)), DIAS_SEM[p.dow], p.enDia ? 'Sí' : 'No', p.dias, p.kmIni, p.kmFin, p.km, p.limite, p.exceso, p.km / p.dias, p.exceso > 0 ? 'Excedió' : 'Dentro'],
+  ], per.map(({ v, p }) => ({ v: [v.placa, p.sinConductor && p.fin ? 'Sin conductor' : p.conductor || v.conductor, v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : '', xd(startOfDay(p.desde)), xd(startOfDay(p.hasta)), DIAS_SEM[p.dow], p.fin === 'entrega' ? 'Entrega' : p.fin === 'devolución' ? 'Devolución' : p.enDia ? 'Sí' : 'No', p.dias, p.kmIni, p.kmFin, p.km, p.limite, p.exceso, p.km / p.dias, p.exceso > 0 ? 'Excedió' : 'Dentro'],
     p: { 6: p.enDia ? null : 'ambar', 12: p.exceso > 0 ? 'rojo' : 'verde', 14: p.exceso > 0 ? 'rojo' : 'verde' } })));
   per.forEach((_, i) => { const r = 5 + i; wsR.getCell(r, 11).value = { formula: `J${r}-I${r}`, result: per[i].p.km }; wsR.getCell(r, 12).value = { formula: `H${r}*${LIMITE_DIA}`, result: per[i].p.limite }; wsR.getCell(r, 13).value = { formula: `K${r}-L${r}`, result: per[i].p.exceso }; });
   // Revisión del conductor (14 dic 2026): datos de cada revisión presencial, para evaluar al conductor en el tiempo
@@ -1926,12 +1933,12 @@ function ControlKm({ v, a }) {
         <span className="rounded-lg bg-white/80 ring-1 ring-slate-200 px-2 py-1 text-slate-600">Día de revisión: <b className="text-slate-900">{dia || 'sin definir'}</b></span>
       </div>
       <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 ${COLORS[a.revEstado].card} ${COLORS[a.revEstado].text}`}><CalendarCheck className="w-5 h-5 shrink-0" />
-        {a.diasDesdeRev == null ? 'Sin revisiones registradas' : a.tocaHoy ? `Le toca revisión hoy (${dia}). Última: ${fCorta(a.ultimaRev.t)}` : a.diasDesdeRev > 7 ? `Revisión atrasada: ${a.diasDesdeRev} días desde la última (${fCorta(a.ultimaRev.t)})` : `Última revisión: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})`}
+        {a.diasDesdeRev == null ? 'Sin revisiones registradas' : a.tocaHoy ? `Le toca revisión hoy (${dia}). Última: ${fCorta(a.ultimaRev.t)}${corteTxt(a.ultimaRev) !== 'revisión' ? ' (' + corteTxt(a.ultimaRev) + ')' : ''}` : a.diasDesdeRev > 7 ? `Revisión atrasada: ${a.diasDesdeRev} días desde ${corteUltTxt(a.ultimaRev)} (${fCorta(a.ultimaRev.t)})` : corteTxt(a.ultimaRev) !== 'revisión' ? `Sin revisión desde ${corteUltTxt(a.ultimaRev)}: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})` : `Última revisión: ${fCorta(a.ultimaRev.t)} (${haceTxt(a.diasDesdeRev)})`}
       </div>
       {up && (
         <div className="mt-3">
           <p className="sm:hidden text-[11px] uppercase tracking-wide font-semibold text-slate-500">Último periodo revisado</p>
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="font-semibold"><span className="hidden sm:inline">Última revisión · </span><span className="nowrap">{fDM(up.desde)} → {fDM(up.hasta)}</span> <span className="nowrap">({up.dias} días)</span></span>{!up.enDia && <span className="self-center text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm"><span className="font-semibold"><span className="hidden sm:inline">{up.fin === 'revisión' ? 'Última revisión' : 'Hasta la ' + up.fin} · </span><span className="nowrap">{fDM(up.desde)} → {fDM(up.hasta)}</span> <span className="nowrap">({up.dias} días)</span></span>{up.fin !== 'revisión' && up.fin && <span className="self-center text-xs font-bold text-slate-700 bg-slate-100 rounded px-1.5 py-0.5 nowrap">{up.sinConductor ? 'Sin conductor' : 'Conductor: ' + up.conductor}</span>}{!up.enDia && <span className="self-center text-xs font-bold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5 nowrap">Vino {DIAS_SEM[up.dow].toLowerCase()}</span>}</div>
           <p className="mt-1"><span className={`font-display font-extrabold text-3xl ${up.exceso > 0 ? 'text-red-700' : 'text-slate-900'}`}>{fmt(up.km)}</span><span className="text-slate-600 font-semibold"> / {fmt(up.limite)} km</span></p>
           <Barra km={up.km} limite={up.limite} />
           <p className={`text-sm mt-1 font-semibold ${up.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{up.exceso > 0 ? <>🚨 Excedió {fmt(up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></> : <>Dentro del límite · sobraron {fmt(-up.exceso)} km <span className="nowrap">({fmt(up.km / up.dias)} km/día)</span></>}</p>
@@ -1974,7 +1981,7 @@ function PeriodosChart({ periodos }) {
           <thead><tr className="text-xs text-slate-600 border-b"><th className="text-left py-2 pr-2">Revisión</th><th className="text-right px-1.5 sm:px-2">Días</th><th className="text-right px-1.5 sm:px-2"><span className="sm:hidden">Recorr.</span><span className="hidden sm:inline">Recorrido</span></th><th className="text-right px-1.5 sm:px-2">Límite</th><th className="text-right pl-1.5 sm:pl-2"><span className="sm:hidden">Dif.</span><span className="hidden sm:inline">Diferencia</span></th></tr></thead>
           <tbody>{periodos.slice().reverse().slice(0, 12).map(p => (
             <tr key={p.hasta} className="border-b last:border-0">
-              <td className="py-2 pr-2 nowrap">{fDM(p.hasta)} <span className="text-xs text-slate-500">{DIAS_SEM[p.dow].slice(0, 3)}</span>{!p.enDia && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-amber-800 bg-amber-100 rounded px-1">fuera de día</span>}</td>
+              <td className="py-2 pr-2 nowrap">{fDM(p.hasta)} <span className="text-xs text-slate-500">{DIAS_SEM[p.dow].slice(0, 3)}</span>{!p.enDia && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-amber-800 bg-amber-100 rounded px-1">fuera de día</span>}{(p.fin === 'entrega' || p.fin === 'devolución') && <span className="block sm:inline w-fit sm:ml-1 text-[11px] font-bold text-slate-700 bg-slate-100 rounded px-1">{p.fin}</span>}</td>
               <td className="text-right px-1.5 sm:px-2">{p.dias}</td><td className="text-right px-1.5 sm:px-2 nowrap">{fmt(p.km)}</td><td className="text-right px-1.5 sm:px-2 nowrap">{fmt(p.limite)}</td>
               <td className={`text-right pl-1.5 sm:pl-2 font-bold nowrap ${p.exceso > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{p.exceso > 0 ? '+' : '−'}{fmt(Math.abs(p.exceso))}</td>
             </tr>))}</tbody>
@@ -2640,7 +2647,7 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
         {filas.map(({ v, a, km, val }) => (
           <div key={v.placa} className={`rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>última revisión {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
+              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>{corteTxt(a.ultimaRev) === 'revisión' ? 'última revisión' : corteTxt(a.ultimaRev)} {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
               <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
