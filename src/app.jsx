@@ -2579,7 +2579,9 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [vals, setVals] = useState({}); const [err, setErr] = useState(''); const [confirm, setConfirm] = useState(null); const [rev, setRev] = useState(true);
   const t = new Date(fecha).getTime();
-  const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val }; });
+  // Unidades ya registradas ese día (revisión en modo revisión; cualquier KM en modo lectura): se pintan de verde
+  const diaF = dayKey(t); const listas = new Set(db.records.filter(r => !r.anulado && r.tipo === 'lectura' && (!rev || r.revision !== false) && dayKey(r.fecha) === diaF).map(r => r.placa));
+  const filas = data.map(({ v, a }) => { const km = vals[v.placa]; const val = km ? validarLectura(v.placa, db.records, t, Number(km)) : null; return { v, a, km, val, lista: listas.has(v.placa) }; });
   const llenas = filas.filter(f => f.km);
   // "+ Detalles" por placa (14 dic 2026): combustible, papeletas, limpieza y observaciones, solo en revisión presencial
   const [det, setDet] = useState({}); const [abiertos, setAbiertos] = useState({});
@@ -2644,10 +2646,10 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
         <p className="text-xs text-slate-500 mt-1">Escriba placa o conductor, elija con ↑ ↓ y Enter: el cursor salta a su casilla de KM. Al pulsar Enter en la casilla vuelve aquí.</p>
       </div>
       <div className="space-y-2">
-        {filas.map(({ v, a, km, val }) => (
-          <div key={v.placa} className={`fila-rev rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : 'border-slate-200'}`}>
+        {filas.map(({ v, a, km, val, lista }) => (
+          <div key={v.placa} data-lista={lista ? '1' : undefined} className={`fila-rev rounded-xl border-2 p-2 ${marca === v.placa ? 'ring-4 ring-[#ecc35e]' : ''} ${val && val.error ? 'border-red-400 bg-red-50' : val && val.aviso ? 'border-amber-400 bg-amber-50' : lista ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'}`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{a.tocaHoy && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>{corteTxt(a.ultimaRev) === 'revisión' ? 'última revisión' : corteTxt(a.ultimaRev)} {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
+              <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-1.5"><Plate placa={v.placa} />{lista && <span className="text-[11px] font-bold bg-emerald-600 text-white rounded px-1.5 py-0.5">✓ {rev ? 'Revisada' : 'KM anotado'} {diaF === dayKey(Date.now()) ? 'hoy' : 'ese día'}</span>}{a.tocaHoy && !lista && <span className="text-[11px] font-bold bg-amber-100 text-amber-900 rounded px-1.5 py-0.5">Le toca hoy</span>}{a.diasDesdeRev > 7 && !lista && <span className="text-[11px] font-bold bg-red-100 text-red-800 rounded px-1.5 py-0.5">Atrasada</span>}</div><p className="text-xs text-slate-600 mt-1">{v.conductor}{v.conductor ? ' · ' : ''}{rev ? (a.ultimaRev ? <>{corteTxt(a.ultimaRev) === 'revisión' ? 'última revisión' : corteTxt(a.ultimaRev)} {fmt(a.ultimaRev.km)} km · {haceTxt(a.diasDesdeRev)}</> : 'sin revisiones') : <>último KM {fmt(v.kmActual)} · revisión {haceTxt(a.diasDesdeRev)}</>}</p></div>
               <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
