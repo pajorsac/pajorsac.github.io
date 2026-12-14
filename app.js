@@ -1826,7 +1826,7 @@
                             l,
                             " ",
                             React.createElement("span", { className: "opacity-70" }, c))))),
-                        React.createElement(Deslizable, { foco: prob, className: "flex flex-wrap sm:flex-nowrap items-center gap-2 pb-2" },
+                        React.createElement(Deslizable, { foco: prob, className: "flex flex-wrap items-center gap-2 pb-2" },
                             React.createElement("span", { className: "shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1" }, "Ver solo"),
                             PROBS.map(p => {
                                 const c = cuentaProb(p);
@@ -2220,7 +2220,7 @@
                                         it.filtro && onFiltrar && React.createElement("button", { onClick: () => onFiltrar(it.filtro), className: "shrink-0 min-h-[36px] px-2 text-xs font-semibold text-[#a87a1c] underline" }, "Ver en lista")),
                                     React.createElement("div", { className: "grid sm:grid-cols-2 gap-x-4 mt-1 pl-10" }, vis.map(h => React.createElement("button", { key: h.v.placa, onClick: () => onOpen(h.v.placa), className: "min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50" },
                                         React.createElement(EstadoIcon, { estado: it.nivel, className: "w-3.5 h-3.5 shrink-0" }),
-                                        React.createElement("b", { className: "font-semibold tracking-wide nowrap" }, h.v.placa),
+                                        React.createElement("b", { className: "font-semibold tracking-wide nowrap shrink-0" }, h.v.placa),
                                         React.createElement("span", { className: "text-slate-600 leading-snug py-1" }, h.det)))),
                                     n > MAXV && React.createElement("button", { onClick: () => setAbiertos({ ...abiertos, [it.k]: !ab }), className: "ml-10 mt-1 min-h-[36px] text-sm font-semibold text-[#a87a1c]" }, ab ? 'Mostrar menos' : `Ver los ${n} (${n - MAXV} más)`)));
                             }),
