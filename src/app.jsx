@@ -2509,7 +2509,7 @@ function DetallesRevision({ v, records, rv, setRv, nota, setNota, toast, sinNota
         <div className="flex flex-wrap items-baseline justify-between gap-x-3"><p className="font-display font-extrabold flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Papeletas</p><p className="text-xs text-slate-500">Al tocar, la placa se copia sola para pegarla.</p></div>
         <div className="grid grid-cols-4 gap-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
         {pend.length > 0 && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-900"><p className="font-bold">Ya registradas y pendientes ({pend.length}):</p>{pend.map(r => <p key={r.id}>{r.entidad || 'Sin entidad'} · {soles(r.monto)} · {fCorta(r.fecha)}{r.responsable ? ' · ' + r.responsable.nombre : ''}</p>)}</div>}
-        <Opciones label="Resultado de la consulta" req cols="grid-cols-2" ops={[['sin', 'Sin papeletas nuevas', 'verde'], ['tiene', 'Tiene papeletas nuevas', 'rojo']]} value={rv.papeletas || null} onChange={set('papeletas')} aria="Papeletas" />
+        <Opciones label="Resultado de la consulta" cols="grid-cols-2" ops={[['sin', 'Sin papeletas nuevas', 'verde'], ['tiene', 'Tiene papeletas nuevas', 'rojo']]} value={rv.papeletas || null} onChange={set('papeletas')} aria="Papeletas" />
         {rv.papeletas === 'tiene' && <p className="text-sm text-red-800 font-semibold">Al guardar la revisión se abrirá el registro de la papeleta (entidad, monto y responsable).</p>}
       </div>
       <Opciones label="Limpieza interior" cols="grid-cols-3" ops={LIMPIEZA.map(([k, l]) => [k, l, k === 'sucio' ? 'rojo' : k === 'regular' ? 'ambar' : 'verde'])} value={rv.limpInt || null} onChange={set('limpInt')} />
@@ -2547,7 +2547,6 @@ function LecturaForm({ v, db, onClose, onSave, toast }) {
     if (!km) return setErr('Ingrese el kilometraje.');
     if (isNaN(t)) return setErr('Fecha inválida.');
     if (val.error) return setErr(val.error);
-    if (rev && !rv.papeletas) return setErr('Indique el resultado de la consulta de papeletas.');
     setErr('');
     if (val.aviso) return setConfirm(val.aviso);
     onSave(build());
@@ -2604,7 +2603,6 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
     if (isNaN(t)) return e('Fecha inválida.');
     if (!f.km) return e('Escriba el KM.');
     if (f.val.error) return e(f.val.error);
-    if (rev && !(det[placa] && det[placa].rv.papeletas)) { setAbiertos(x => ({ ...x, [placa]: true })); return e('Indique el resultado de papeletas en "+ Detalles".'); }
     e('');
     if (f.val.aviso) return setConfirm({ uno: f, txt: [`${placa}: ${f.val.aviso}`] });
     guardarUnoYa(f);
@@ -2618,7 +2616,6 @@ function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
     if (malos.length) return setErr('Corrija: ' + malos.map(f => f.v.placa).join(', '));
     if (rev) {
       const sinKm = filas.filter(f => !f.km && conDet(f.v.placa)); if (sinKm.length) return setErr('Tienen detalles pero falta el KM: ' + sinKm.map(f => f.v.placa).join(', '));
-      const sinPap = llenas.filter(f => conDet(f.v.placa) && !detDe(f.v.placa).rv.papeletas); if (sinPap.length) return setErr('Indique el resultado de papeletas en: ' + sinPap.map(f => f.v.placa).join(', '));
     }
     setErr('');
     const avisos = llenas.filter(f => f.val.aviso);
