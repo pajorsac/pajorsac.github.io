@@ -236,6 +236,8 @@ function kmAt(lect, t) {
   for (let i = 1; i < lect.length; i++) if (t <= lect[i].t) { const a = lect[i - 1], b = lect[i]; return b.t === a.t ? b.km : a.km + (b.km - a.km) * (t - a.t) / (b.t - a.t); }
   return lect[lect.length - 1].km;
 }
+// Última REVISIÓN (o alta) antes de t: base del periodo y del límite de KM (las lecturas sueltas, entregas y ajustes no la cambian; el mantenimiento nunca cuenta)
+const ultimaRevAntes = (placa, records, t) => lecturasDe(placa, records).filter(x => x.t <= t && ((x.r.tipo === 'lectura' && x.r.revision !== false) || x.r.tipo === 'alta')).pop() || null;
 function validarLectura(placa, records, t, km) {
   const lect = lecturasDe(placa, records);
   const prev = lect.filter(x => x.t <= t).pop();
@@ -2538,7 +2540,7 @@ function LecturaForm({ v, db, onClose, onSave, toast }) {
         <input inputMode="numeric" autoFocus={!esTactil()} value={km} onChange={e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold'} placeholder={String(v.kmActual)} />
       </Field>
       {val && val.error && <p className="text-red-700 font-semibold text-sm -mt-2">{val.error}</p>}
-      {val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">Recorrido desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): <b>{fmt(kmN - val.prev.km)} km</b>{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
+      {val && !val.error && val.prev && <p className="text-slate-700 text-sm -mt-2">{(() => { const ur = rev ? ultimaRevAntes(v.placa, db.records, t) : null; return ur ? <>Recorrido desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}): <b>{fmt(kmN - ur.km)} km</b>{ur.t !== val.prev.t ? <> · desde el último KM anotado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): {fmt(kmN - val.prev.km)} km</> : null}</> : <>Recorrido desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}): <b>{fmt(kmN - val.prev.km)} km</b></>; })()}{val.aviso && <span className="text-amber-700 font-semibold"> · se pedirá confirmación</span>}</p>}
       <FechaField value={fecha} onChange={setFecha} />
       <RevisionToggle value={rev} onChange={setRev} />
       {rev && v.diaRevision != null && v.diaRevision !== '' && !isNaN(t) && new Date(t).getDay() !== Number(v.diaRevision) && <p className="text-sm bg-amber-50 border border-amber-300 rounded-lg p-2 text-amber-900 -mt-2">Su día de revisión es <b>{DIAS_SEM[Number(v.diaRevision)].toLowerCase()}</b>; esta fecha es {DIAS_SEM[new Date(t).getDay()].toLowerCase()}. Se registrará como revisión fuera de día y el límite se calculará con los días reales.</p>}
@@ -2610,7 +2612,7 @@ function LecturaMasiva({ db, data, onClose, onSave, toast }) {
               <input inputMode="numeric" aria-label={'KM ' + v.placa} data-km-placa={v.placa} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setMarca(null); buscRef.current && buscRef.current.focus(); } }} value={km || ''} onChange={e => setVals({ ...vals, [v.placa]: e.target.value.replace(/\D/g, '') })} className={inputCls + ' sm:w-40 text-lg font-display font-extrabold text-right'} placeholder={String(v.kmActual)} />
             </div>
             {val && val.error && <p className="text-xs text-red-700 font-semibold mt-1">{val.error}</p>}
-            {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">+{fmt(Number(km) - val.prev.km)} km desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)}){val.aviso ? ' · inusual' : ''}</p>}
+            {val && !val.error && val.prev && <p className="text-xs text-slate-600 mt-1">{(() => { const ur = rev ? ultimaRevAntes(v.placa, db.records, t) : null; return ur ? <>+{fmt(Number(km) - ur.km)} km desde la última revisión ({fmt(ur.km)} km, {fCorta(ur.t)}){ur.t !== val.prev.t ? <> · +{fmt(Number(km) - val.prev.km)} desde el último KM anotado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</> : null}</> : <>+{fmt(Number(km) - val.prev.km)} km desde el último KM registrado ({fmt(val.prev.km)} km, {fCorta(val.prev.t)})</>; })()}{val.aviso ? ' · inusual' : ''}</p>}
             {rev && <button type="button" aria-expanded={!!abiertos[v.placa]} onClick={() => setAbiertos({ ...abiertos, [v.placa]: !abiertos[v.placa] })} className="mt-1 min-h-[40px] text-sm font-semibold text-[#a87a1c]">{abiertos[v.placa] ? '− Ocultar detalles' : conDet(v.placa) ? '+ Detalles (con datos: ' + (rvTexto(rvLimpio(detDe(v.placa).rv)) || 'observación') + ')' : '+ Detalles (combustible, papeletas, limpieza)'}</button>}
             {rev && abiertos[v.placa] && <div className="mt-2 pt-3 border-t border-slate-200"><DetallesRevision v={v} records={db.records} rv={detDe(v.placa).rv} setRv={x => { setDet({ ...det, [v.placa]: { ...detDe(v.placa), rv: x } }); setErr(''); }} nota={detDe(v.placa).nota} setNota={x => setDet({ ...det, [v.placa]: { ...detDe(v.placa), nota: x } })} toast={toast} /></div>}
           </div>
