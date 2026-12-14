@@ -40,10 +40,32 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .chrome{background:linear-gradient(180deg,#ffffff 0%,#e8e6e1 45%,#a8a59d 58%,#f4f2ec 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 </style>
 <style>body{padding-bottom:env(safe-area-inset-bottom)}</style>
+<style>
+/* Diseño 14 dic 2026 (guías impeccable, modo "operar"): Inter para trabajar, Exo 2 solo marca y placas; bordes finos; números alineados */
+/* impeccable · modo operar: una sola familia de letra para trabajar; Exo 2 solo en marca y placas */
+html .font-display{font-family:Inter,system-ui,sans-serif;letter-spacing:-.011em}
+html .font-brand,html .font-plate{font-family:'Exo 2',Inter,system-ui,sans-serif}
+.font-plate{border-width:2px!important}
+html h2.font-display.font-extrabold,html h3.font-display.font-extrabold,html p.font-display.font-extrabold{font-weight:650}
+body{font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;background:#f4f4f2}
+/* bordes finos y uniformes en todas las tarjetas, botones y campos */
+html .border-2{border-width:1px}
+html .border-slate-200{border-color:#e4e4e0}
+html .text-slate-400{color:#64748b}
+::selection{background:#ecc35e;color:#000}
+*{scrollbar-width:thin;scrollbar-color:#c9c5bb transparent}
+button,a{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
+button.bg-white:not(:disabled):hover{background:#fafaf9}
+button:not(:disabled):active{transform:translateY(1px)}
+input:focus,select:focus,textarea:focus{border-color:#a87a1c}
+/* celular: ningún texto se corta con "…"; si no entra, pasa a la siguiente línea */
+@media (max-width:639px){html .truncate{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}}
+@media (prefers-reduced-motion:reduce){button,a{transition:none}button:active{transform:none}}
+</style>
 </head>
 <body>
 <div id="root"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#e3b54a;font-family:Inter,sans-serif">Cargando Pajor Flota…</div></div>
-<script src="/app.js?v=da330c84c2"></script>
+<script src="/app.js?v=b310893aee"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}</script>
 </body>
 </html>
