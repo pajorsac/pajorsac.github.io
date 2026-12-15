@@ -821,15 +821,27 @@ const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 
 /* Evita que una placa (ABC-123) se parta en dos renglones dentro de un título */
 const sinCortarPlaca = t => typeof t !== 'string' ? t : t.split(/([A-Z0-9]{3}-[0-9]{3})/).map((x, i) => i % 2 ? <span key={i} className="nowrap">{x}</span> : x);
+// Formularios: Enter pasa a la siguiente casilla (como Tab). No actúa en cuadros de varias líneas ni donde la casilla ya usa Enter.
+const NO_AVANZA = /^(checkbox|radio|file|button|submit|reset|range|color)$/;
+function avanzarConEnter(e) {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+  const t = e.target; if (!(t.tagName === 'INPUT' && !NO_AVANZA.test(t.type)) && t.tagName !== 'SELECT') return;
+  const lista = [...e.currentTarget.querySelectorAll('input, select, textarea')].filter(x => !x.disabled && !x.readOnly && x.type !== 'hidden' && !NO_AVANZA.test(x.type) && x.offsetParent !== null && x.tabIndex >= 0);
+  const i = lista.indexOf(t); e.preventDefault();
+  const sig = i >= 0 ? lista[i + 1] : null;
+  if (sig) { sig.focus(); if (sig.select && sig.tagName === 'INPUT' && /^(text|search|tel|number|email|)$/.test(sig.type)) { try { sig.select(); } catch (x) {} } } else t.blur();
+}
+
 function Sheet({ title, onClose, children, icon: Icon }) {
+  const pressFuera = useRef(false); // se cierra solo si se presiona Y se suelta fuera del recuadro (no al seleccionar texto y soltar afuera)
   const cierreRef = useRef(onClose); cierreRef.current = onClose; // Esc usa siempre el onClose actual (no el del primer dibujo)
   useEffect(() => { const k = e => e.key === 'Escape' && cierreRef.current(); window.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, []);
   // Celular con teclado abierto: la ventana se ajusta a lo que se ve (si no, queda parte debajo del teclado y el desliz "pelea" entre la pantalla y la ventana)
   const [vv, setVv] = useState(null);
   useEffect(() => { const w = window.visualViewport; if (!w) return; const f = () => setVv(window.innerWidth < 640 && w.height < window.innerHeight - 80 ? { top: w.offsetTop, height: w.height } : null); w.addEventListener('resize', f); w.addEventListener('scroll', f); return () => { w.removeEventListener('resize', f); w.removeEventListener('scroll', f); }; }, []);
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" style={vv ? { top: vv.top, height: vv.height, bottom: 'auto' } : undefined} onClick={onClose}>
-      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" style={vv ? { maxHeight: vv.height } : undefined} onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/70 flex items-end sm:items-center justify-center overscroll-none" style={vv ? { top: vv.top, height: vv.height, bottom: 'auto' } : undefined} onPointerDown={e => { pressFuera.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && pressFuera.current) onClose(); pressFuera.current = false; }}>
+      <div className="sheet bg-white w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto overscroll-contain sm:rounded-2xl rounded-t-2xl" style={vv ? { maxHeight: vv.height } : undefined} onKeyDown={avanzarConEnter}>
         <div className="sticky top-0 bg-white z-10 flex items-center gap-3 px-4 py-3 border-b border-slate-200">
           {Icon && <Icon className="w-6 h-6 text-[#a87a1c]" />}
           <h2 className="font-display font-extrabold text-lg flex-1 min-w-0">{sinCortarPlaca(title)}</h2>
@@ -3975,7 +3987,7 @@ function FirmaPad({ onChange, alto = 170, valor = null, titulo = 'Firma' }) {
 function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
   useEffect(() => { document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = ''; }; }, []);
   return (
-    <div className="fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col" role="dialog" aria-modal="true" aria-label={titulo}>
+    <div className="fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={avanzarConEnter}>
       <div className="bg-black text-white border-b-2 border-[#c9962b] px-4 py-3 flex items-center gap-3">
         {placa ? <span className="shrink-0 nowrap rounded-md bg-white text-black border-2 border-zinc-300 px-2 py-0.5 font-display font-extrabold text-lg sm:text-xl tracking-wider leading-tight">{placa}</span> : <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />}
         <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-base sm:text-lg leading-tight line-clamp-2 sm:line-clamp-none sm:truncate">{sinCortarPlaca(titulo)}</h2>{sub && <p className={`${placa ? 'text-sm text-white font-semibold' : 'text-xs text-zinc-300'} truncate`}>{sub}</p>}</div>
