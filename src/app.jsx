@@ -999,6 +999,40 @@ function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = nul
   );
 }
 
+/* Corregir una placa mal escrita: se lleva todo su historial. No se permite si la unidad tiene contratos (el contrato lleva esa placa). */
+function CorregirPlacaBox({ v, onYes, onNo }) {
+  const [placa, setPlaca] = useState(''); const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const { pend } = useSync();
+  const si = async () => {
+    setErr(''); const nueva = normPlaca(placa);
+    if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(nueva)) return setErr('Escriba la placa correcta (6 letras o números, por ejemplo ABC-123).');
+    if (nueva === v.placa) return setErr('Es la misma placa.');
+    if (motivo.trim().length < 3) return setErr('Escriba el motivo de la corrección.');
+    if (!navigator.onLine || !sb) return setErr('Necesita internet para corregir la placa.');
+    if (pend) return setErr(`Hay ${pend} cambio(s) sin enviar. Espere a que se envíen y vuelva a intentarlo.`);
+    setBusy(true);
+    try {
+      const [vs, cs] = await Promise.all([sb.from('vehiculos').select('placa,activo,ficha'), sb.from('contratos').select('codigo').eq('placa', v.placa)]);
+      if (vs.error || cs.error) throw new Error('consulta');
+      const dup = buscarDuplicado(vs.data, { placa: nueva }); if (dup) { setBusy(false); return setErr(`${nueva}: ${dup}`); }
+      if ((cs.data || []).length) { setBusy(false); return setErr(`${v.placa} tiene contratos (${cs.data[0].codigo}). La placa de un vehículo con contrato no se cambia desde aquí: pídalo a Gerencia.`); }
+      await onYes(nueva, motivo.trim());
+    } catch (e) { setBusy(false); setErr('No se pudo corregir la placa. Revise su conexión e intente de nuevo.'); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+      <div role="alertdialog" aria-label={`Corregir placa ${v.placa}`} className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet max-h-[92dvh] overflow-y-auto">
+        <h3 className="font-display font-extrabold text-lg">Corregir placa {v.placa}</h3>
+        <p className="text-slate-700 text-sm">Úselo solo si la placa se escribió mal. La unidad se queda con todo: historial, fotos, documentos y semáforo. En el historial queda anotado el cambio.</p>
+        <label className="block text-sm font-semibold text-slate-700">Placa correcta<input value={placa} onChange={e => setPlaca(e.target.value.toUpperCase())} className={inputCls + ' mt-1 uppercase'} placeholder="ABC-123" autoCapitalize="characters" /></label>
+        <label className="block text-sm font-semibold text-slate-700">Motivo<input value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls + ' mt-1'} placeholder="Ej.: se escribió 588 en vez de 558" /></label>
+        {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
+        <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={onNo}>No, cancelar</Btn><Btn onClick={si} disabled={busy}>{busy ? 'Revisando…' : 'Sí, corregir'}</Btn></div>
+      </div>
+    </div>
+  );
+}
+
 /* Retirar un vehículo: motivo obligatorio (queda en su historial). Lista de retirados: en espera hasta ver qué muestra Cobranzas. No se puede con un contrato vigente. */
 const MOTIVOS_RETIRO = ['Venta', 'Pérdida total o siniestro', 'Robo', 'Devuelta al dueño', 'Otro'];
 function RetirarBox({ v, onYes, onNo }) {
@@ -1979,7 +2013,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
       {modal && modal.corregir && <CorregirKmForm v={v} db={db} rec={modal.corregir} onClose={close} onSave={(nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); }} />}
-      {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }} />}
+      {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }} onCorregirPlaca={async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); }} />}
     </div>
   );
 }
@@ -4894,10 +4928,10 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   );
 }
 
-function EditForm({ v, onClose, onSave, onDelete }) {
+function EditForm({ v, onClose, onSave, onDelete, onCorregirPlaca }) {
   const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
   const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
-  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false); const [motivoDocs, setMotivoDocs] = useState('');
+  const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [del, setDel] = useState(false); const [corPlaca, setCorPlaca] = useState(false); const [motivoDocs, setMotivoDocs] = useState('');
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const docsAtras = docsRetrocedidos(v.docs, f);
   const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
@@ -4970,7 +5004,9 @@ function EditForm({ v, onClose, onSave, onDelete }) {
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar cambios</Btn>
       <button onClick={() => setDel(true)} className="w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1"><Trash2 className="w-4 h-4" />Retirar vehículo de la flota</button>
+      {onCorregirPlaca && <button onClick={() => setCorPlaca(true)} className="w-full min-h-[44px] text-slate-700 font-semibold inline-flex items-center justify-center gap-1 underline">Corregir placa (si se escribió mal)</button>}
       {del && <RetirarBox v={v} onNo={() => setDel(false)} onYes={onDelete} />}
+      {corPlaca && <CorregirPlacaBox v={v} onNo={() => setCorPlaca(false)} onYes={onCorregirPlaca} />}
     </Sheet>
   );
 }
@@ -5270,6 +5306,13 @@ function App() {
     setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
     addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
     editVehicle: (placa, patch, desc, kmRec, extra) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}), ...(extra || {}) })] : d.records })),
+    // Corregir una placa mal escrita: se cambia en el servidor (registros y contratos la siguen por 'on update cascade') y luego aquí, sin cola.
+    corregirPlaca: async (vieja, nueva, motivo) => {
+      const { data, error } = await sb.from('vehiculos').update({ placa: nueva }).eq('placa', vieja).select('placa'); if (error) throw error; if (!data || !data.length) throw new Error('no se encontró la unidad');
+      const ren = x => x.placa === vieja ? { ...x, placa: nueva } : x;
+      setDb(d => ({ ...d, vehicles: d.vehicles.map(ren), records: d.records.map(ren), ...(Array.isArray(d.periodos) ? { periodos: d.periodos.map(ren) } : {}) }));
+      commit(d => ({ ...d, records: [...d.records, firma({ id: uid(), tipo: 'ajuste', placa: nueva, conductor: (d.vehicles.find(x => x.placa === nueva) || {}).conductor || '', fecha: new Date().toISOString(), descripcion: `Placa corregida: ${vieja} → ${nueva}. Motivo: ${motivo}`, placaCorregida: { antes: vieja, ahora: nueva, motivo } })] }));
+    },
     deleteVehicle: (placa, retiro) => commit(d => { const v = d.vehicles.find(x => x.placa === placa); const rec = retiro ? [firma({ id: uid(), tipo: 'ajuste', placa, conductor: v ? v.conductor : '', ...(v && v.kmActual ? { km: v.kmActual } : {}), fecha: new Date().toISOString(), descripcion: `Vehículo retirado de la flota: ${retiro.motivo}${retiro.nota ? ' · ' + retiro.nota : ''}`, retiro: { motivo: retiro.motivo, nota: retiro.nota || '', marca: v ? v.marca : '', modelo: v ? v.modelo : '' } })] : []; return { ...d, vehicles: d.vehicles.filter(x => x.placa !== placa), records: [...d.records, ...rec] }; }),
     salir: async () => { if (outbox.length && !window.__pjSalir) { window.__pjSalir = true; toast(`Hay ${outbox.length} cambio(s) sin enviar. Conéctese a internet antes de salir, o toque Salir otra vez.`); setTimeout(() => { window.__pjSalir = false; }, 6000); return; } outbox = []; saveOutbox(); cacheDel(CACHE_KEY); cacheDel(ACCESO_KEY); setDb(null); setAcceso(null); await sb.auth.signOut(); },
     clave: () => setClave(true),
