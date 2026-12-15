@@ -999,6 +999,37 @@ function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = nul
   );
 }
 
+/* Retirar un vehículo: motivo obligatorio (queda en su historial y en Más → Vehículos retirados). No se puede con un contrato vigente. */
+const MOTIVOS_RETIRO = ['Venta', 'Pérdida total o siniestro', 'Robo', 'Devuelta al dueño', 'Otro'];
+function RetirarBox({ v, onYes, onNo }) {
+  const [motivo, setMotivo] = useState(''); const [otro, setOtro] = useState(''); const [nota, setNota] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const si = async () => {
+    setErr('');
+    if (!motivo) return setErr('Elija el motivo del retiro.');
+    if (motivo === 'Otro' && otro.trim().length < 3) return setErr('Escriba el motivo del retiro.');
+    if (!navigator.onLine || !sb) return setErr('Necesita internet para retirar una unidad (se revisa que no tenga un contrato vigente).');
+    setBusy(true);
+    let r; try { r = await sb.from('contratos').select('codigo,estado').eq('placa', v.placa).eq('estado', 'firmado'); } catch (e) { r = { error: e }; }
+    setBusy(false);
+    if (r.error) return setErr('No se pudo revisar los contratos. Intente de nuevo con internet.');
+    if ((r.data || []).length) return setErr(`${v.placa} tiene un contrato vigente (${r.data[0].codigo}). Primero termine el contrato en la pestaña Contrato.`);
+    onYes({ motivo: motivo === 'Otro' ? otro.trim() : motivo, nota: nota.trim() });
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+      <div role="alertdialog" aria-label={`Retirar ${v.placa}`} className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet max-h-[92dvh] overflow-y-auto">
+        <div className="flex items-center gap-2 text-amber-700"><AlertTriangle className="w-6 h-6" /><h3 className="font-display font-extrabold text-lg">Retirar {v.placa}</h3></div>
+        <p className="text-slate-700 text-sm">La unidad dejará de aparecer en los paneles. Su historial se conserva y se puede ver en <b>Más → Vehículos retirados</b>. Ojo: una placa retirada ya no se puede volver a agregar.</p>
+        <label className="block text-sm font-semibold text-slate-700">Motivo del retiro<select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls + ' mt-1'}><option value="">Elija…</option>{MOTIVOS_RETIRO.map(m => <option key={m} value={m}>{m}</option>)}</select></label>
+        {motivo === 'Otro' && <label className="block text-sm font-semibold text-slate-700">¿Cuál?<input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls + ' mt-1'} placeholder="Escriba el motivo" /></label>}
+        <label className="block text-sm font-semibold text-slate-700">Detalle (opcional)<input value={nota} onChange={e => setNota(e.target.value)} className={inputCls + ' mt-1'} placeholder="Ej.: vendida al Sr. …, fecha de entrega …" /></label>
+        {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
+        <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={onNo}>No, cancelar</Btn><Btn onClick={si} disabled={busy}>{busy ? 'Revisando…' : 'Sí, retirar'}</Btn></div>
+      </div>
+    </div>
+  );
+}
+
 function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Corregir' }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
@@ -1544,6 +1575,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
 
         <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
 
+        <Retirados db={db} online={online} />
+
         {esGer && <FirmasDuenos db={db} toast={toast} />}
 
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
@@ -1938,7 +1971,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal && modal.responsable && <ResponsableForm v={v} db={db} rec={modal.responsable} onClose={close} onSave={(resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); }} />}
       {modal && modal.anular && <AnularForm v={v} db={db} rec={modal.anular} onClose={close} onSave={(motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); }} />}
       {modal && modal.corregir && <CorregirKmForm v={v} db={db} rec={modal.corregir} onClose={close} onSave={(nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); }} />}
-      {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={() => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); }} />}
+      {modal === 'editar' && <EditForm v={v} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }} />}
     </div>
   );
 }
@@ -2223,6 +2256,36 @@ function FirmaDuenoForm({ d, onClose, onDone }) {
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={guardar} disabled={busy}><Check className="w-5 h-5" />{busy ? 'Guardando…' : 'Guardar firma'}</Btn>
     </Sheet>
+  );
+}
+
+/* Vehículos retirados (activo=false): solo lectura, con motivo, fecha, quién y su historial. No cambia nada de los datos. */
+function Retirados({ db, online }) {
+  const [lista, setLista] = useState(null); const [err, setErr] = useState(''); const [abierta, setAbierta] = useState(null);
+  const cargar = async () => { setErr(''); if (!sb) return; let r; try { r = await sb.from('vehiculos').select('placa,marca,modelo,anio,color,conductor,updated_at,actualizado_por').eq('activo', false).order('placa'); } catch (e) { r = { error: e }; } if (r.error) setErr('No se pudo consultar los vehículos retirados.'); else setLista(r.data || []); };
+  useEffect(() => { if (online) cargar(); }, [online]);
+  const recs = db.records || [];
+  const retiroDe = placa => recs.filter(r => r.placa === placa && r.tipo === 'ajuste' && r.retiro).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))[0];
+  const filas = (lista || []).map(x => { const rt = retiroDe(x.placa); return { ...x, rt, cuando: rt ? rt.fecha : x.updated_at }; }).sort((a, b) => new Date(b.cuando || 0) - new Date(a.cuando || 0));
+  return (
+    <section aria-label="Vehículos retirados" className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Trash2 className="w-5 h-5 text-[#a87a1c]" />Vehículos retirados{lista ? ` (${lista.length})` : ''}</h2>{lista && <button onClick={cargar} className="min-h-[44px] px-2 text-sm font-semibold underline">Actualizar</button>}</div>
+      {!online && !lista && <p className="text-sm text-slate-600">Necesita conexión a internet para ver la lista.</p>}
+      {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
+      {online && !lista && !err && <p className="text-sm text-slate-500">Consultando…</p>}
+      {lista && !lista.length && <p className="text-sm text-slate-600">No hay vehículos retirados.</p>}
+      {filas.length > 0 && <ul className="space-y-2">{filas.map(x => {
+        const hist = abierta === x.placa ? recs.filter(r => r.placa === x.placa).map((r, i) => ({ r, i })).sort((a, b) => new Date(b.r.fecha) - new Date(a.r.fecha) || b.i - a.i).map(o => o.r) : null;
+        return <li key={x.placa} className="rounded-xl border border-slate-200 p-3 space-y-1">
+          <div className="flex items-start justify-between gap-2 flex-wrap"><Plate placa={x.placa} /><span className="text-sm text-slate-600">{[x.marca, x.modelo, x.anio].filter(Boolean).join(' ')}{x.color ? ' · ' + x.color : ''}</span></div>
+          <p className="text-sm"><b>Motivo:</b> {x.rt ? x.rt.retiro.motivo : <span className="text-slate-500">sin motivo registrado (retirada antes de pedir motivo)</span>}{x.rt && x.rt.retiro.nota ? ' · ' + x.rt.retiro.nota : ''}</p>
+          <p className="text-xs text-slate-500">{x.cuando ? (x.rt ? 'Retirada el ' : 'Último cambio ') + fCorta(x.cuando) : ''}{x.rt && x.rt.registradoPor ? ' · por ' + aUsuario(x.rt.registradoPor) : !x.rt && x.actualizado_por ? ' · por ' + aUsuario(x.actualizado_por) : ''}{x.conductor ? ' · último conductor: ' + x.conductor : ''}</p>
+          <button onClick={() => setAbierta(abierta === x.placa ? null : x.placa)} aria-expanded={abierta === x.placa} className="min-h-[44px] text-sm font-semibold underline">{abierta === x.placa ? 'Ocultar historial' : 'Ver historial'}</button>
+          {hist && (hist.length ? <ul className="space-y-1 border-t border-slate-100 pt-2">{hist.map(r => <li key={r.id} className={`text-xs ${r.anulado ? 'line-through text-slate-400' : 'text-slate-700'}`}><b>{fCorta(r.fecha)}</b> · {TIPO_LABEL[r.tipo] || r.tipo} · {detalle(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}{regTxt(r)}</li>)}</ul> : <p className="text-xs text-slate-500">Sin registros.</p>)}
+        </li>;
+      })}</ul>}
+      <p className="text-xs text-slate-500">Solo consulta. Si una unidad se retiró por error, pida que la reactiven.</p>
+    </section>
   );
 }
 
@@ -4906,7 +4969,7 @@ function EditForm({ v, onClose, onSave, onDelete }) {
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar cambios</Btn>
       <button onClick={() => setDel(true)} className="w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1"><Trash2 className="w-4 h-4" />Retirar vehículo de la flota</button>
-      {del && <ConfirmBox title={`Retirar ${v.placa}`} text="La unidad dejará de aparecer en los paneles. Sus registros se conservan en la exportación a Excel. Ojo: una placa retirada ya no se puede volver a agregar." yes="Sí, retirar" no="No, cancelar" onNo={() => setDel(false)} onYes={onDelete} />}
+      {del && <RetirarBox v={v} onNo={() => setDel(false)} onYes={onDelete} />}
     </Sheet>
   );
 }
@@ -5206,7 +5269,7 @@ function App() {
     setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
     addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
     editVehicle: (placa, patch, desc, kmRec, extra) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}), ...(extra || {}) })] : d.records })),
-    deleteVehicle: placa => commit(d => ({ ...d, vehicles: d.vehicles.filter(v => v.placa !== placa) })),
+    deleteVehicle: (placa, retiro) => commit(d => { const v = d.vehicles.find(x => x.placa === placa); const rec = retiro ? [firma({ id: uid(), tipo: 'ajuste', placa, conductor: v ? v.conductor : '', ...(v && v.kmActual ? { km: v.kmActual } : {}), fecha: new Date().toISOString(), descripcion: `Vehículo retirado de la flota: ${retiro.motivo}${retiro.nota ? ' · ' + retiro.nota : ''}`, retiro: { motivo: retiro.motivo, nota: retiro.nota || '', marca: v ? v.marca : '', modelo: v ? v.modelo : '' } })] : []; return { ...d, vehicles: d.vehicles.filter(x => x.placa !== placa), records: [...d.records, ...rec] }; }),
     salir: async () => { if (outbox.length && !window.__pjSalir) { window.__pjSalir = true; toast(`Hay ${outbox.length} cambio(s) sin enviar. Conéctese a internet antes de salir, o toque Salir otra vez.`); setTimeout(() => { window.__pjSalir = false; }, 6000); return; } outbox = []; saveOutbox(); cacheDel(CACHE_KEY); cacheDel(ACCESO_KEY); setDb(null); setAcceso(null); await sb.auth.signOut(); },
     clave: () => setClave(true),
   };
