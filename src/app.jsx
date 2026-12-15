@@ -1909,6 +1909,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
             })}
           </div>
         </section>
+        <OtrosTrabajos v={v} a={a} onVerTodos={() => cambiarVtab('historial')} />
         <GaleriaFotos v={v} esGer={esGer} onAbrir={setVerFoto} />
         </div>
         </div>}
@@ -2723,6 +2724,33 @@ const buscarParecidos = (texto, v) => {
 };
 // Tipo de costo de un mantenimiento (11 dic 2026, pedido del Sr. Oscar)
 const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)']];
+// 15 dic 2026: trabajos SIN frecuencia (no están en el semáforo) a la vista en la ficha, con su detalle, sin ir al historial
+const OTROS_MAX = 6;
+function OtrosTrabajos({ v, a, onVerTodos }) {
+  // misma fecha y hora: el registrado después va primero
+  const lista = a.recs.map((r, i) => [r, i]).filter(([r]) => r.tipo === 'mantenimiento' && !r.piezaKey && !r.docKey).sort((x, y) => (new Date(y[0].fecha) - new Date(x[0].fecha)) || (y[1] - x[1])).map(x => x[0]);
+  if (!lista.length) return null;
+  const ver = lista.slice(0, OTROS_MAX);
+  const montos = r => { const p = ['producto', 'ambos'].includes(r.costoTipo) ? Number(r.costoProducto) || 0 : null, sv = ['servicio', 'ambos'].includes(r.costoTipo) ? Number(r.costoServicio) || 0 : null;
+    return [soles(r.costo), p != null && sv != null ? `producto ${soles(p)} · servicio ${soles(sv)}` : p != null ? 'producto' : sv != null ? 'servicio' : ''].filter(Boolean).join(' · '); };
+  return (
+    <section aria-label="Otros trabajos">
+      <h3 className="font-display font-extrabold text-lg mb-1 flex items-center gap-2"><Wrench className="w-5 h-5 text-[#a87a1c]" />Otros trabajos <span className="text-sm font-normal text-slate-500">sin frecuencia</span></h3>
+      <p className="text-xs text-slate-600 mb-2">Trabajos que no tienen control de cambio (no salen en el semáforo). Los más recientes primero.</p>
+      <div className="rounded-2xl border-2 border-slate-200 bg-white divide-y divide-slate-200">
+        {ver.map(r => { const hace = typeof r.km === 'number' && r.km > 0 && v.kmActual >= r.km ? v.kmActual - r.km : null; const det = (r.descripcion || '').trim(); const extra = det && norm(det) !== norm(r.pieza || '') ? (det.startsWith(r.pieza || '\u0000') ? det.slice((r.pieza || '').length).replace(/^[\s\n:·-]+/, '') : det) : '';
+          return (
+            <div key={r.id} className="p-3" data-otro-trabajo={r.id}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"><p className="font-bold">{r.pieza || 'Sin detalle'}{r.posicion ? ` (${r.posicion})` : ''}</p><p className="text-sm font-semibold nowrap">{montos(r)}</p></div>
+              {extra && <p className="text-sm text-slate-700 whitespace-pre-line">{extra}</p>}
+              <p className="text-xs text-slate-600 mt-0.5">{fCorta(r.fecha)}{typeof r.km === 'number' && r.km > 0 ? ` · ${fmt(r.km)} km` : ''}{hace != null ? ` (hace ${fmt(hace)} km)` : ''}{r.categoria ? ' · ' + r.categoria : ''}{r.taller ? ' · ' + r.taller : ''}{r.estado && !['registrado', 'aprobado'].includes(r.estado) ? ' · ' + r.estado : ''}</p>
+            </div>
+          ); })}
+      </div>
+      {lista.length > OTROS_MAX && <button type="button" onClick={onVerTodos} className="mt-2 min-h-[44px] text-sm font-semibold text-[#a87a1c]">Ver todos ({lista.length}) en el Historial</button>}
+    </section>
+  );
+}
 const costoTipoTxt = r => r.costoTipo ? (COSTO_TIPOS.find(x => x[0] === r.costoTipo) || [, ''])[1] : 'Sin desglose';
 function MantForm({ v, onClose, onSave }) {
   const cats = Object.keys(CATEGORIAS);
@@ -2732,6 +2760,7 @@ function MantForm({ v, onClose, onSave }) {
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [costoTipo, setCostoTipo] = useState(''); const [cProd, setCProd] = useState(''); const [cServ, setCServ] = useState('');
   const [aplica, setAplica] = useState(false); const [ctrl, setCtrl] = useState(''); const [ctrlNuevo, setCtrlNuevo] = useState('');
+  const [preg, setPreg] = useState(false); // 15 dic 2026: al guardar sin "Aplica frecuencia" un trabajo que parece de un control, se pregunta
   const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
   const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
   const [freq, setFreq] = useState(''); const [tN, setTN] = useState(''); const [tU, setTU] = useState('meses');
@@ -2747,7 +2776,7 @@ function MantForm({ v, onClose, onSave }) {
   // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
   const sug = !aplica ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
   const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl]) elegirCtrl(''); };
-  const submit = () => {
+  const submit = sinReiniciar => {
     const kmN = Number(km); const t = new Date(fecha).getTime(); const det = desc.trim();
     if (!det) return setErr('Escriba el detalle: qué se hizo o qué pieza se cambió.');
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
@@ -2757,6 +2786,7 @@ function MantForm({ v, onClose, onSave }) {
     if (!costoTipo) return setErr('Elija si el costo es del producto, del servicio o de ambos.');
     if ((costoTipo === 'producto' || costoTipo === 'ambos') && (cProd === '' || isNaN(Number(cProd)))) return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
     if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ)))) return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
+    if (!aplica && sug.length && sinReiniciar !== true) { setPreg(true); setErr(''); return; }
     let key = null, nombre = det.split('\n')[0].trim().slice(0, 80);
     if (aplica) {
       if (!ctrl) return setErr('Elija qué control reinicia este trabajo.');
@@ -2775,7 +2805,7 @@ function MantForm({ v, onClose, onSave }) {
         <div className="grid grid-cols-2 gap-2">{cats.map(c => { const I = CAT_ICON[c] || Wrench; return <button key={c} type="button" onClick={() => changeCat(c)} className={`min-h-[56px] rounded-xl px-2 text-sm font-semibold border-2 text-left flex items-center gap-2 ${cat === c ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}><I className={`w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}`} /><span className="min-w-0 leading-tight">{c.replace(/\//g, '/​')}</span></button>; })}</div>
         {cat === 'Documentos/Carrocería/Auxilio' && <p className="text-xs text-slate-500 mt-1">Para renovar SOAT, revisión técnica, gas o cilindro use el botón "Actualizar" de cada documento en la ficha.</p>}
       </div>
-      <Field label="Detalle (qué se hizo)" hint="La primera línea es el nombre que se verá en el historial."><textarea aria-label="Detalle" value={desc} onChange={e => { setDesc(e.target.value); setErr(''); }} rows={3} className={inputCls + ' py-2'} placeholder="Ej.: Cambio de bujías (4) marca NGK" /></Field>
+      <Field label="Detalle (qué se hizo)" hint="La primera línea es el nombre que se verá en el historial."><textarea aria-label="Detalle" value={desc} onChange={e => { setDesc(e.target.value); setErr(''); setPreg(false); }} rows={3} className={inputCls + ' py-2'} placeholder="Ej.: Cambio de bujías (4) marca NGK" /></Field>
       {sug.length > 0 && (
         <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="status">
           <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Este trabajo tiene control de frecuencia?</p>
@@ -2836,7 +2866,16 @@ function MantForm({ v, onClose, onSave }) {
         <span><b>Es un presupuesto por aprobar</b><span className="block text-sm text-slate-600">Queda pendiente en el panel. El contador se reinicia solo cuando se apruebe.</span></span>
       </label>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" variant={solicitar ? 'dark' : 'primary'} onClick={submit}>{solicitar ? <><Send className="w-5 h-5" />Guardar como presupuesto</> : <><Check className="w-5 h-5" />Guardar mantenimiento</>}</Btn>
+      {preg && sug.length > 0 && !aplica && (
+        <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-red-950" role="alertdialog" aria-label="¿Reinicia su control?">
+          <p className="font-bold">Parece un cambio de {sug.map(x => x.label).join(' o ')}. ¿Reinicia su control?</p>
+          <p className="text-sm mt-0.5">Si no lo reinicia, el semáforo mecánico seguirá contando desde el cambio anterior.</p>
+          <div className="mt-2 grid gap-2">
+            {sug.map(x => <Btn key={x.tipo + x.key} variant="green" className="w-full" onClick={() => { setPreg(false); setAplica(true); if (x.tipo === 'lista' && !(v.componentes || {})[x.key]) setCat(x.cat); elegirCtrl(x.key); setErr('Revise cada cuántos km y pulse Guardar mantenimiento.'); }}>Sí, reiniciar {x.label}</Btn>)}
+            <Btn variant="ghost" className="w-full" onClick={() => { setPreg(false); submit(true); }}>No, guardar sin reiniciar</Btn>
+          </div>
+        </div>)}
+      <Btn className="w-full text-lg" variant={solicitar ? 'dark' : 'primary'} onClick={() => submit()}>{solicitar ? <><Send className="w-5 h-5" />Guardar como presupuesto</> : <><Check className="w-5 h-5" />Guardar mantenimiento</>}</Btn>
     </Sheet>
   );
 }
@@ -4982,7 +5021,8 @@ function AltaForm({ db, onClose, onSave }) {
     }
     const km = Number(f.km); const hoy = new Date().toISOString();
     onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
-      componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
+      // 15 dic 2026: sin controles de ejemplo (antes se creaban 5 como "recién cambiados" con datos falsos); se agregan con el primer mantenimiento o desde Editar
+      componentes: {} });
   };
   return (
     <Sheet title="Agregar vehículo" onClose={onClose} icon={Car}>
