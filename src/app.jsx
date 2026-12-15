@@ -999,7 +999,7 @@ function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = nul
   );
 }
 
-/* Retirar un vehículo: motivo obligatorio (queda en su historial y en Más → Vehículos retirados). No se puede con un contrato vigente. */
+/* Retirar un vehículo: motivo obligatorio (queda en su historial). Lista de retirados: en espera hasta ver qué muestra Cobranzas. No se puede con un contrato vigente. */
 const MOTIVOS_RETIRO = ['Venta', 'Pérdida total o siniestro', 'Robo', 'Devuelta al dueño', 'Otro'];
 function RetirarBox({ v, onYes, onNo }) {
   const [motivo, setMotivo] = useState(''); const [otro, setOtro] = useState(''); const [nota, setNota] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -1019,7 +1019,7 @@ function RetirarBox({ v, onYes, onNo }) {
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div role="alertdialog" aria-label={`Retirar ${v.placa}`} className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center gap-2 text-amber-700"><AlertTriangle className="w-6 h-6" /><h3 className="font-display font-extrabold text-lg">Retirar {v.placa}</h3></div>
-        <p className="text-slate-700 text-sm">La unidad dejará de aparecer en los paneles. Su historial se conserva y se puede ver en <b>Más → Vehículos retirados</b>. Ojo: una placa retirada ya no se puede volver a agregar.</p>
+        <p className="text-slate-700 text-sm">La unidad dejará de aparecer en los paneles. Su historial se conserva (también en el reporte Excel) y el motivo queda anotado. Ojo: una placa retirada ya no se puede volver a agregar.</p>
         <label className="block text-sm font-semibold text-slate-700">Motivo del retiro<select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls + ' mt-1'}><option value="">Elija…</option>{MOTIVOS_RETIRO.map(m => <option key={m} value={m}>{m}</option>)}</select></label>
         {motivo === 'Otro' && <label className="block text-sm font-semibold text-slate-700">¿Cuál?<input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls + ' mt-1'} placeholder="Escriba el motivo" /></label>}
         <label className="block text-sm font-semibold text-slate-700">Detalle (opcional)<input value={nota} onChange={e => setNota(e.target.value)} className={inputCls + ' mt-1'} placeholder="Ej.: vendida al Sr. …, fecha de entrega …" /></label>
@@ -1574,8 +1574,6 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
         </section>
 
         <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
-
-        <Retirados db={db} online={online} />
 
         {esGer && <FirmasDuenos db={db} toast={toast} />}
 
@@ -2266,36 +2264,6 @@ function FirmaDuenoForm({ d, onClose, onDone }) {
       {err && <p className="text-red-700 font-semibold">{err}</p>}
       <Btn className="w-full text-lg" onClick={guardar} disabled={busy}><Check className="w-5 h-5" />{busy ? 'Guardando…' : 'Guardar firma'}</Btn>
     </Sheet>
-  );
-}
-
-/* Vehículos retirados (activo=false): solo lectura, con motivo, fecha, quién y su historial. No cambia nada de los datos. */
-function Retirados({ db, online }) {
-  const [lista, setLista] = useState(null); const [err, setErr] = useState(''); const [abierta, setAbierta] = useState(null);
-  const cargar = async () => { setErr(''); if (!sb) return; let r; try { r = await sb.from('vehiculos').select('placa,marca,modelo,anio,color,conductor,updated_at,actualizado_por').eq('activo', false).order('placa'); } catch (e) { r = { error: e }; } if (r.error) setErr('No se pudo consultar los vehículos retirados.'); else setLista(r.data || []); };
-  useEffect(() => { if (online) cargar(); }, [online]);
-  const recs = db.records || [];
-  const retiroDe = placa => recs.filter(r => r.placa === placa && r.tipo === 'ajuste' && r.retiro).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))[0];
-  const filas = (lista || []).map(x => { const rt = retiroDe(x.placa); return { ...x, rt, cuando: rt ? rt.fecha : x.updated_at }; }).sort((a, b) => new Date(b.cuando || 0) - new Date(a.cuando || 0));
-  return (
-    <section aria-label="Vehículos retirados" className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Trash2 className="w-5 h-5 text-[#a87a1c]" />Vehículos retirados{lista ? ` (${lista.length})` : ''}</h2>{lista && <button onClick={cargar} className="min-h-[44px] px-2 text-sm font-semibold underline">Actualizar</button>}</div>
-      {!online && !lista && <p className="text-sm text-slate-600">Necesita conexión a internet para ver la lista.</p>}
-      {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
-      {online && !lista && !err && <p className="text-sm text-slate-500">Consultando…</p>}
-      {lista && !lista.length && <p className="text-sm text-slate-600">No hay vehículos retirados.</p>}
-      {filas.length > 0 && <ul className="space-y-2">{filas.map(x => {
-        const hist = abierta === x.placa ? recs.filter(r => r.placa === x.placa).map((r, i) => ({ r, i })).sort((a, b) => new Date(b.r.fecha) - new Date(a.r.fecha) || b.i - a.i).map(o => o.r) : null;
-        return <li key={x.placa} className="rounded-xl border border-slate-200 p-3 space-y-1">
-          <div className="flex items-start justify-between gap-2 flex-wrap"><Plate placa={x.placa} /><span className="text-sm text-slate-600">{[x.marca, x.modelo, x.anio].filter(Boolean).join(' ')}{x.color ? ' · ' + x.color : ''}</span></div>
-          <p className="text-sm"><b>Motivo:</b> {x.rt ? x.rt.retiro.motivo : <span className="text-slate-500">sin motivo registrado (retirada antes de pedir motivo)</span>}{x.rt && x.rt.retiro.nota ? ' · ' + x.rt.retiro.nota : ''}</p>
-          <p className="text-xs text-slate-500">{x.cuando ? (x.rt ? 'Retirada el ' : 'Último cambio ') + fCorta(x.cuando) : ''}{x.rt && x.rt.registradoPor ? ' · por ' + aUsuario(x.rt.registradoPor) : !x.rt && x.actualizado_por ? ' · por ' + aUsuario(x.actualizado_por) : ''}{x.conductor ? ' · último conductor: ' + x.conductor : ''}</p>
-          <button onClick={() => setAbierta(abierta === x.placa ? null : x.placa)} aria-expanded={abierta === x.placa} className="min-h-[44px] text-sm font-semibold underline">{abierta === x.placa ? 'Ocultar historial' : 'Ver historial'}</button>
-          {hist && (hist.length ? <ul className="space-y-1 border-t border-slate-100 pt-2">{hist.map(r => <li key={r.id} className={`text-xs ${r.anulado ? 'line-through text-slate-400' : 'text-slate-700'}`}><b>{fCorta(r.fecha)}</b> · {TIPO_LABEL[r.tipo] || r.tipo} · {detalle(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}{regTxt(r)}</li>)}</ul> : <p className="text-xs text-slate-500">Sin registros.</p>)}
-        </li>;
-      })}</ul>}
-      <p className="text-xs text-slate-500">Solo consulta. Si una unidad se retiró por error, pida que la reactiven.</p>
-    </section>
   );
 }
 
