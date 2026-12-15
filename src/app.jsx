@@ -2243,7 +2243,7 @@ function FechasCorte({ acceso, online, toast }) {
       </div>}
       {x && !x.falla && <div className="flex flex-wrap items-end gap-2">
         <Field label="Agregar fecha de corte"><input type="date" aria-label="Nueva fecha de corte" min={hoy} value={nueva} onChange={e => setNueva(e.target.value)} className={inputCls} /></Field>
-        <Btn disabled={busy || !esISO(nueva) || nueva < hoy || fechas.includes(nueva)} onClick={() => guardar([...fechas, nueva])}>{busy ? 'Guardando…' : 'Agregar'}</Btn>
+        <Btn disabled={busy || !esISO(nueva) || nueva < hoy || fechas.includes(nueva)} onClick={() => guardar([...fechas, nueva])}>{busy ? 'Guardando…' : 'Agregar fecha'}</Btn>
       </div>}
       {x && x.por && <p className="text-xs text-slate-500">Último cambio: {x.por}{x.en ? ' · ' + fCorta(x.en) : ''}{x.sinRed ? ' (sin conexión: se muestran las últimas guardadas)' : ''}</p>}
       {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
