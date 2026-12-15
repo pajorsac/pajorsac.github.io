@@ -1834,7 +1834,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
   const [pedirTerminar, setPedirTerminar] = useState(false);
   // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
-  const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]);
+  const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
   const bajo = useBajo(190);
   if (!v) return null;
   const close = () => setModal(null);
@@ -3183,7 +3183,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   if (modo === 'devolucion' && !ini.modo && ctVigente) return (
     <Sheet title={`Devolución · ${v.placa}`} onClose={onClose} icon={ArrowLeftRight}>
       <div role="note" className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950">
-        <p className="font-semibold">{ctVigente.conductor} tiene el contrato {ctVigente.codigo} vigente.</p>
+        <p className="font-semibold">{ctVigente.conductor} tiene el contrato {ctVigente.codigo} {ctVigente.fin < fechaISO(new Date()) ? 'vencido, pero sin terminar' : 'vigente'}.</p>
         <p className="text-sm mt-1">Para recibir la unidad use <b>«El conductor deja la unidad»</b>: ahí se indica el motivo y luego se abre esta misma checklist. <b>El contrato se termina recién al guardar la checklist.</b></p>
       </div>
       <Btn className="w-full" onClick={onIrTerminar}><FileText className="w-5 h-5" />Ir a «El conductor deja la unidad»</Btn>
@@ -4258,7 +4258,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
   };
   return (
     <Sheet title={`Terminar contrato · ${v.placa}`} onClose={onClose} icon={FileText}>
-      <p className="text-sm text-slate-700">Use esto cuando <b>{ct.conductor}</b> deja la unidad antes del {fCorta(ct.fin + 'T12:00')}. El contrato <b>no se borra</b>: queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo.</p>
+      <p className="text-sm text-slate-700">{ct.fin < hoy ? <>El contrato de <b>{ct.conductor}</b> venció el {fCorta(ct.fin + 'T12:00')} sin renovarse. Use esto cuando entrega la unidad.</> : <>Use esto cuando <b>{ct.conductor}</b> deja la unidad antes del {fCorta(ct.fin + 'T12:00')}.</>} El contrato <b>no se borra</b>: queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo.</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Fecha en que dejó la unidad"><input type="date" value={fecha} max={hoy} min={ct.inicio} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
         <Field label="KM al devolverla"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
@@ -4432,7 +4432,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
   const mios = (contratos || []).filter(c => c.placa === v.placa).sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')) || String(b.created_at).localeCompare(String(a.created_at)));
   const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
   const ultimoFirmado = mios.find(c => c.estado === 'firmado' || c.estado === 'terminado');
-  useEffect(() => { if (!abrirTerminar) return; onTerminarAbierto && onTerminarAbierto(); if (vigente) { if (online) setTerminar(vigente); else toast('Necesita conexión a internet.'); } }, [abrirTerminar]);
+  useEffect(() => { if (!abrirTerminar) return; onTerminarAbierto && onTerminarAbierto(); const aT = vigente || (ultimoFirmado && ultimoFirmado.estado === 'firmado' ? ultimoFirmado : null); if (aT) { if (online) setTerminar(aT); else toast('Necesita conexión a internet.'); } }, [abrirTerminar]);
   const yaDevolvioDe = ct => (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ct.conductor) && dayKey(r.fecha) >= ct.inicio);
   const borradores = mios.filter(c => c.estado === 'borrador');
   const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
@@ -4474,7 +4474,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
                 <button onClick={() => online ? setTerminar(vigente) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button>
               </div>
             </div>
-          ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">{ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`}</p>}{ultimoFirmado && ultimoFirmado.estado === 'firmado' && <button onClick={() => nuevo(ultimoFirmado)} className="mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button>}</div>}
+          ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">{ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`}</p>}{ultimoFirmado && ultimoFirmado.estado === 'firmado' && <div className="mt-2 flex flex-wrap gap-2"><button onClick={() => nuevo(ultimoFirmado)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button><button onClick={() => online ? setTerminar(ultimoFirmado) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button></div>}</div>}
           <Btn className="w-full" onClick={() => nuevo(null)}><Plus className="w-5 h-5" />Nuevo contrato (nuevo conductor)</Btn>
           {!vigente && puedeRegistrarAnterior(v.placa, contratos) && <button onClick={() => online ? setAnterior(true) : toast('Necesita conexión a internet.')} className="w-full min-h-[48px] px-3 rounded-xl bg-white border-2 border-[#c9962b] text-[#7a5612] font-semibold text-sm inline-flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Registrar contrato anterior (firmado en papel)</button>}
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
