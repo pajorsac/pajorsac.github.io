@@ -3104,7 +3104,20 @@
                     sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => { }); toast(obj ? 'Foto guardada' : 'Foto quitada'); } }),
             modal && modal.responsable && React.createElement(ResponsableForm, { v: v, db: db, rec: modal.responsable, onClose: close, onSave: (resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); } }),
             modal && modal.anular && React.createElement(AnularForm, { v: v, db: db, rec: modal.anular, onClose: close, onSave: (motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); } }),
-            modal && modal.corregir && React.createElement(CorregirKmForm, { v: v, db: db, rec: modal.corregir, onClose: close, onSave: (nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); } }),
+            modal && modal.corregir && (() => {
+                const rc = modal.corregir;
+                const ok = (nuevo, motivo) => { api.corregirRegistro(rc, nuevo, motivo); if (nuevo.tipo === 'lectura' && nuevo.rv && nuevo.rv.papeletas === 'tiene' && !(rc.rv && rc.rv.papeletas === 'tiene')) {
+                    setModal('pap');
+                    toast('Corrección guardada. Ahora registre la papeleta.');
+                }
+                else {
+                    close();
+                    toast('Corrección guardada');
+                } };
+                return rc.tipo === 'lectura' ? React.createElement(LecturaForm, { v: v, db: db, rec: rc, toast: toast, onClose: close, onSave: ok })
+                    : rc.tipo === 'mantenimiento' ? React.createElement(MantForm, { v: v, rec: rc, onClose: close, onSave: ok })
+                        : React.createElement(CombForm, { v: v, a: a, db: db, rec: rc, onClose: close, onSave: ok });
+            })(),
             modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }, onCorregirPlaca: async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); } })));
     }
     const ActionBtn = ({ icon: I, title, sub, onClick, hot }) => (React.createElement("button", { onClick: onClick, className: `min-h-[104px] rounded-2xl p-3 text-left flex flex-col justify-between border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900'}` },
@@ -4021,7 +4034,7 @@
                 React.createElement("div", { className: "flex-1 min-w-0" },
                     React.createElement("div", { className: "flex flex-wrap items-center gap-x-2 gap-y-1" },
                         React.createElement("p", { className: `font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}` }, r.tipo === 'mantenimiento' ? r.pieza : r.tipo === 'entrega' && r.modo === 'devolucion' ? 'Devolución de la unidad' : TIPO_LABEL[r.tipo]),
-                        r.anulado && React.createElement("span", { className: "nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800" }, "Anulado"),
+                        r.anulado && React.createElement("span", { className: `nowrap text-xs font-bold px-2 py-0.5 rounded-full ${r.anulado.reemplazo ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-800'}` }, corregidoTxt(r)),
                         est && React.createElement(Pill, { estado: est[0] }, est[1]),
                         extra && React.createElement("span", { className: "text-xs text-[#a87a1c]" }, open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle')),
                     React.createElement("p", { className: `text-sm ${r.anulado ? 'line-through text-slate-500' : 'text-slate-700'}` }, detalle(r)),
@@ -4030,14 +4043,16 @@
                         r.conductor ? ' · ' + r.conductor : '',
                         r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : '',
                         regTxt(r)),
-                    r.anulado && React.createElement("p", { className: "text-xs text-red-800 mt-1" },
-                        "Anulado por ",
+                    r.anulado && React.createElement("p", { className: `text-xs mt-1 ${r.anulado.reemplazo ? 'text-amber-900' : 'text-red-800'}` },
+                        corregidoTxt(r),
+                        " por ",
                         aUsuario(r.anulado.por),
                         " el ",
                         fLarga(r.anulado.en),
                         " \u00B7 ",
                         React.createElement("b", null, r.anulado.motivo),
-                        r.anulado.reemplazo ? ' · se registró el dato corregido' : ''))),
+                        r.anulado.reemplazo ? ' · el dato correcto está en el registro nuevo' : ''),
+                    !r.anulado && r.corrigeA && React.createElement("p", { className: "text-xs text-amber-900 mt-1" }, "Registro corregido (reemplaza a uno anterior)"))),
             open && (React.createElement("div", { className: "px-3 pb-3 space-y-2 text-sm" },
                 r.tipo === 'mantenimiento' && r.descripcion && React.createElement("p", { className: "text-slate-700" }, r.descripcion),
                 extraUI,
@@ -4045,9 +4060,9 @@
                     r.foto && React.createElement("img", { src: r.foto, alt: "Foto", className: "w-28 h-28 object-cover rounded-lg border" }),
                     r.firma && React.createElement("img", { src: r.firma, alt: "Firma", className: "h-28 rounded-lg border bg-white" })),
                 puedeGer && React.createElement("div", { className: "flex flex-wrap gap-2 pt-1 border-t border-slate-100" },
-                    r.tipo === 'lectura' && onCorregir && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onCorregir(r) },
-                        React.createElement(Gauge, { className: "w-5 h-5" }),
-                        "Corregir KM"),
+                    sePuedeCorregir(r) && onCorregir && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onCorregir(r) },
+                        React.createElement(PenLine, { className: "w-5 h-5" }),
+                        "Corregir"),
                     (r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onResponsable(r) },
                         React.createElement(Users, { className: "w-5 h-5" }),
                         "Cambiar responsable"),
@@ -4056,7 +4071,24 @@
                         "Anular registro"))))));
     }
     const MOTIVOS_ANULAR = ['Registrado por error', 'Duplicado', 'Vehículo equivocado', 'Dato incorrecto'];
-    const MOTIVOS_KM = ['No coincide con la foto del odómetro', 'Error de digitación', 'KM estimado: se reemplaza por el real'];
+    // Corregir (15 dic 2026): el registro original queda tachado como "Corregido" (anulado con reemplazo) y se guarda uno nuevo con los datos buenos.
+    const MOTIVOS_CORREGIR = ['Monto mal escrito', 'Fecha equivocada', 'KM mal escrito', 'Dato incorrecto'];
+    const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey));
+    const CAMPOS_COMP = ['fecha', 'km', 'nota', 'foto', 'revision', 'rv', 'categoria', 'pieza', 'piezaKey', 'posicion', 'costo', 'costoTipo', 'costoProducto', 'costoServicio', 'taller', 'frecuencia', 'tiempo', 'descripcion', 'estado', 'galones', 'soles', 'grifo', 'entidad', 'numero', 'monto', 'estadoPapeleta', 'tipoIncidente', 'conductor'];
+    const sinCambios = (rec, nuevo) => CAMPOS_COMP.every(k => { var _a, _b, _c, _d; return JSON.stringify((_a = rec[k]) !== null && _a !== void 0 ? _a : null) === JSON.stringify((_b = nuevo[k]) !== null && _b !== void 0 ? _b : null) || (((_c = rec[k]) !== null && _c !== void 0 ? _c : '') === '' && ((_d = nuevo[k]) !== null && _d !== void 0 ? _d : '') === '') || (k === 'fecha' && toLocalInput(rec.fecha) === toLocalInput(nuevo.fecha)); });
+    const corregidoTxt = r => r.anulado && r.anulado.reemplazo ? 'Corregido' : 'Anulado';
+    function CorrigeCabecera({ rec }) {
+        return React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-sm" },
+            React.createElement("p", { className: "font-bold text-amber-950" }, "Corrigiendo este registro:"),
+            React.createElement("p", { className: "font-semibold line-through text-slate-600" },
+                rec.tipo === 'mantenimiento' ? rec.pieza : TIPO_LABEL[rec.tipo],
+                " \u00B7 ",
+                detalle(rec)),
+            React.createElement("p", { className: "text-xs text-slate-600" },
+                fLarga(rec.fecha),
+                rec.registradoPor ? ' · registró ' + aUsuario(rec.registradoPor) : ''),
+            React.createElement("p", { className: "text-xs text-amber-900 mt-1" }, "Cambie lo que est\u00E9 mal. El registro anterior no se borra: queda tachado como \u00ABCorregido\u00BB con el motivo."));
+    }
     function MotivoField({ value, onChange, opciones }) {
         return (React.createElement("div", null,
             React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, "Motivo (obligatorio)"),
@@ -4168,67 +4200,6 @@
                 React.createElement(Ban, { className: "w-6 h-6" }),
                 "Anular registro")));
     }
-    function CorregirKmForm({ v, db, rec, onClose, onSave }) {
-        const [km, setKm] = useState('');
-        const [motivo, setMotivo] = useState('');
-        const [foto, setFoto] = useState(null);
-        const [err, setErr] = useState('');
-        const t = new Date(rec.fecha).getTime();
-        const kmN = Number(km);
-        const otros = useMemo(() => db.records.filter(r => r.id !== rec.id), [db.records, rec]);
-        const val = km ? validarLectura(v.placa, otros, Math.min(t, Date.now()), kmN) : null;
-        const plan = useMemo(() => planAnular(v, db.records, rec), [v, db.records, rec]);
-        const kmFinal = km && !isNaN(kmN) ? Math.max(plan.kmActual, kmN) : null;
-        const submit = () => {
-            if (!km)
-                return setErr('Ingrese el KM correcto.');
-            if (kmN === rec.km)
-                return setErr('Es el mismo KM que ya está registrado.');
-            if (val.error)
-                return setErr(val.error);
-            if (motivo.trim().length < 4)
-                return setErr('Escriba el motivo de la corrección.');
-            const nuevo = { id: uid(), tipo: 'lectura', placa: rec.placa, conductor: rec.conductor, km: kmN, fecha: rec.fecha, revision: rec.revision, nota: `Corrige ${fmt(rec.km)} → ${fmt(kmN)} km: ${motivo.trim()}`, foto: foto || rec.foto || null, corrigeA: rec.id };
-            onSave(nuevo, motivo.trim());
-        };
-        return (React.createElement(Sheet, { title: `Corregir KM · ${v.placa}`, onClose: onClose, icon: Gauge },
-            React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 text-sm" },
-                React.createElement("p", { className: "text-slate-600" }, "KM registrado"),
-                React.createElement("p", { className: "font-display font-extrabold text-2xl line-through text-slate-500" },
-                    fmt(rec.km),
-                    " km"),
-                React.createElement("p", { className: "text-xs text-slate-500" },
-                    fLarga(rec.fecha),
-                    rec.registradoPor ? ' · registró ' + aUsuario(rec.registradoPor) : '',
-                    rec.nota ? ' · ' + rec.nota : '')),
-            React.createElement(Field, { label: "KM correcto (el de la foto del od\u00F3metro)" },
-                React.createElement("input", { inputMode: "numeric", autoFocus: !esTactil(), value: km, onChange: e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }, className: inputCls + ' text-2xl font-display font-extrabold' })),
-            val && val.error && React.createElement("p", { className: "text-red-700 font-semibold text-sm -mt-2" }, val.error),
-            val && !val.error && val.aviso && React.createElement("p", { className: "text-amber-700 text-sm -mt-2" },
-                "Atenci\u00F3n: ",
-                val.aviso,
-                "."),
-            React.createElement(MotivoField, { value: motivo, onChange: m => { setMotivo(m); setErr(''); }, opciones: MOTIVOS_KM }),
-            React.createElement(PhotoInput, { label: rec.foto ? 'Foto nueva (opcional; si no, se conserva la original)' : 'Foto del odómetro (opcional)', value: foto, onChange: setFoto }),
-            React.createElement("p", { className: "text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700" },
-                "La lectura de ",
-                fmt(rec.km),
-                " km queda ",
-                React.createElement("b", null, "anulada"),
-                " (tachada, con el motivo) y se guarda una nueva con la misma fecha y el KM correcto.",
-                kmFinal != null && kmFinal !== v.kmActual ? React.createElement(React.Fragment, null,
-                    " El KM actual del veh\u00EDculo pasa de ",
-                    React.createElement("b", null, fmt(v.kmActual)),
-                    " a ",
-                    React.createElement("b", null,
-                        fmt(kmFinal),
-                        " km"),
-                    ".") : ''),
-            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
-            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
-                React.createElement(Check, { className: "w-6 h-6" }),
-                "Guardar correcci\u00F3n")));
-    }
     /* ---------- formularios ---------- */
     function RevisionToggle({ value, onChange }) {
         return (React.createElement("div", null,
@@ -4325,19 +4296,21 @@
             out.push({ k: 'inc', txt: `${inc.length} incidentes o choques en los últimos ${AVISO_REGLAS.diasInc} días` });
         return out;
     }
-    function LecturaForm({ v, db, onClose, onSave, toast }) {
-        const [fecha, setFecha] = useState(toLocalInput(Date.now()));
-        const [km, setKm] = useState('');
-        const [nota, setNota] = useState('');
-        const [foto, setFoto] = useState(null);
-        const [rev, setRev] = useState(true);
+    function LecturaForm({ v, db, onClose, onSave, toast, rec }) {
+        const [fecha, setFecha] = useState(toLocalInput(rec ? rec.fecha : Date.now()));
+        const [km, setKm] = useState(rec ? String(rec.km) : '');
+        const [nota, setNota] = useState(rec ? rec.nota || '' : '');
+        const [foto, setFoto] = useState(rec ? rec.foto || null : null);
+        const [rev, setRev] = useState(rec ? rec.revision !== false : true);
         const [err, setErr] = useState('');
         const [confirm, setConfirm] = useState(null);
-        const [rv, setRv] = useState({});
+        const [rv, setRv] = useState(rec && rec.rv ? rec.rv : {});
+        const [motivo, setMotivo] = useState('');
+        const recs = useMemo(() => rec ? db.records.filter(r => r.id !== rec.id) : db.records, [db.records, rec]);
         const t = new Date(fecha).getTime();
         const kmN = Number(km);
-        const val = km ? validarLectura(v.placa, db.records, t, kmN) : null;
-        const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota: nota.trim(), foto, revision: rev, ...(rev ? { rv: rvLimpio(rv) } : {}) });
+        const val = km ? validarLectura(v.placa, recs, t, kmN) : null;
+        const build = () => ({ id: uid(), tipo: 'lectura', placa: v.placa, conductor: rec ? rec.conductor : v.conductor, km: kmN, fecha: new Date(t).toISOString(), nota: nota.trim(), foto, revision: rev, ...(rev ? { rv: rvLimpio(rv) } : {}), ...(rec ? { corrigeA: rec.id } : {}) });
         const submit = () => {
             if (!km)
                 return setErr('Ingrese el kilometraje.');
@@ -4345,17 +4318,22 @@
                 return setErr('Fecha inválida.');
             if (val.error)
                 return setErr(val.error);
+            if (rec && sinCambios(rec, build()))
+                return setErr('No cambió ningún dato.');
+            if (rec && motivo.trim().length < 4)
+                return setErr('Escriba el motivo de la corrección.');
             setErr('');
             if (val.aviso)
                 return setConfirm(val.aviso);
-            onSave(build());
+            onSave(build(), motivo.trim());
         };
-        return (React.createElement(Sheet, { title: `Revisión / KM · ${v.placa}`, onClose: onClose, icon: CalendarCheck },
+        return (React.createElement(Sheet, { title: `${rec ? 'Corregir revisión / KM' : 'Revisión / KM'} · ${v.placa}`, onClose: onClose, icon: CalendarCheck },
+            rec && React.createElement(CorrigeCabecera, { rec: rec }),
             React.createElement(Field, { label: "KM del od\u00F3metro", hint: `Último registrado: ${fmt(v.kmActual)} km` },
                 React.createElement("input", { inputMode: "numeric", autoFocus: !esTactil(), value: km, onChange: e => { setKm(e.target.value.replace(/\D/g, '')); setErr(''); }, className: inputCls + ' text-2xl font-display font-extrabold', placeholder: String(v.kmActual) })),
             val && val.error && React.createElement("p", { className: "text-red-700 font-semibold text-sm -mt-2" }, val.error),
             rev && val && !val.error && React.createElement("div", { className: "-mt-2" },
-                React.createElement(InfoLimite, { placa: v.placa, records: db.records, t: t, km: kmN })),
+                React.createElement(InfoLimite, { placa: v.placa, records: recs, t: t, km: kmN })),
             !rev && val && !val.error && val.prev && React.createElement("p", { className: "text-slate-700 text-sm -mt-2" },
                 rev ? null : React.createElement(React.Fragment, null,
                     "Recorrido desde el \u00FAltimo KM registrado (",
@@ -4375,15 +4353,16 @@
                 "; esta fecha es ",
                 DIAS_SEM[new Date(t).getDay()].toLowerCase(),
                 ". Se registrar\u00E1 como revisi\u00F3n fuera de d\u00EDa y el l\u00EDmite se calcular\u00E1 con los d\u00EDas reales."),
-            rev ? React.createElement(DetallesRevision, { v: v, records: db.records, rv: rv, setRv: x => { setRv(x); setErr(''); }, nota: nota, setNota: setNota, toast: toast })
+            rev ? React.createElement(DetallesRevision, { v: v, records: recs, rv: rv, setRv: x => { setRv(x); setErr(''); }, nota: nota, setNota: setNota, toast: toast })
                 : React.createElement(Field, { label: "Nota (opcional)" },
                     React.createElement("input", { value: nota, onChange: e => setNota(e.target.value), className: inputCls, placeholder: "Ej. dato enviado por el conductor por WhatsApp" })),
             React.createElement(PhotoInput, { label: "Foto del od\u00F3metro (opcional)", value: foto, onChange: setFoto }),
+            rec && React.createElement(MotivoField, { value: motivo, onChange: m => { setMotivo(m); setErr(''); }, opciones: MOTIVOS_CORREGIR }),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
                 React.createElement(Check, { className: "w-6 h-6" }),
-                rev ? 'Guardar revisión' : 'Guardar lectura'),
-            confirm && React.createElement(ConfirmBox, { title: "Recorrido inusual", text: `Se registran ${confirm}. ¿El dato es correcto?`, onNo: () => setConfirm(null), onYes: () => { setConfirm(null); onSave(build()); } })));
+                rec ? 'Guardar corrección' : rev ? 'Guardar revisión' : 'Guardar lectura'),
+            confirm && React.createElement(ConfirmBox, { title: "Recorrido inusual", text: `Se registran ${confirm}. ¿El dato es correcto?`, onNo: () => setConfirm(null), onYes: () => { setConfirm(null); onSave(build(), motivo.trim()); } })));
     }
     function LecturaMasiva({ db, data, onClose, onSave, onSaveUno, toast }) {
         const [fecha, setFecha] = useState(toLocalInput(Date.now()));
@@ -4661,28 +4640,30 @@
                 ") en el Historial")));
     }
     const costoTipoTxt = r => r.costoTipo ? (COSTO_TIPOS.find(x => x[0] === r.costoTipo) || [, ''])[1] : 'Sin desglose';
-    function MantForm({ v, onClose, onSave }) {
+    function MantForm({ v, onClose, onSave, rec }) {
         const cats = Object.keys(CATEGORIAS);
-        const [cat, setCat] = useState(cats[0]);
-        const [pos, setPos] = useState([]);
-        const [km, setKm] = useState(String(v.kmActual));
-        const [taller, setTaller] = useState('');
-        const [foto, setFoto] = useState(null);
-        const [solicitar, setSolicitar] = useState(false);
-        const [desc, setDesc] = useState('');
-        const [fecha, setFecha] = useState(toLocalInput(Date.now()));
-        const [costoTipo, setCostoTipo] = useState('');
-        const [cProd, setCProd] = useState('');
-        const [cServ, setCServ] = useState('');
-        const [aplica, setAplica] = useState(null); /* 15 dic 2026: se elige Sí o No al inicio (null = sin elegir) */
-        const [ctrl, setCtrl] = useState('');
+        const [cat, setCat] = useState(rec && CATEGORIAS[rec.categoria] ? rec.categoria : cats[0]);
+        const [pos, setPos] = useState(rec && rec.posicion ? String(rec.posicion).split(',').map(x => x.trim()).filter(Boolean) : []);
+        const [km, setKm] = useState(String(rec ? rec.km : v.kmActual));
+        const [taller, setTaller] = useState(rec ? rec.taller || '' : '');
+        const [foto, setFoto] = useState(rec ? rec.foto || null : null);
+        const [solicitar, setSolicitar] = useState(rec ? rec.estado === 'pendiente' : false);
+        const [desc, setDesc] = useState(rec ? rec.descripcion || (rec.piezaKey ? '' : rec.pieza || '') : '');
+        const [fecha, setFecha] = useState(toLocalInput(rec ? rec.fecha : Date.now()));
+        const [motivo, setMotivo] = useState('');
+        const numTxt = x => x == null || x === '' ? '' : String(x);
+        const [costoTipo, setCostoTipo] = useState(rec ? rec.costoTipo || '' : '');
+        const [cProd, setCProd] = useState(rec ? numTxt(rec.costoProducto) : '');
+        const [cServ, setCServ] = useState(rec ? numTxt(rec.costoServicio) : '');
+        const [aplica, setAplica] = useState(rec ? !!rec.piezaKey : null); /* 15 dic 2026: se elige Sí o No al inicio (null = sin elegir) */
+        const [ctrl, setCtrl] = useState(rec && rec.piezaKey ? rec.piezaKey : '');
         const [ctrlNuevo, setCtrlNuevo] = useState('');
         const [preg, setPreg] = useState(false); // 15 dic 2026: al guardar sin "Aplica frecuencia" un trabajo que parece de un control, se pregunta
         const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
         const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
-        const [freq, setFreq] = useState('');
-        const [tN, setTN] = useState('');
-        const [tU, setTU] = useState('meses');
+        const [freq, setFreq] = useState(rec && rec.piezaKey ? numTxt(rec.frecuencia != null ? rec.frecuencia : freqDe(rec.piezaKey)) : '');
+        const [tN, setTN] = useState(rec && rec.piezaKey ? numTxt((rec.tiempo || tDe(rec.piezaKey)).n) : '');
+        const [tU, setTU] = useState(rec && rec.piezaKey ? (rec.tiempo || tDe(rec.piezaKey)).u || 'meses' : 'meses');
         const [err, setErr] = useState('');
         // controles que se pueden reiniciar: los de esta unidad y las piezas de la lista de esta categoría (sin documentos)
         const propios = Object.entries(v.componentes || {}).map(([k, c]) => [k, c.nombre || k]);
@@ -4702,7 +4683,8 @@
         } };
         const existente = ctrl && ctrl !== 'nuevo' && v.componentes && v.componentes[ctrl];
         const n2 = x => Math.round((Number(x) || 0) * 100) / 100;
-        const total = n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
+        const viejoSinDesglose = !!(rec && !rec.costoTipo); // registro antiguo sin tipo de costo: si no se toca, conserva su costo
+        const total = viejoSinDesglose && !costoTipo ? n2(rec.costo) : n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
         // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
         const sug = aplica === false ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
         const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl])
@@ -4723,12 +4705,14 @@
                 return setErr('El KM del servicio es muy superior al KM actual. Revise.');
             if (cat === 'Llantas' && pos.length === 0)
                 return setErr('Seleccione la posición de la llanta.');
-            if (!costoTipo)
+            if (!costoTipo && !viejoSinDesglose)
                 return setErr('Elija si el costo es del producto, del servicio o de ambos.');
             if ((costoTipo === 'producto' || costoTipo === 'ambos') && (cProd === '' || isNaN(Number(cProd))))
                 return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
             if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ))))
                 return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
+            if (rec && motivo.trim().length < 4)
+                return setErr('Escriba el motivo de la corrección.');
             if (aplica === false && sug.length && sinReiniciar !== true) {
                 setPreg(true);
                 setErr('');
@@ -4745,11 +4729,19 @@
                 key = ctrl === 'nuevo' ? 'custom_' + norm(ctrlNuevo.trim()).replace(/[^a-z0-9]+/g, '_') : ctrl;
                 nombre = ctrl === 'nuevo' ? ctrlNuevo.trim() : nombreCtrl(ctrl);
             }
-            onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: ['producto', 'ambos'].includes(costoTipo) ? n2(cProd) : null, costoServicio: ['servicio', 'ambos'].includes(costoTipo) ? n2(cServ) : null, taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica ? (norm(det) !== norm(nombre) ? det : '') : det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
+            const nuevo = ({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: ['producto', 'ambos'].includes(costoTipo) ? n2(cProd) : null, costoServicio: ['servicio', 'ambos'].includes(costoTipo) ? n2(cServ) : null, taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica ? (norm(det) !== norm(nombre) ? det : '') : det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
+            if (rec) {
+                // la corrección conserva conductor y estado de aprobación del original
+                Object.assign(nuevo, { conductor: rec.conductor, estado: rec.estado || 'registrado', corrigeA: rec.id }, rec.resueltoEn ? { resueltoEn: rec.resueltoEn, resueltoPor: rec.resueltoPor } : {});
+                if (sinCambios(rec, nuevo))
+                    return setErr('No cambió ningún dato.');
+            }
+            onSave(nuevo, motivo.trim());
         };
         const costoIn = (label, val, set, aria) => React.createElement(Field, { label: label },
             React.createElement("input", { "aria-label": aria, inputMode: "decimal", value: val, onChange: e => { set(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }, className: inputCls, placeholder: "0.00" }));
-        return (React.createElement(Sheet, { title: `Mantenimiento · ${v.placa}`, onClose: onClose, icon: Wrench },
+        return (React.createElement(Sheet, { title: `${rec ? 'Corregir mantenimiento' : 'Mantenimiento'} · ${v.placa}`, onClose: onClose, icon: Wrench },
+            rec && React.createElement(CorrigeCabecera, { rec: rec }),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Categor\u00EDa"),
                 React.createElement("div", { className: "grid grid-cols-2 gap-2" }, cats.map(c => { const I = CAT_ICON[c] || Wrench; return React.createElement("button", { key: c, type: "button", onClick: () => changeCat(c), className: `min-h-[56px] rounded-xl px-2 text-sm font-semibold border-2 text-left flex items-center gap-2 ${cat === c ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` },
@@ -4809,8 +4801,12 @@
                 React.createElement("input", { inputMode: "numeric", value: km, onChange: e => setKm(e.target.value.replace(/\D/g, '')), className: inputCls })),
             React.createElement(Field, { label: "\u00BFQu\u00E9 se paga?" },
                 React.createElement("select", { "aria-label": "Tipo de costo", value: costoTipo, onChange: e => { setCostoTipo(e.target.value); setErr(''); }, className: inputCls },
-                    React.createElement("option", { value: "" }, "Elija\u2026"),
+                    React.createElement("option", { value: "" }, viejoSinDesglose ? 'Sin desglose (como estaba)' : 'Elija…'),
                     COSTO_TIPOS.map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))),
+            viejoSinDesglose && !costoTipo && React.createElement("p", { className: "text-xs text-slate-500 -mt-2" },
+                "Registro antiguo sin desglose: si no lo cambia, se mantiene el costo de ",
+                soles(Number(rec.costo) || 0),
+                "."),
             costoTipo && React.createElement("div", { className: "grid grid-cols-2 gap-3" },
                 (costoTipo === 'producto' || costoTipo === 'ambos') && costoIn('Producto / repuesto (S/)', cProd, setCProd, 'Costo del producto'),
                 (costoTipo === 'servicio' || costoTipo === 'ambos') && costoIn('Servicio / mano de obra (S/)', cServ, setCServ, 'Costo del servicio')),
@@ -4821,11 +4817,16 @@
             React.createElement(Field, { label: "Taller" },
                 React.createElement("input", { value: taller, onChange: e => setTaller(e.target.value), className: inputCls, placeholder: "Nombre del taller" })),
             React.createElement(PhotoInput, { label: "Foto de boleta o factura", value: foto, onChange: setFoto }),
-            React.createElement("label", { className: `flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${solicitar ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}` },
+            !rec && React.createElement("label", { className: `flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${solicitar ? 'border-amber-400 bg-amber-50' : 'border-slate-300'}` },
                 React.createElement("input", { type: "checkbox", checked: solicitar, onChange: e => setSolicitar(e.target.checked), className: "w-6 h-6 mt-0.5 accent-[#c9962b]" }),
                 React.createElement("span", null,
                     React.createElement("b", null, "Es un presupuesto por aprobar"),
                     React.createElement("span", { className: "block text-sm text-slate-600" }, "Queda pendiente en el panel. El contador se reinicia solo cuando se apruebe."))),
+            rec && rec.estado && rec.estado !== 'registrado' && React.createElement("p", { className: "text-sm rounded-lg bg-slate-50 border border-slate-200 p-2" },
+                "Estado del presupuesto: ",
+                React.createElement("b", null, { pendiente: 'pendiente de aprobación', aprobado: 'aprobado', rechazado: 'rechazado' }[rec.estado] || rec.estado),
+                ". La correcci\u00F3n lo conserva."),
+            rec && React.createElement(MotivoField, { value: motivo, onChange: m => { setMotivo(m); setErr(''); }, opciones: MOTIVOS_CORREGIR }),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             preg && sug.length > 0 && aplica === false && (React.createElement("div", { className: "rounded-xl border-2 border-red-400 bg-red-50 p-3 text-red-950", role: "alertdialog", "aria-label": "\u00BFReinicia su control?" },
                 React.createElement("p", { className: "font-bold" },
@@ -4839,40 +4840,48 @@
                         "S\u00ED, reiniciar ",
                         x.label)),
                     React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setPreg(false); submit(true); } }, "No, guardar sin reiniciar")))),
-            React.createElement(Btn, { className: "w-full text-lg", variant: solicitar ? 'dark' : 'primary', onClick: () => submit() }, solicitar ? React.createElement(React.Fragment, null,
+            React.createElement(Btn, { className: "w-full text-lg", variant: solicitar ? 'dark' : 'primary', onClick: () => submit() }, rec ? React.createElement(React.Fragment, null,
+                React.createElement(Check, { className: "w-5 h-5" }),
+                "Guardar correcci\u00F3n") : solicitar ? React.createElement(React.Fragment, null,
                 React.createElement(Send, { className: "w-5 h-5" }),
                 "Guardar como presupuesto") : React.createElement(React.Fragment, null,
                 React.createElement(Check, { className: "w-5 h-5" }),
                 "Guardar mantenimiento"))));
     }
-    function CombForm({ v, a, db, onClose, onSave, tabInicial }) {
-        const [tab, setTab] = useState(tabInicial || 'comb');
+    function CombForm({ v, a, db, onClose, onSave, tabInicial, rec }) {
+        const R = rec || {};
+        const nt = x => x == null ? '' : String(x);
+        const [tab, setTab] = useState(rec ? { combustible: 'comb', papeleta: 'pap', incidente: 'inc' }[rec.tipo] : tabInicial || 'comb');
         const [err, setErr] = useState('');
-        const [fecha, setFecha] = useState(toLocalInput(Date.now()));
-        const [km, setKm] = useState(String(v.kmActual));
-        const [gal, setGal] = useState('');
-        const [sol, setSol] = useState('');
-        const [grifo, setGrifo] = useState('');
-        const [monto, setMonto] = useState('');
-        const [desc, setDesc] = useState('');
-        const [estP, setEstP] = useState('Pendiente de pago');
-        const [tipoInc, setTipoInc] = useState('Choque leve');
-        const [foto, setFoto] = useState(null);
+        const fechaIni = toLocalInput(rec ? rec.fecha : Date.now());
+        const [fecha, setFecha] = useState(fechaIni);
+        const [km, setKm] = useState(String(rec && rec.km != null ? rec.km : v.kmActual));
+        const [gal, setGal] = useState(nt(R.galones));
+        const [sol, setSol] = useState(nt(R.soles));
+        const [grifo, setGrifo] = useState(R.grifo || '');
+        const [monto, setMonto] = useState(nt(R.monto));
+        const [desc, setDesc] = useState(R.descripcion || '');
+        const [estP, setEstP] = useState(R.estadoPapeleta || 'Pendiente de pago');
+        const [tipoInc, setTipoInc] = useState(R.tipoIncidente || 'Choque leve');
+        const [foto, setFoto] = useState(R.foto || null);
+        const [motivo, setMotivo] = useState('');
         const t = new Date(fecha).getTime();
-        const cargas = a.recs.filter(r => r.tipo === 'combustible' && new Date(r.fecha).getTime() <= t);
+        const cargas = a.recs.filter(r => r.tipo === 'combustible' && (!rec || r.id !== rec.id) && new Date(r.fecha).getTime() <= t);
         const ultima = cargas[cargas.length - 1];
         const rendPrev = a.rend.slice(-3);
         const prom = rendPrev.length ? rendPrev.reduce((s, x) => s + x.valor, 0) / rendPrev.length : null;
         const rendNuevo = ultima && Number(gal) > 0 && Number(km) > ultima.km ? (Number(km) - ultima.km) / Number(gal) : null;
         const caida = rendNuevo && prom ? (prom - rendNuevo) / prom : 0;
-        const [entidad, setEntidad] = useState('');
-        const [numero, setNumero] = useState('');
+        const [entidad, setEntidad] = useState(R.entidad || '');
+        const [numero, setNumero] = useState(R.numero || '');
         const [elec, setElec] = useState('');
         const [otro, setOtro] = useState('');
         const [cambiar, setCambiar] = useState(false);
         const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
         const conResp = tab === 'pap' || tab === 'inc';
-        const resp = conResp && !isNaN(t) ? responsableEn(segs, t, db.records, v.placa) : null;
+        // al corregir sin cambiar la fecha se conserva el responsable (para cambiarlo está «Cambiar responsable»)
+        const respFijo = !!(rec && conResp && fecha === fechaIni);
+        const resp = conResp && !respFijo && !isNaN(t) ? responsableEn(segs, t, db.records, v.placa) : null;
         useEffect(() => { setElec(''); setCambiar(false); }, [fecha, tab]);
         const opciones = !resp ? [] : [...resp.candidatos.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', sub: `${segTxt(sg)} · ${segBase(sg)}`, base: segBase(sg), ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
             ...(v.conductor && !resp.candidatos.some(sg => norm(sg.conductor) === norm(v.conductor)) ? [{ k: 'actual', nombre: v.conductor, tipo: 'conductor', sub: 'Conductor actual · sin contrato ni periodo registrado para esa fecha', base: 'conductor actual sin periodo' }] : []),
@@ -4880,38 +4889,48 @@
             { k: 'empresa', nombre: 'Pajor SAC (empresa)', tipo: 'empresa', sub: 'La asume la empresa', base: 'elegido a mano' }];
         const auto = resp && resp.estado === 'seguro' && !cambiar ? { nombre: resp.seg.conductor, tipo: 'conductor', base: segBase(resp.seg), ex: resp.seg.hasta !== Infinity && resp.seg.hasta < Date.now() } : null;
         const elegido = auto || (elec === 'mecanico' ? { nombre: otro.trim(), tipo: 'mecanico', base: 'elegido a mano' } : opciones.find(o => o.k === elec) || null);
-        const base = () => ({ id: uid(), placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString() });
+        const base = () => ({ id: uid(), placa: v.placa, conductor: rec ? rec.conductor : v.conductor, fecha: new Date(t).toISOString(), ...(rec ? { corrigeA: rec.id } : {}) });
+        const guardar = nuevo => {
+            if (!rec)
+                return onSave(nuevo);
+            if (sinCambios(rec, nuevo))
+                return setErr('No cambió ningún dato.');
+            if (motivo.trim().length < 4)
+                return setErr('Escriba el motivo de la corrección.');
+            onSave(nuevo, motivo.trim());
+        };
         const submit = () => {
             setErr('');
             if (isNaN(t) || t > Date.now() + 5 * 60000)
                 return setErr('Fecha inválida.');
-            if (conResp) {
+            if (conResp && !respFijo) {
                 if (!elegido)
                     return setErr('Elija quién es el responsable.');
                 if (elegido.tipo === 'mecanico' && !elegido.nombre)
                     return setErr('Escriba el nombre de quien manejaba.');
             }
-            const rsp = conResp ? { conductor: elegido.nombre, responsable: { nombre: elegido.nombre, tipo: elegido.tipo, base: auto ? elegido.base : `${elegido.base}${resp.estado !== 'seguro' ? ' (' + (resp.estado === 'dudoso' ? 'día de cambio' : 'sin conductor asignado') + ')' : ''}`, ...(elegido.ex ? { ex: true } : {}) } } : {};
+            const rsp = respFijo ? { conductor: rec.conductor, ...(rec.responsable ? { responsable: rec.responsable } : {}), ...(rec.cambiosResponsable ? { cambiosResponsable: rec.cambiosResponsable } : {}) } : conResp ? { conductor: elegido.nombre, responsable: { nombre: elegido.nombre, tipo: elegido.tipo, base: auto ? elegido.base : `${elegido.base}${resp.estado !== 'seguro' ? ' (' + (resp.estado === 'dudoso' ? 'día de cambio' : 'sin conductor asignado') + ')' : ''}`, ...(elegido.ex ? { ex: true } : {}) } } : {};
             if (tab === 'comb') {
                 if (!Number(km) || (ultima && Number(km) < ultima.km))
                     return setErr('KM inválido: debe ser mayor a la carga anterior.');
                 if (!(Number(gal) > 0) || !(Number(sol) > 0))
                     return setErr('Ingrese galones y monto en soles.');
-                return onSave({ ...base(), tipo: 'combustible', km: Number(km), galones: Number(gal), soles: Number(sol), grifo, foto });
+                return guardar({ ...base(), tipo: 'combustible', km: Number(km), galones: Number(gal), soles: Number(sol), grifo, foto });
             }
             if (tab === 'pap') {
                 if (!entidad)
                     return setErr('Elija la entidad que puso la papeleta.');
                 if (monto === '' || !desc.trim())
                     return setErr('Ingrese monto y descripción de la papeleta.');
-                return onSave({ ...base(), ...rsp, tipo: 'papeleta', entidad, ...(numero.trim() ? { numero: numero.trim().toUpperCase() } : {}), monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto });
+                return guardar({ ...base(), ...rsp, tipo: 'papeleta', entidad, ...(numero.trim() ? { numero: numero.trim().toUpperCase() } : {}), monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto });
             }
             if (!desc.trim())
                 return setErr('Describa el incidente.');
-            onSave({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
+            guardar({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
         };
-        return (React.createElement(Sheet, { title: `Combustible e incidencias · ${v.placa}`, onClose: onClose, icon: Fuel },
-            React.createElement("div", { className: "grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl" }, [['comb', 'Combustible'], ['pap', 'Papeleta'], ['inc', 'Incidente']].map(([k, l]) => React.createElement("button", { key: k, onClick: () => { setTab(k); setErr(''); setDesc(''); }, className: `min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}` }, l))),
+        return (React.createElement(Sheet, { title: `${rec ? 'Corregir ' + TIPO_LABEL[rec.tipo].toLowerCase() : 'Combustible e incidencias'} · ${v.placa}`, onClose: onClose, icon: Fuel },
+            rec && React.createElement(CorrigeCabecera, { rec: rec }),
+            !rec && React.createElement("div", { className: "grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl" }, [['comb', 'Combustible'], ['pap', 'Papeleta'], ['inc', 'Incidente']].map(([k, l]) => React.createElement("button", { key: k, onClick: () => { setTab(k); setErr(''); setDesc(''); }, className: `min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}` }, l))),
             tab === 'comb' && React.createElement(React.Fragment, null,
                 React.createElement("div", { className: "grid grid-cols-2 gap-3" },
                     React.createElement(Field, { label: "KM al cargar" },
@@ -4984,11 +5003,16 @@
                             o.sub,
                             o.ex ? ' · ya no maneja esta unidad' : ''))),
                     elec === 'mecanico' && React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls, placeholder: "Nombre de quien manejaba" }))),
+            respFijo && React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 text-sm" },
+                React.createElement("span", { className: "block font-semibold text-slate-700" }, "Responsable"),
+                React.createElement("p", { className: "font-display font-extrabold text-lg" }, rec.conductor || '—'),
+                React.createElement("p", { className: "text-xs text-slate-500" }, "Se conserva. Si cambia la fecha, se vuelve a calcular qui\u00E9n manejaba. Para cambiar solo el responsable use \u00ABCambiar responsable\u00BB.")),
             React.createElement(PhotoInput, { label: tab === 'comb' ? 'Foto del voucher (opcional)' : 'Foto (opcional)', value: foto, onChange: setFoto }),
+            rec && React.createElement(MotivoField, { value: motivo, onChange: m => { setMotivo(m); setErr(''); }, opciones: MOTIVOS_CORREGIR }),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
             React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
                 React.createElement(Check, { className: "w-5 h-5" }),
-                "Guardar")));
+                rec ? 'Guardar corrección' : 'Guardar')));
     }
     /* ---------- Checklist de entrega y devolución ---------- */
     const CK_SECCIONES = [
@@ -9016,6 +9040,25 @@
                 const anulado = { motivo, por: yo, en: new Date().toISOString(), ...(elec.nuevo ? { reemplazo: elec.nuevo.id } : {}) };
                 const records = d.records.map(r => r.id === rec.id ? { ...r, anulado } : r);
                 return { ...d, records: elec.nuevo ? [...records, firma(elec.nuevo)] : records, vehicles: plan ? d.vehicles.map(x => x.placa === rec.placa ? aplicarPlan(x, plan, elec) : x) : d.vehicles };
+            }),
+            // Corregir (15 dic 2026): el original queda tachado como «Corregido» (anulado con reemplazo) y entra el registro nuevo.
+            // Si era un mantenimiento con control, primero se devuelve el control a su estado anterior y luego se aplica el nuevo.
+            corregirRegistro: (rec, nuevo, motivo) => commit(d => {
+                const actual = d.records.find(r => r.id === rec.id);
+                if (!actual || actual.anulado)
+                    return d;
+                const v = d.vehicles.find(x => x.placa === rec.placa);
+                const plan = v ? planAnular(v, d.records, actual) : null;
+                const anulado = { motivo, por: yo, en: new Date().toISOString(), reemplazo: nuevo.id, corregido: true };
+                let vehicles = plan ? d.vehicles.map(x => x.placa === rec.placa ? aplicarPlan(x, plan, { comp: 'dejar', doc: 'dejar' }) : x) : d.vehicles;
+                let n = nuevo;
+                if (mantAplicado(nuevo)) {
+                    const v2 = vehicles.find(x => x.placa === nuevo.placa);
+                    n = { ...nuevo, previo: fotoPrevia(v2 || {}, nuevo) };
+                    vehicles = applyMant(vehicles, nuevo);
+                }
+                const records = [...d.records.map(r => r.id === rec.id ? { ...r, anulado } : r), firma(n)];
+                return { ...d, records, vehicles: bumpKm(vehicles, [n]) };
             }),
             setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
             addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
