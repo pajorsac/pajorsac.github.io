@@ -3873,12 +3873,27 @@ const fLargaMay = d => `${d.getDate()} DE ${MESES_C[d.getMonth()].toUpperCase()}
 const arrendadorTxt = a => a.tipo === 'persona' ? `don(ña) ${a.nombre}, identificado con D.N.I. N.º ${a.doc}, con domicilio en ${a.domicilio}` : `${a.nombre}, identificado con RUC N° ${a.doc}, con domicilio fiscal en ${a.domicilio}`;
 const firmanteArr = a => a.tipo === 'persona' ? a.nombre : [a.rep, a.cargo].filter(Boolean).join(' · ') || a.nombre;
 /* Datos que van al texto, a partir de la foto del contrato (snap) */
+/* Documento de identidad del conductor (15 dic): DNI, carné de extranjería, CPP o pasaporte. El número va en c.dni (así lo leen las demás partes). */
+const TIPOS_DOC = [['dni', 'DNI'], ['ce', 'Carné de extranjería'], ['cpp', 'CPP (Permiso Temporal de Permanencia)'], ['pas', 'Pasaporte']];
+const DOC_TXT = { dni: 'D.N.I', ce: 'Carné de Extranjería', cpp: 'Carné de Permiso Temporal de Permanencia (CPP)', pas: 'Pasaporte' };
+const DOC_CORTO = { dni: 'DNI', ce: 'CE', cpp: 'CPP', pas: 'Pasaporte' };
+const tipoDocDe = c => (c && DOC_TXT[c.tipoDoc]) ? c.tipoDoc : 'dni';
+const limpiarDoc = (tipo, x) => tipo === 'dni' ? String(x || '').replace(/\D/g, '').slice(0, 8) : String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+const docValido = (tipo, x) => tipo === 'dni' ? /^\d{8}$/.test(x) : /^[A-Z0-9]{6,12}$/.test(x);
+const docError = tipo => tipo === 'dni' ? 'El DNI debe tener 8 dígitos.' : `El número de ${DOC_CORTO[tipo] === 'Pasaporte' ? 'pasaporte' : DOC_CORTO[tipo]} debe tener de 6 a 12 letras o números.`;
+const docEtiqueta = c => `${DOC_CORTO[tipoDocDe(c)]} ${c.dni}`;
+const mismoDoc = (a, b) => String(a == null ? '' : a).toUpperCase().replace(/[^A-Z0-9]/g, '') === String(b == null ? '' : b).toUpperCase().replace(/[^A-Z0-9]/g, '');
+if (typeof window !== 'undefined') window.__pruebaDoc = { limpiarDoc: (...a) => limpiarDoc(...a), docValido: (...a) => docValido(...a), mismoDoc: (...a) => mismoDoc(...a), texto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 }))[0][1] };
+function TipoDocSelect({ value, onChange, className }) {
+  return <select aria-label="Tipo de documento" value={value} onChange={e => onChange(e.target.value)} className={className || inputCls}>{TIPOS_DOC.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
+}
+
 function datosTexto(s) {
   const c = s.c, ini = new Date(c.inicio + 'T12:00:00'), renta = Number(c.renta) || 0;
   const mes = MESES_C[ini.getMonth()];
   return {
     u: s.u, arrendador: arrendadorTxt(s.arr),
-    nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
+    nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, docTxt: DOC_TXT[tipoDocDe(c)], civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
     renta, rentaL: enLetras(renta), garantia: Number(c.garantia) || 0, garantiaL: enLetras(c.garantia), plazo: c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
     pen3: renta * 3, pen3L: enLetras(renta * 3), pen2: renta * 2, pen2L: enLetras(renta * 2), km: fmt(s.km), dia: DIAS_MAY[Number(c.dia)], horario: c.horario,
     lugarFecha: `En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO ${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${ini.getFullYear()}.`,
@@ -3887,7 +3902,7 @@ function datosTexto(s) {
 function clausulasContrato(d) {
   const V = k => String(d[k] == null ? '' : d[k]); const U = t => String(t == null ? '' : t); const u = d.u;
   return [
-    ['', `Consté por el presente documento el contrato de arrendamiento que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR; y de otra parte don ${V('nombre')}, identificado con D.N.I N.º ${V('dni')} de estado civil ${V('civil')} y con domicilio en ${V('domicilio')} con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO, en los términos siguientes:`],
+    ['', `Consté por el presente documento el contrato de arrendamiento que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR; y de otra parte don ${V('nombre')}, identificado con ${d.docTxt || 'D.N.I'} N.º ${V('dni')} de estado civil ${V('civil')} y con domicilio en ${V('domicilio')} con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO, en los términos siguientes:`],
     ['PRIMERO', `EL ARRENDADOR es propietario del vehículo usado, marca ${U(u.marca)}, modelo ${U(u.modelo)}, año de fabricación ${U(u.anio)}, de color ${U(u.color)}, N.º de motor ${U(u.motor)}, N.º de serie ${U(u.serie)} y con placa de rodaje N.º ${U(u.placa)}.`],
     ['SEGUNDO', 'EL ARRENDADOR deja constancia que el vehículo a que se refiere la cláusula anterior se encuentra en buen estado de funcionamiento mecánico y conservación de carrocería, pintura y accesorios, sin mayor desgaste que el producido por el uso normal y ordinario.'],
     ['TERCERO', 'Por el presente contrato, EL ARRENDADOR se obliga a ceder el uso del bien descrito en la cláusula primera en favor de EL ARRENDATARIO, a título de arrendamiento. Por su parte, EL ARRENDATARIO se obliga a pagar al ARRENDADOR el monto de la renta pactada en la cláusula siguiente, en la forma y oportunidad convenidas.'],
@@ -4110,7 +4125,7 @@ function armarContrato(fuentes, ct, size, despues, inter) {
   doc.setFont('Carlito', 'bold'); doc.setFontSize(9); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.8;
   doc.setFont('Carlito', 'normal'); doc.setFontSize(8);
   const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [s.arr.nombre + ' · RUC ' + s.arr.doc, 'Firma: ' + (fa.nombre || firmanteArr(s.arr))];
-  const der = [String(s.c.nombre).toUpperCase() + ' · DNI ' + s.c.dni, 'Huella: índice derecho'];
+  const der = [String(s.c.nombre).toUpperCase() + ' · ' + docEtiqueta(s.c), 'Huella: índice derecho'];
   izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.4, { align: 'center' }));
   der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.4, { align: 'center' }));
   return doc;
@@ -4142,9 +4157,9 @@ async function anexosDocs(doc, ct) {
     doc.addPage(); doc.setFont('Carlito', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(titulo, 12, 9); doc.setTextColor(0);
     encajar(doc, im, 12, 12, W - 24, 297 - 26);
   };
-  const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
-  if (Array.isArray(d.juntas) && d.juntas.length) { for (let i = 0; i < d.juntas.length; i++) await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: DNI Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`); return; }
-  if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, 'ANEXO 1: DNI DEL ARRENDATARIO', sub);
+  const sub = `${String(c.nombre).toUpperCase()} · ${docEtiqueta(c)} · Contrato ${ct.codigo}`; const docM = tipoDocDe(c) === 'dni' ? 'DNI' : DOC_CORTO[tipoDocDe(c)].toUpperCase();
+  if (Array.isArray(d.juntas) && d.juntas.length) { for (let i = 0; i < d.juntas.length; i++) await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: ${docM} Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`); return; }
+  if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: ${docM} DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, `ANEXO 1: ${docM} DEL ARRENDATARIO`, sub);
   if (d.licHoja) await hojaEntera(d.licHoja, `ANEXO 2: LICENCIA DE CONDUCIR (ELECTRÓNICA) · ${sub}`); else if (d.licA || d.licR) await dosCaras(d.licA, d.licR, 'ANEXO 2: LICENCIA DE CONDUCIR', sub);
 }
 function constanciaPdf(doc, ct) {
@@ -4153,7 +4168,7 @@ function constanciaPdf(doc, ct) {
   const filas = [
     ['Código del contrato', ct.codigo + (ct.renueva ? ` (renueva ${ct.renueva})` : '')], ['Vehículo', `${s.u.placa} · ${s.u.marca} ${s.u.modelo} ${s.u.anio}`], ['Vigencia', `${fCorta(ct.inicio + 'T12:00')} al ${fCorta(ct.fin + 'T12:00')}`],
     ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
-    ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
+    ['Contrato mostrado al arrendatario', fh(fc.abierto)], [`${DOC_CORTO[tipoDocDe(s.c)]} escrito al firmar`, `${fc.dni || '—'} (coincide con el contrato)`],
     ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
     ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', /^Firma escaneada/.test(fc.firma_celular.ua || '') ? `${fh(fc.firma_celular.fecha)} · firma escaneada (firmada en papel) subida en el checklist de entrega de la unidad; no se dibujó en pantalla (registro ${fc.firma_celular.registro || '—'}, subida por ${fc.firma_celular.por || '—'})` : `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`], ...(fc.firma_subida ? [['Firma del arrendatario', `Firma escaneada (firmada en papel) subida a la app por ${fc.firma_subida.por || '—'} el ${fh(fc.firma_subida.fecha)}; no se dibujó en pantalla`]] : [])]),
     ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`],
@@ -4389,7 +4404,7 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
   const validar = () => {
     if (!arch) return 'Suba el archivo del contrato firmado.';
     if (String(c.nombre).trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
-    if (!/^\d{8}$/.test(c.dni)) return 'El DNI debe tener 8 dígitos.';
+    if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
     if (c.cel && telError(c.cel)) return telError(c.cel);
     if (!(Number(c.renta) > 0)) return 'Indique la renta diaria del contrato.';
     if (c.garantia === '' || !(Number(c.garantia) >= 0)) return 'Indique la garantía del contrato (0 si no hay).';
@@ -4401,8 +4416,8 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
     if (deuda !== '' && !(Number(deuda) > 0)) return 'La deuda a la fecha debe ser un monto mayor que 0, o déjela vacía.';
     if (enlace && !/^https:\/\//i.test(enlace.trim())) return 'El enlace de Drive debe empezar con https://';
     if (!puedeRegistrarAnterior(v.placa, todos)) return 'Esta unidad ya tiene un contrato registrado en la app. El contrato anterior se registra una sola vez por unidad.';
-    const otro = (todos || []).find(x => x.estado === 'firmado' && x.datos && x.datos.c && x.datos.c.dni === c.dni);
-    if (otro) return `El DNI ${c.dni} ya tiene un contrato vigente en la unidad ${otro.placa} (${otro.codigo}). Termine ese contrato primero.`;
+    const otro = (todos || []).find(x => x.estado === 'firmado' && x.datos && x.datos.c && mismoDoc(x.datos.c.dni, c.dni));
+    if (otro) return `El ${DOC_CORTO[tipoDocDe(c)]} ${c.dni} ya tiene un contrato vigente en la unidad ${otro.placa} (${otro.codigo}). Termine ese contrato primero.`;
     return '';
   };
   const guardar = async () => {
@@ -4416,12 +4431,12 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
       const huella = await sha256Archivo(arch.file);
       const meses = Math.max(1, Math.round((new Date(c.fin + 'T12:00') - new Date(c.inicio + 'T12:00')) / (30.44 * DAY)));
       const ahora = new Date().toISOString(); const nombre = String(c.nombre).trim().replace(/\s+/g, ' ').toUpperCase();
-      const cc = { nombre, dni: c.dni, civil: '', domicilio: String(c.domicilio || '').trim().toUpperCase(), cel: c.cel || '', ref: '', refRel: '', renta: Number(c.renta), garantia: Number(c.garantia), ...(c.garEntrega !== '' ? { garEntrega: Number(c.garEntrega) } : {}), libre: c.libre, ...(c.nac ? { nac: c.nac } : {}), plazo: meses, unidad: 'meses', inicio: c.inicio, dia: c.dia === '' ? (v.diaRevision == null ? 2 : v.diaRevision) : Number(c.dia), horario: f.horario };
+      const cc = { nombre, dni: c.dni, ...(tipoDocDe(c) !== 'dni' ? { tipoDoc: tipoDocDe(c) } : {}), civil: '', domicilio: String(c.domicilio || '').trim().toUpperCase(), cel: c.cel || '', ref: '', refRel: '', renta: Number(c.renta), garantia: Number(c.garantia), ...(c.garEntrega !== '' ? { garEntrega: Number(c.garEntrega) } : {}), libre: c.libre, ...(c.nac ? { nac: c.nac } : {}), plazo: meses, unidad: 'meses', inicio: c.inicio, dia: c.dia === '' ? (v.diaRevision == null ? 2 : v.diaRevision) : Number(c.dia), horario: f.horario };
       const datos = { origen: 'subido', u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: cc, km: v.kmActual, docs: {}, archivo: { p: path, nombre: arch.nombre, tipo, sha256: huella }, ...(enlace.trim() ? { driveEnlace: enlace.trim() } : {}), ...(deuda !== '' ? { deudaInicial: { monto: Number(deuda), nota: deudaNota.trim(), fecha: hoy } } : {}), registro: { por: email, fecha: ahora } };
       const pref = `ANT-${v.placa}-${c.inicio.replace(/-/g, '')}`; const n = (todos || []).filter(x => x.codigo && x.codigo.startsWith(pref)).length + 1;
       const ins = await sb.from('contratos').insert({ placa: v.placa, codigo: `${pref}-${String(n).padStart(2, '0')}`, estado: 'borrador', datos, inicio: c.inicio, fin: c.fin }).select().single(); if (ins.error) throw ins.error;
       const marca = { subido: true, por: email, fecha: ahora, nota: 'Firmado en papel antes de usar la app' };
-      const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · DNI ${c.dni}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\nArchivo: ${arch.nombre} (SHA-256 ${huella})\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
+      const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · ${docEtiqueta(c)}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\nArchivo: ${arch.nombre} (SHA-256 ${huella})\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
       const fir = await sb.from('contratos').update({ estado: 'firmado', texto, hash: huella, firma_arrendador: marca, firma_arrendatario: marca, drive: { omitido: true, motivo: 'El contrato en papel ya está en Drive' } }).eq('id', ins.data.id).select().single();
       if (fir.error) { await sb.from('contratos').delete().eq('id', ins.data.id); throw fir.error; }
       if (ponerCond && norm(nombre) !== norm(v.conductor)) api.editVehicle(v.placa, { conductor: nombre, ...(c.cel ? { telefono: c.cel } : {}) }, `Contrato anterior registrado (${fir.data.codigo}): ${nombre} queda como conductor actual.`);
@@ -4440,7 +4455,8 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
       <h3 className="font-display font-extrabold">Conductor</h3>
       <Field label="Nombre completo"><input value={c.nombre} onChange={set('nombre')} className={inputCls + ' uppercase'} /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="DNI"><input inputMode="numeric" value={c.dni} onChange={e => setC({ ...c, dni: e.target.value.replace(/\D/g, '').slice(0, 8) })} className={inputCls} /></Field>
+        <Field label="Tipo de documento"><TipoDocSelect value={tipoDocDe(c)} onChange={t => setC({ ...c, tipoDoc: t, dni: limpiarDoc(t, c.dni) })} /></Field>
+        <Field label={'N.º de ' + DOC_CORTO[tipoDocDe(c)]}><input inputMode={tipoDocDe(c) === 'dni' ? 'numeric' : 'text'} value={c.dni} onChange={e => setC({ ...c, dni: limpiarDoc(tipoDocDe(c), e.target.value) })} className={inputCls + ' uppercase'} /></Field>
         <Field label="Fecha de nacimiento (opcional)"><input type="date" value={c.nac} max={hoy} onChange={set('nac')} className={inputCls} /></Field>
       </div>
       <Field label="Celular (opcional)"><PhoneInput value={c.cel} onChange={t => setC(x => ({ ...x, cel: t }))} /></Field>
@@ -4640,34 +4656,35 @@ function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
   );
 }
 
-function VerificarConductor({ dniIni, renov, todos, records, toast, valor, onSeguir }) {
-  const [dni, setDni] = useState(dniIni || ''); const ok = /^\d{8}$/.test(dni);
+function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
+  const [tipo, setTipo] = useState(tipoIni || 'dni'); const [dni, setDni] = useState(dniIni || ''); const ok = docValido(tipo, dni);
   const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
   const [err, setErr] = useState(''); const [confirmar, setConfirmar] = useState(false);
-  const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && x.datos.c.dni === dni && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
+  const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && mismoDoc(x.datos.c.dni, dni) && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
   const nombre = cts[0] ? cts[0].datos.c.nombre : '';
   const paps = nombre ? (records || []).filter(r => r.tipo === 'papeleta' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
   const papPend = paps.filter(papPendiente);
   const devs = nombre ? (records || []).filter(r => r.tipo === 'entrega' && r.modo === 'devolucion' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
-  const abrir = async url => { const c = await copiar(dni); toast(c ? `DNI ${dni} copiado: péguelo en la página del MTC` : 'Abra la página y escriba el DNI'); window.open(url, '_blank', 'noopener'); };
+  const abrir = async url => { const c = await copiar(dni); toast(c ? `${DOC_CORTO[tipo]} ${dni} copiado: péguelo en la página del MTC (elija allá el tipo de documento)` : 'Abra la página y escriba el número de documento'); window.open(url, '_blank', 'noopener'); };
   const seguir = forzar => {
-    if (!ok) return setErr('Escriba el DNI (8 dígitos).');
+    if (!ok) return setErr(docError(tipo));
     if (!f.licencia) return setErr('Indique el estado de la licencia según el MTC.');
     if (!f.papeletas) return setErr('Indique si tiene papeletas impagas.');
     if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50)) return setConfirmar(true);
-    onSeguir({ ...f, dni, fecha: new Date().toISOString() }, dni);
+    onSeguir({ ...f, dni, ...(tipo !== 'dni' ? { tipoDoc: tipo } : {}), fecha: new Date().toISOString() }, dni, tipo);
   };
   const B = (val, sel, set) => <button key={val} type="button" onClick={() => { set(val); setErr(''); }} className={`min-h-[48px] px-3 rounded-xl border-2 font-semibold text-sm ${sel === val ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{val}</button>;
   return (
     <div className="space-y-4">
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-        <h3 className="font-display font-extrabold text-lg">1. DNI del conductor</h3>
-        <input inputMode="numeric" value={dni} onChange={e => { setDni(e.target.value.replace(/\D/g, '').slice(0, 8)); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold tracking-widest'} placeholder="00000000" />
+        <h3 className="font-display font-extrabold text-lg">1. Documento del conductor</h3>
+        <TipoDocSelect value={tipo} onChange={t => { setTipo(t); setDni(limpiarDoc(t, dni)); setErr(''); }} />
+        <input aria-label={'N.º de ' + DOC_CORTO[tipo]} inputMode={tipo === 'dni' ? 'numeric' : 'text'} value={dni} onChange={e => { setDni(limpiarDoc(tipo, e.target.value)); setErr(''); }} className={inputCls + ' text-2xl font-display font-extrabold tracking-widest uppercase'} placeholder={tipo === 'dni' ? '00000000' : 'Letras y números'} />
         {renov && <p className="text-sm text-slate-600">Renovación: conviene revisar de nuevo su licencia y récord.</p>}
       </section>
       {ok && <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2">
         <h3 className="font-display font-extrabold text-lg">2. Su historial en Pajor</h3>
-        {!cts.length ? <p className="text-slate-600">Sin contratos anteriores con este DNI en la app.</p> : <>
+        {!cts.length ? <p className="text-slate-600">Sin contratos anteriores con este documento en la app.</p> : <>
           <p className="font-semibold">{nombre}</p>
           {cts.map(x => <p key={x.id} className="text-sm">{x.placa} · {fCorta(x.inicio + 'T12:00')} → {x.terminado ? `terminó el ${fCorta(x.terminado.fecha + 'T12:00')} (${x.terminado.motivo})${x.terminado.nota ? ' · ' + x.terminado.nota : ''}` : `${fCorta(x.fin + 'T12:00')}${x.estado === 'firmado' ? ' · vigente' : ''}`}</p>)}
           <p className="text-sm">Papeletas asignadas: <b>{paps.length}</b>{papPend.length ? <span className="text-red-700 font-semibold"> · {papPend.length} pendiente{papPend.length === 1 ? '' : 's'} ({soles(papPend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</span> : ''}</p>
@@ -4676,7 +4693,7 @@ function VerificarConductor({ dniIni, renov, todos, records, toast, valor, onSeg
       </section>}
       {ok && <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
         <h3 className="font-display font-extrabold text-lg">3. Consulta en el MTC</h3>
-        <p className="text-sm text-slate-600">El botón copia el DNI y abre la página oficial. Péguelo, escriba el código de verificación y anote aquí lo que salga. Si puede, tome una captura de pantalla.</p>
+        <p className="text-sm text-slate-600">El botón copia el número de documento y abre la página oficial. Péguelo, escriba el código de verificación y anote aquí lo que salga. Si puede, tome una captura de pantalla.</p>
         <div className="grid sm:grid-cols-2 gap-2">{MTC_LINKS.map(([l, u]) => <button key={u} type="button" onClick={() => abrir(u)} className="min-h-[52px] rounded-xl border-2 border-[#c9962b] bg-[#fbf6e9] font-semibold px-3 inline-flex items-center justify-center gap-2"><ExternalLink className="w-4 h-4" />{l}</button>)}</div>
         <div><span className="block text-sm font-semibold text-slate-700 mb-1">Licencia</span><div className="flex flex-wrap gap-2">{['Vigente', 'Vencida', 'Suspendida', 'Cancelada', 'No tiene'].map(x => B(x, f.licencia, val => setF({ ...f, licencia: val })))}</div></div>
         <div className="grid grid-cols-2 gap-3">
@@ -4746,7 +4763,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const set = k => e => setC({ ...c, [k]: e.target.value });
   const validar = () => {
     if (c.nombre.trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
-    if (!/^\d{8}$/.test(c.dni)) return 'El DNI debe tener 8 dígitos.';
+    if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
     if (!c.domicilio.trim()) return 'Falta el domicilio.';
     if (!c.cel || telError(c.cel)) return telError(c.cel) || 'Falta el celular.';
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
@@ -4788,8 +4805,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   };
   const firmarConductor = async () => {
     // Si aceptó en su celular, el DNI ya se confirmó allá (no se muestra la casilla aquí): se compara el DNI que escribió en el celular
-    const dniLimpio = x => String(x == null ? '' : x).replace(/\D/g, '');
-    if (dniLimpio(remoto ? rem.dni : dniConf) !== dniLimpio(row.datos.c.dni)) return setErr(remoto ? 'El DNI que escribió en el celular no coincide con el del contrato. Envíele un enlace nuevo.' : 'El DNI no coincide con el del contrato.');
+    const docF = DOC_CORTO[tipoDocDe(row.datos.c)];
+    if (!mismoDoc(remoto ? rem.dni : dniConf, row.datos.c.dni)) return setErr(remoto ? `El ${docF} que escribió en el celular no coincide con el del contrato. Envíele un enlace nuevo.` : `El ${docF} no coincide con el del contrato.`);
     if (!remoto && !acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!remoto && !autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (remoto && rem.hash && rem.hash !== row.hash) return setErr('El texto del contrato cambió después de que el conductor lo aceptó. Envíele un enlace nuevo.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
@@ -4825,8 +4842,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       pie={busy ? <p className="text-center font-semibold py-3">{busy}</p> : err ? <p className="text-red-700 font-semibold text-center py-2">{err}</p> : null}>
       <ol className="flex gap-1">{PASOS_F.map(([k, l], i) => <li key={k} className={`flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>{i + 1}. {l}</li>)}</ol>
       {paso === 'cargando' && <p className="text-center text-slate-600 py-10">Cargando borrador…</p>}
-      {paso === 'verificar' && <VerificarConductor dniIni={c.dni} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
-        onSeguir={(vf, dni) => { setVerif(vf); if (dni && dni !== c.dni) setC(x => ({ ...x, dni })); setPaso('datos'); }} />}
+      {paso === 'verificar' && <VerificarConductor dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
+        onSeguir={(vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c)) setC(x => ({ ...x, dni, tipoDoc: tipo })); setPaso('datos'); }} />}
       {paso === 'datos' && <>
         {verif && <div className={`rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>Verificación: licencia <b>{verif.licencia}</b>{verif.categoria ? ' · ' + verif.categoria : ''}{verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : ''} · papeletas impagas: <b>{verif.papeletas}</b> <button onClick={() => setPaso('verificar')} className="underline text-[#a87a1c] font-semibold ml-1">cambiar</button></div>}
         {renov && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900">Renovación de <b>{renov.codigo}</b>: se copiaron los datos del conductor y el nuevo plazo empieza el {fCorta(renov.fin + 'T12:00')}, cuando vence el anterior. Revise renta, garantía y plazo.</div>}
@@ -4834,7 +4851,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <h3 className="font-display font-extrabold">Arrendatario (conductor)</h3>
           <Field label="Nombre completo"><input value={c.nombre} onChange={set('nombre')} className={inputCls + ' uppercase'} autoComplete="off" /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="DNI"><input inputMode="numeric" value={c.dni} onChange={e => setC({ ...c, dni: e.target.value.replace(/\D/g, '').slice(0, 8) })} className={inputCls} /></Field>
+            <Field label="Tipo de documento"><TipoDocSelect value={tipoDocDe(c)} onChange={t => setC({ ...c, tipoDoc: t, dni: limpiarDoc(t, c.dni) })} /></Field>
+            <Field label={'N.º de ' + DOC_CORTO[tipoDocDe(c)]}><input inputMode={tipoDocDe(c) === 'dni' ? 'numeric' : 'text'} value={c.dni} onChange={e => setC({ ...c, dni: limpiarDoc(tipoDocDe(c), e.target.value) })} className={inputCls + ' uppercase'} /></Field>
             <Field label="Estado civil"><select value={c.civil} onChange={set('civil')} className={inputCls}>{['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => <option key={x}>{x}</option>)}</select></Field>
           </div>
           <Field label="Domicilio"><input value={c.domicilio} onChange={set('domicilio')} className={inputCls + ' uppercase'} /></Field>
@@ -4843,7 +4861,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <Field label="Referencia (parentesco y nombre)"><input value={c.refRel} onChange={set('refRel')} className={inputCls} placeholder="hermano Luis" /></Field>
         </section>
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-          <h3 className="font-display font-extrabold">DNI y licencia del conductor</h3>
+          <h3 className="font-display font-extrabold">{tipoDocDe(c) === 'dni' ? 'DNI' : DOC_CORTO[tipoDocDe(c)]} y licencia del conductor</h3>
           <p className="text-sm text-slate-600">Fotos o escaneos legibles. Van como anexos del contrato (una hoja para el DNI y otra para la licencia) y se guardan con él en Google Drive.{renov && renov.datos && renov.datos.docs ? ' Se copiaron las del contrato anterior; cámbielas si renovó algún documento.' : ''}</p>
           <DocsConductor docs={docs} setDocs={setDocs} placa={v.placa} dni={c.dni} toast={toast} />
         </section>
@@ -4891,7 +4909,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
         <div className="rounded-2xl bg-white border-2 border-slate-200 p-5 text-center space-y-2">
           <Smartphone className="w-12 h-12 text-[#a87a1c] mx-auto" />
           <p className="font-display font-extrabold text-xl">Esperando a {row.datos.c.nombre.split(' ')[0]}…</p>
-          <p className="text-slate-700">Debe abrir el enlace en su celular, leer el contrato, escribir su DNI y marcar las 2 casillas. Esta pantalla se actualiza sola.</p>
+          <p className="text-slate-700">Debe abrir el enlace en su celular, leer el contrato, escribir su número de documento y marcar las 2 casillas. Esta pantalla se actualiza sola.</p>
           {enl && <p className="text-xs text-slate-500">Enviado a {row.datos.c.cel} · vence el {new Date(enl.expira).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' })}</p>}
         </div>
         <div className="grid sm:grid-cols-2 gap-2">
@@ -4907,8 +4925,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
         : <><p className="font-display font-extrabold text-lg">Hola {row.datos.c.nombre.split(' ')[0]}, lea su contrato completo:</p>
         <TextoContrato texto={row.texto} alto="45vh" /></>}
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-4">
-          {!remoto && <><Field label="Escriba su DNI para confirmar"><input inputMode="numeric" value={dniConf} onChange={e => setDniConf(e.target.value.replace(/\D/g, '').slice(0, 8))} className={inputCls} placeholder="8 dígitos" autoComplete="off" /></Field>
-          {dniConf.length === 8 && dniConf !== row.datos.c.dni && <p className="text-red-700 font-semibold -mt-2">El DNI no coincide con el del contrato.</p>}
+          {!remoto && <><Field label={`Escriba su ${DOC_CORTO[tipoDocDe(row.datos.c)]} para confirmar`}><input inputMode={tipoDocDe(row.datos.c) === 'dni' ? 'numeric' : 'text'} value={dniConf} onChange={e => setDniConf(limpiarDoc(tipoDocDe(row.datos.c), e.target.value))} className={inputCls + ' uppercase'} placeholder={tipoDocDe(row.datos.c) === 'dni' ? '8 dígitos' : 'Letras y números'} autoComplete="off" /></Field>
+          {dniConf.length >= String(row.datos.c.dni).length && !mismoDoc(dniConf, row.datos.c.dni) && <p className="text-red-700 font-semibold -mt-2">El {DOC_CORTO[tipoDocDe(row.datos.c)]} no coincide con el del contrato.</p>}
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={acepto} onChange={e => setAcepto(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>He leído íntegramente el contrato y <b>acepto sus términos y condiciones</b>. Reconozco que mi firma electrónica tiene la misma validez que mi firma manuscrita.</span></label>
           <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={autHuella} onChange={e => setAutHuella(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>Autorizo de forma expresa</b> el registro de mi huella dactilar, con la única finalidad de identificarme y acreditar mi firma en este contrato y sus anexos.</span></label></>}
           <div className="space-y-2"><LectorHuella onCaptura={u => { setHuella(u); setHuellaModo('lector'); }} /><PhotoInput label={ES_WINDOWS ? 'O, sin lector: suba el escaneo o una foto de cerca de la huella del índice derecho' : 'Huella dactilar (índice derecho): suba el escaneo o una foto de cerca'} value={huella} onChange={u => { setHuella(u); setHuellaModo('foto'); }} /></div>
@@ -4919,7 +4937,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
               <div className="grid grid-cols-2 gap-2">{[[false, 'Firmar en pantalla'], [true, 'Subir firma escaneada']].map(([k, l]) => <button key={l} type="button" aria-pressed={firmaCEsc === k} onClick={() => { if (firmaCEsc !== k) { setFirmaCEsc(k); setFirmaC(null); } }} className={`min-h-[44px] rounded-xl border-2 px-2 text-sm font-semibold ${firmaCEsc === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>
               {firmaCEsc ? <><FirmaEscaneada onChange={setFirmaC} /><p className="text-xs text-slate-600">La firma escaneada se pondrá sola en el checklist de entrega de esta unidad. El contrato registrará que fue subida, por quién y cuándo.</p></> : <FirmaPad onChange={setFirmaC} titulo={`Firma de ${row.datos.c.nombre}`} />}</div>}
         </section>
-        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || (!remoto && (dniConf !== row.datos.c.dni || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
+        <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || (!remoto && (!mismoDoc(dniConf, row.datos.c.dni) || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
       </>}
       {paso === 'listo' && row && <div className="space-y-4">
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente && !row.firma_arrendatario.img ? 'Contrato aceptado' : 'Contrato firmado'}</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>

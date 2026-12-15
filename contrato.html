@@ -75,21 +75,25 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
     mensaje('✓', '¡Listo, ' + (d.primerNombre || '') + '!', 'Aceptó su contrato <b>' + esc(d.codigo) + '</b>' + (d.fecha ? ' el ' + esc(fecha(d.fecha)).replace(/\.$/, '') : '') + '.<br><br>Avise al personal de PAJOR para continuar con su huella y la entrega de la unidad <b>' + esc(d.placa) + '</b>. Cuando el contrato esté completo, le enviaremos su copia firmada.');
   }
   function formulario(d) {
+    // 15 dic: el conductor puede tener DNI, carné de extranjería, CPP o pasaporte (el servidor dice cuál)
+    var esDni = !d.docTipo || d.docTipo === 'dni', docN = d.doc || 'DNI';
+    var limpiar = function (x) { return esDni ? x.replace(/\D/g, '').slice(0, 8) : x.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); };
+    var largoOk = function (x) { return esDni ? x.length === 8 : x.length >= 6; };
     document.getElementById('sub').textContent = 'Contrato ' + d.codigo + ' · ' + d.placa;
     app.innerHTML =
       '<h1>Hola ' + esc(d.primerNombre) + ', lea su contrato completo</h1>' +
       '<p class="mut">Arrendador: ' + esc(d.arrendador) + ' · Unidad ' + esc(d.placa) + ' · Este enlace vence el ' + esc(fecha(d.expira)).replace(/\.$/, '') + '.</p>' +
       '<div class="texto" id="tx">' + pintarTexto(d.texto) + '</div>' +
       '<p class="aviso" id="baje">Baje hasta el final del contrato para poder aceptarlo.</p>' +
-      '<div class="card"><label class="f" for="dni">Escriba su DNI para confirmar que es usted</label>' +
-      '<input class="dni" id="dni" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="8 dígitos">' +
+      '<div class="card"><label class="f" for="dni">Escriba su ' + esc(docN) + ' para confirmar que es usted</label>' +
+      '<input class="dni" id="dni" inputmode="' + (esDni ? 'numeric' : 'text') + '" autocomplete="off" maxlength="' + (esDni ? 8 : 12) + '" placeholder="' + (esDni ? '8 dígitos' : 'Letras y números') + '" style="text-transform:uppercase">' +
       '<label class="chk off" id="l1"><input type="checkbox" id="c1"><span>' + esc(d.textoAcepta).replace('acepto sus términos y condiciones', '<b>acepto sus términos y condiciones</b>') + '</span></label>' +
       '<label class="chk off" id="l2"><input type="checkbox" id="c2"><span>' + esc(d.textoHuella).replace('Autorizo de forma expresa', '<b>Autorizo de forma expresa</b>') + '</span></label>' +
       '<button class="b" id="ok" disabled>Acepto mi contrato</button><p class="err" id="err" role="alert"></p>' +
       '<p class="mut">Su huella y su firma se registran después, con el personal de PAJOR.</p></div>';
     var tx = document.getElementById('tx'), dni = document.getElementById('dni'), c1 = document.getElementById('c1'), c2 = document.getElementById('c2'), ok = document.getElementById('ok'), err = document.getElementById('err');
     var leido = false;
-    var revisar = function () { ok.disabled = !(leido && dni.value.length === 8 && c1.checked && c2.checked); };
+    var revisar = function () { ok.disabled = !(leido && largoOk(dni.value) && c1.checked && c2.checked); };
     var alFinal = function () {
       if (leido) return;
       if (tx.scrollTop + tx.clientHeight >= tx.scrollHeight - 30) {
@@ -98,7 +102,7 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
       }
     };
     tx.addEventListener('scroll', alFinal); setTimeout(alFinal, 300);
-    dni.addEventListener('input', function () { dni.value = dni.value.replace(/\D/g, '').slice(0, 8); err.textContent = ''; revisar(); });
+    dni.addEventListener('input', function () { dni.value = limpiar(dni.value); err.textContent = ''; revisar(); });
     c1.addEventListener('change', revisar); c2.addEventListener('change', revisar);
     ok.addEventListener('click', function () {
       ok.disabled = true; ok.textContent = 'Enviando…'; err.textContent = '';
@@ -106,7 +110,7 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
         if (r.estado === 'aceptado') return aceptado(r);
         if (r.estado) return estado(r);
         err.textContent = r.error || 'No se pudo enviar. Intente de nuevo.'; ok.textContent = 'Acepto mi contrato';
-        if (r.bloqueado) return mensaje('!', 'Enlace bloqueado', 'Se escribió un DNI distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
+        if (r.bloqueado) return mensaje('!', 'Enlace bloqueado', 'Se escribió un número de documento distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
         revisar();
       }).catch(function () { err.textContent = 'Sin conexión. Revise su internet e intente de nuevo.'; ok.textContent = 'Acepto mi contrato'; revisar(); });
     });
@@ -137,7 +141,7 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
     if (d.estado === 'aceptado') return aceptado(d);
     if (d.estado === 'vencido') return mensaje('⏱', 'Este enlace ya venció', 'Pida en la oficina de PAJOR que le envíen uno nuevo.', true);
     if (d.estado === 'cerrado') return mensaje('✓', 'Este paso ya se completó', 'El contrato ' + esc(d.codigo) + ' ya no necesita su aceptación por este enlace. Si tiene dudas, consulte en la oficina de PAJOR.');
-    if (d.estado === 'bloqueado') return mensaje('!', 'Enlace bloqueado', 'Se escribió un DNI distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
+    if (d.estado === 'bloqueado') return mensaje('!', 'Enlace bloqueado', 'Se escribió un número de documento distinto varias veces. Pida en la oficina de PAJOR que le envíen un enlace nuevo.', true);
     if (d.estado === 'no_listo') return mensaje('…', 'Su copia aún no está lista', 'El contrato se completa con su firma en la entrega de la unidad. Vuelva a abrir este enlace después.');
     return mensaje('!', 'Enlace no válido', 'Revise que abrió el enlace completo que le enviamos por WhatsApp, o pida uno nuevo en la oficina de PAJOR.', true);
   }
