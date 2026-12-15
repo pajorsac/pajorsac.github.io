@@ -2902,7 +2902,8 @@ function MantForm({ v, onClose, onSave, rec }) {
   const elegirCtrl = k => { setCtrl(k); setErr(''); if (k && k !== 'nuevo') { setFreq(freqDe(k)); const t = tDe(k); setTN(String(t.n || '')); setTU(t.u || 'meses'); } else { setFreq(''); setTN(''); setTU('meses'); } };
   const existente = ctrl && ctrl !== 'nuevo' && v.componentes && v.componentes[ctrl];
   const n2 = x => Math.round((Number(x) || 0) * 100) / 100;
-  const total = n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
+  const viejoSinDesglose = !!(rec && !rec.costoTipo); // registro antiguo sin tipo de costo: si no se toca, conserva su costo
+  const total = viejoSinDesglose && !costoTipo ? n2(rec.costo) : n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
   // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
   const sug = aplica === false ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
   const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl]) elegirCtrl(''); };
@@ -2914,7 +2915,7 @@ function MantForm({ v, onClose, onSave, rec }) {
     if (!km || kmN <= 0) return setErr('Ingrese el KM del servicio.');
     if (kmN > v.kmActual + 1000) return setErr('El KM del servicio es muy superior al KM actual. Revise.');
     if (cat === 'Llantas' && pos.length === 0) return setErr('Seleccione la posición de la llanta.');
-    if (!costoTipo) return setErr('Elija si el costo es del producto, del servicio o de ambos.');
+    if (!costoTipo && !viejoSinDesglose) return setErr('Elija si el costo es del producto, del servicio o de ambos.');
     if ((costoTipo === 'producto' || costoTipo === 'ambos') && (cProd === '' || isNaN(Number(cProd)))) return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
     if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ)))) return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
     if (rec && motivo.trim().length < 4) return setErr('Escriba el motivo de la corrección.');
@@ -2993,9 +2994,10 @@ function MantForm({ v, onClose, onSave, rec }) {
       <Field label="KM del servicio"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
       <Field label="¿Qué se paga?">
         <select aria-label="Tipo de costo" value={costoTipo} onChange={e => { setCostoTipo(e.target.value); setErr(''); }} className={inputCls}>
-          <option value="">Elija…</option>{COSTO_TIPOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          <option value="">{viejoSinDesglose ? 'Sin desglose (como estaba)' : 'Elija…'}</option>{COSTO_TIPOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </Field>
+      {viejoSinDesglose && !costoTipo && <p className="text-xs text-slate-500 -mt-2">Registro antiguo sin desglose: si no lo cambia, se mantiene el costo de {soles(Number(rec.costo) || 0)}.</p>}
       {costoTipo && <div className="grid grid-cols-2 gap-3">
         {(costoTipo === 'producto' || costoTipo === 'ambos') && costoIn('Producto / repuesto (S/)', cProd, setCProd, 'Costo del producto')}
         {(costoTipo === 'servicio' || costoTipo === 'ambos') && costoIn('Servicio / mano de obra (S/)', cServ, setCServ, 'Costo del servicio')}
