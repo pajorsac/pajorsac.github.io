@@ -673,7 +673,7 @@
         if (r.tipo === 'lectura')
             return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.rv && rvTexto(r.rv) ? ' · ' + rvTexto(r.rv) : ''}${r.nota ? ' · ' + r.nota : ''}`;
         if (r.tipo === 'mantenimiento')
-            return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)}${r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
+            return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${r.costoTipo === 'sin' ? 'sin costo / no especificado' : soles(r.costo)}${r.costoTipo === 'sin' ? '' : r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
         if (r.tipo === 'combustible')
             return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
         if (r.tipo === 'papeleta')
@@ -917,8 +917,10 @@
     catch (e) { } };
     const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', fotos: v.fotos || {}, ficha: v.ficha || {}, uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
     const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', fotos: r.fotos || {}, ficha: r.ficha || {}, uso: r.uso || 'particular' });
-    const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
-    const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
+    // 15 dic 2026: si el registro se hizo otro día que el del trabajo, se muestran las dos fechas
+    const regTxt = r => r.registradoEn && dayKey(r.registradoEn) !== dayKey(r.fecha) ? ` · registrado el ${fCorta(r.registradoEn)} ${new Date(r.registradoEn).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}` : '';
+    const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, registradoEn, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
+    const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '', ...(r.created_at ? { registradoEn: r.created_at } : {}) });
     let outbox = cacheGet(OUTBOX_KEY) || [];
     let flushing = false;
     let onFlushed = null;
@@ -1984,7 +1986,8 @@
                                         typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : '',
                                         " \u00B7 ",
                                         r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r),
-                                        r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : '')),
+                                        r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : '',
+                                        regTxt(r))),
                                 React.createElement("p", { className: "font-bold nowrap shrink-0" }, soles(r.costo))))))),
                         g.items.length === 0 && React.createElement("p", { className: "text-sm text-slate-500" }, "Sin gastos registrados en este periodo."),
                         g.pend.length > 0 && React.createElement("div", { className: "rounded-xl bg-amber-50 border border-amber-300 p-2" },
@@ -2917,6 +2920,7 @@
                                                 React.createElement("br", null),
                                                 React.createElement(Pill, { estado: c.estado })))));
                                 }))),
+                        React.createElement(OtrosTrabajos, { v: v, a: a, onVerTodos: () => cambiarVtab('historial') }),
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
                 vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); } }),
@@ -3780,7 +3784,8 @@
                     React.createElement("p", { className: "text-xs text-slate-500" },
                         fLarga(r.fecha),
                         r.conductor ? ' · ' + r.conductor : '',
-                        r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''),
+                        r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : '',
+                        regTxt(r)),
                     r.anulado && React.createElement("p", { className: "text-xs text-red-800 mt-1" },
                         "Anulado por ",
                         aUsuario(r.anulado.por),
@@ -4365,7 +4370,52 @@
         return out.sort((x, y) => y.peso - x.peso).slice(0, 3);
     };
     // Tipo de costo de un mantenimiento (11 dic 2026, pedido del Sr. Oscar)
-    const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)']];
+    const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)'], ['sin', 'Sin costo / no especificado']];
+    // 15 dic 2026: trabajos SIN frecuencia (no están en el semáforo) a la vista en la ficha, con su detalle, sin ir al historial
+    const OTROS_MAX = 6;
+    function OtrosTrabajos({ v, a, onVerTodos }) {
+        // misma fecha y hora: el registrado después va primero
+        const lista = a.recs.map((r, i) => [r, i]).filter(([r]) => r.tipo === 'mantenimiento' && !r.piezaKey && !r.docKey).sort((x, y) => (new Date(y[0].fecha) - new Date(x[0].fecha)) || (y[1] - x[1])).map(x => x[0]);
+        if (!lista.length)
+            return null;
+        const ver = lista.slice(0, OTROS_MAX);
+        const montos = r => {
+            const p = ['producto', 'ambos'].includes(r.costoTipo) ? Number(r.costoProducto) || 0 : null, sv = ['servicio', 'ambos'].includes(r.costoTipo) ? Number(r.costoServicio) || 0 : null;
+            if (r.costoTipo === 'sin')
+                return 'Sin costo / no especificado';
+            return [soles(r.costo), p != null && sv != null ? `producto ${soles(p)} · servicio ${soles(sv)}` : p != null ? 'producto' : sv != null ? 'servicio' : ''].filter(Boolean).join(' · ');
+        };
+        return (React.createElement("section", { "aria-label": "Otros trabajos" },
+            React.createElement("h3", { className: "font-display font-extrabold text-lg mb-1 flex items-center gap-2" },
+                React.createElement(Wrench, { className: "w-5 h-5 text-[#a87a1c]" }),
+                "Otros trabajos ",
+                React.createElement("span", { className: "text-sm font-normal text-slate-500" }, "sin frecuencia")),
+            React.createElement("p", { className: "text-xs text-slate-600 mb-2" }, "Trabajos que no tienen control de cambio (no salen en el sem\u00E1foro). Los m\u00E1s recientes primero."),
+            React.createElement("div", { className: "rounded-2xl border-2 border-slate-200 bg-white divide-y divide-slate-200" }, ver.map(r => {
+                const hace = typeof r.km === 'number' && r.km > 0 && v.kmActual >= r.km ? v.kmActual - r.km : null;
+                const det = (r.descripcion || '').trim();
+                const extra = det && norm(det) !== norm(r.pieza || '') ? (det.startsWith(r.pieza || '\u0000') ? det.slice((r.pieza || '').length).replace(/^[\s\n:·-]+/, '') : det) : '';
+                return (React.createElement("div", { key: r.id, className: "p-3", "data-otro-trabajo": r.id },
+                    React.createElement("div", { className: "flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5" },
+                        React.createElement("p", { className: "font-bold" },
+                            r.pieza || 'Sin detalle',
+                            r.posicion ? ` (${r.posicion})` : ''),
+                        React.createElement("p", { className: "text-sm font-semibold nowrap" }, montos(r))),
+                    extra && React.createElement("p", { className: "text-sm text-slate-700 whitespace-pre-line" }, extra),
+                    React.createElement("p", { className: "text-xs text-slate-600 mt-0.5" },
+                        fCorta(r.fecha),
+                        typeof r.km === 'number' && r.km > 0 ? ` · ${fmt(r.km)} km` : '',
+                        hace != null ? ` (hace ${fmt(hace)} km)` : '',
+                        r.categoria ? ' · ' + r.categoria : '',
+                        r.taller ? ' · ' + r.taller : '',
+                        r.estado && !['registrado', 'aprobado'].includes(r.estado) ? ' · ' + r.estado : '',
+                        regTxt(r))));
+            })),
+            lista.length > OTROS_MAX && React.createElement("button", { type: "button", onClick: onVerTodos, className: "mt-2 min-h-[44px] text-sm font-semibold text-[#a87a1c]" },
+                "Ver todos (",
+                lista.length,
+                ") en el Historial")));
+    }
     const costoTipoTxt = r => r.costoTipo ? (COSTO_TIPOS.find(x => x[0] === r.costoTipo) || [, ''])[1] : 'Sin desglose';
     function MantForm({ v, onClose, onSave }) {
         const cats = Object.keys(CATEGORIAS);
@@ -4380,9 +4430,10 @@
         const [costoTipo, setCostoTipo] = useState('');
         const [cProd, setCProd] = useState('');
         const [cServ, setCServ] = useState('');
-        const [aplica, setAplica] = useState(false);
+        const [aplica, setAplica] = useState(null); /* 15 dic 2026: se elige Sí o No al inicio (null = sin elegir) */
         const [ctrl, setCtrl] = useState('');
         const [ctrlNuevo, setCtrlNuevo] = useState('');
+        const [preg, setPreg] = useState(false); // 15 dic 2026: al guardar sin "Aplica frecuencia" un trabajo que parece de un control, se pregunta
         const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
         const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
         const [freq, setFreq] = useState('');
@@ -4409,14 +4460,16 @@
         const n2 = x => Math.round((Number(x) || 0) * 100) / 100;
         const total = n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
         // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
-        const sug = !aplica ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
+        const sug = aplica === false ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
         const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl])
             elegirCtrl(''); };
-        const submit = () => {
+        const submit = sinReiniciar => {
             const kmN = Number(km);
             const t = new Date(fecha).getTime();
             const det = desc.trim();
-            if (!det)
+            if (aplica == null)
+                return setErr('Indique si aplica frecuencia (Sí o No).');
+            if (!det && !aplica)
                 return setErr('Escriba el detalle: qué se hizo o qué pieza se cambió.');
             if (isNaN(t) || t > Date.now() + 5 * 60000)
                 return setErr('Fecha inválida.');
@@ -4432,6 +4485,11 @@
                 return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
             if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ))))
                 return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
+            if (aplica === false && sug.length && sinReiniciar !== true) {
+                setPreg(true);
+                setErr('');
+                return;
+            }
             let key = null, nombre = det.split('\n')[0].trim().slice(0, 80);
             if (aplica) {
                 if (!ctrl)
@@ -4443,7 +4501,7 @@
                 key = ctrl === 'nuevo' ? 'custom_' + norm(ctrlNuevo.trim()).replace(/[^a-z0-9]+/g, '_') : ctrl;
                 nombre = ctrl === 'nuevo' ? ctrlNuevo.trim() : nombreCtrl(ctrl);
             }
-            onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: costoTipo === 'servicio' ? null : n2(cProd), costoServicio: costoTipo === 'producto' ? null : n2(cServ), taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica || det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
+            onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: ['producto', 'ambos'].includes(costoTipo) ? n2(cProd) : null, costoServicio: ['servicio', 'ambos'].includes(costoTipo) ? n2(cServ) : null, taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica ? (norm(det) !== norm(nombre) ? det : '') : det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
         };
         const costoIn = (label, val, set, aria) => React.createElement(Field, { label: label },
             React.createElement("input", { "aria-label": aria, inputMode: "decimal", value: val, onChange: e => { set(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }, className: inputCls, placeholder: "0.00" }));
@@ -4454,32 +4512,12 @@
                     React.createElement(I, { className: `w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}` }),
                     React.createElement("span", { className: "min-w-0 leading-tight" }, c.replace(/\//g, '/​'))); })),
                 cat === 'Documentos/Carrocería/Auxilio' && React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, "Para renovar SOAT, revisi\u00F3n t\u00E9cnica, gas o cilindro use el bot\u00F3n \"Actualizar\" de cada documento en la ficha.")),
-            React.createElement(Field, { label: "Detalle (qu\u00E9 se hizo)", hint: "La primera l\u00EDnea es el nombre que se ver\u00E1 en el historial." },
-                React.createElement("textarea", { "aria-label": "Detalle", value: desc, onChange: e => { setDesc(e.target.value); setErr(''); }, rows: 3, className: inputCls + ' py-2', placeholder: "Ej.: Cambio de buj\u00EDas (4) marca NGK" })),
-            sug.length > 0 && (React.createElement("div", { className: "rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950", role: "status" },
-                React.createElement("p", { className: "font-bold flex items-center gap-2" },
-                    React.createElement(AlertTriangle, { className: "w-5 h-5 shrink-0" }),
-                    "\u00BFEste trabajo tiene control de frecuencia?"),
-                React.createElement("p", { className: "text-sm mt-0.5" }, "Si es el mismo trabajo, m\u00E1rquelo para que su contador vuelva a empezar desde hoy."),
-                React.createElement("div", { className: "mt-2 space-y-1.5" }, sug.map(s => (React.createElement("button", { key: s.tipo + s.key, type: "button", onClick: () => { setAplica(true); if (s.tipo === 'lista' && !(v.componentes || {})[s.key])
-                        setCat(s.cat); elegirCtrl(s.key); }, className: "w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2" },
-                    React.createElement("span", { className: "flex-1" },
-                        React.createElement("b", null, s.label),
-                        " ",
-                        React.createElement("span", { className: "text-slate-600" },
-                            "\u00B7 ",
-                            (v.componentes || {})[s.key] ? 'control de ' + v.placa : s.cat)),
-                    React.createElement("span", { className: "font-semibold text-[#a87a1c] shrink-0" }, "S\u00ED, reiniciar"))))))),
-            cat === 'Llantas' && (React.createElement("div", null,
-                React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Posici\u00F3n"),
-                React.createElement("div", { className: "flex flex-wrap gap-2" }, POSICIONES.map(p => React.createElement("button", { key: p, type: "button", onClick: () => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p]), className: `min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, p))),
-                React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, "DI delantera izq. \u00B7 DD delantera der. \u00B7 PI posterior izq. \u00B7 PD posterior der."))),
-            React.createElement("label", { className: `flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${aplica ? 'border-black bg-slate-50' : 'border-slate-300'}` },
-                React.createElement("input", { type: "checkbox", checked: aplica, onChange: e => { setAplica(e.target.checked); setErr(''); if (!e.target.checked)
-                        elegirCtrl(''); }, className: "w-6 h-6 mt-0.5 accent-[#c9962b]" }),
-                React.createElement("span", null,
-                    React.createElement("b", null, "Aplica frecuencia"),
-                    React.createElement("span", { className: "block text-sm text-slate-600" }, "M\u00E1rquelo si esta pieza o trabajo se repite cada cierto km o tiempo (aceite, buj\u00EDas, frenos\u2026). La p\u00E1gina avisar\u00E1 cuando toque de nuevo."))),
+            React.createElement("div", { role: "group", "aria-label": "\u00BFAplica frecuencia?", className: `rounded-xl border-2 p-3 ${aplica == null ? 'border-[#c9962b] bg-[#fbf3df]' : 'border-slate-200'}` },
+                React.createElement("p", { className: "font-bold" }, "\u00BFAplica frecuencia?"),
+                React.createElement("p", { className: "text-sm text-slate-600" }, "S\u00ED: la pieza o trabajo se repite cada cierto km o tiempo (aceite, buj\u00EDas, frenos\u2026) y sale en el sem\u00E1foro. No: trabajo suelto."),
+                React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-2" },
+                    React.createElement("button", { type: "button", "aria-pressed": aplica === true, onClick: () => { setAplica(true); setErr(''); setPreg(false); }, className: `min-h-[52px] rounded-xl border-2 font-semibold ${aplica === true ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, "S\u00ED, aplica"),
+                    React.createElement("button", { type: "button", "aria-pressed": aplica === false, onClick: () => { setAplica(false); setErr(''); elegirCtrl(''); }, className: `min-h-[52px] rounded-xl border-2 font-semibold ${aplica === false ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, "No aplica"))),
             aplica && React.createElement("div", { className: "space-y-3 rounded-xl border-2 border-slate-200 p-3" },
                 React.createElement(Field, { label: "\u00BFQu\u00E9 control reinicia?" },
                     React.createElement("select", { "aria-label": "Control que reinicia", value: ctrl, onChange: e => elegirCtrl(e.target.value), className: inputCls },
@@ -4503,6 +4541,26 @@
                             React.createElement("option", { value: "meses" }, "meses"),
                             React.createElement("option", { value: "dias" }, "d\u00EDas"))),
                     React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, existente ? `Regla actual: ${[existente.frecuencia ? 'cada ' + fmt(existente.frecuencia) + ' km' : '', existente.tiempo ? tiempoTxt(existente.tiempo) : ''].filter(Boolean).join(' o ')}. Al guardar, el contador vuelve a empezar desde este servicio.` : 'Puede usar solo km, solo tiempo o ambos.'))),
+            React.createElement(Field, { label: aplica ? 'Detalle (opcional)' : 'Detalle (qué se hizo)', hint: aplica ? 'Marca, medida u otro dato. Si lo deja vacío se usa el nombre del control.' : 'La primera línea es el nombre que se verá en el historial.' },
+                React.createElement("textarea", { "aria-label": "Detalle", value: desc, onChange: e => { setDesc(e.target.value); setErr(''); setPreg(false); }, rows: 3, className: inputCls + ' py-2', placeholder: "Ej.: Cambio de buj\u00EDas (4) marca NGK" })),
+            sug.length > 0 && (React.createElement("div", { className: "rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950", role: "status" },
+                React.createElement("p", { className: "font-bold flex items-center gap-2" },
+                    React.createElement(AlertTriangle, { className: "w-5 h-5 shrink-0" }),
+                    "\u00BFEste trabajo tiene control de frecuencia?"),
+                React.createElement("p", { className: "text-sm mt-0.5" }, "Si es el mismo trabajo, m\u00E1rquelo para que su contador vuelva a empezar desde hoy."),
+                React.createElement("div", { className: "mt-2 space-y-1.5" }, sug.map(s => (React.createElement("button", { key: s.tipo + s.key, type: "button", onClick: () => { setAplica(true); if (s.tipo === 'lista' && !(v.componentes || {})[s.key])
+                        setCat(s.cat); elegirCtrl(s.key); }, className: "w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2" },
+                    React.createElement("span", { className: "flex-1" },
+                        React.createElement("b", null, s.label),
+                        " ",
+                        React.createElement("span", { className: "text-slate-600" },
+                            "\u00B7 ",
+                            (v.componentes || {})[s.key] ? 'control de ' + v.placa : s.cat)),
+                    React.createElement("span", { className: "font-semibold text-[#a87a1c] shrink-0" }, "S\u00ED, reiniciar"))))))),
+            cat === 'Llantas' && (React.createElement("div", null,
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Posici\u00F3n"),
+                React.createElement("div", { className: "flex flex-wrap gap-2" }, POSICIONES.map(p => React.createElement("button", { key: p, type: "button", onClick: () => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p]), className: `min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, p))),
+                React.createElement("p", { className: "text-xs text-slate-500 mt-1" }, "DI delantera izq. \u00B7 DD delantera der. \u00B7 PI posterior izq. \u00B7 PD posterior der."))),
             React.createElement(Field, { label: "KM del servicio" },
                 React.createElement("input", { inputMode: "numeric", value: km, onChange: e => setKm(e.target.value.replace(/\D/g, '')), className: inputCls })),
             React.createElement(Field, { label: "\u00BFQu\u00E9 se paga?" },
@@ -4525,7 +4583,19 @@
                     React.createElement("b", null, "Es un presupuesto por aprobar"),
                     React.createElement("span", { className: "block text-sm text-slate-600" }, "Queda pendiente en el panel. El contador se reinicia solo cuando se apruebe."))),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
-            React.createElement(Btn, { className: "w-full text-lg", variant: solicitar ? 'dark' : 'primary', onClick: submit }, solicitar ? React.createElement(React.Fragment, null,
+            preg && sug.length > 0 && aplica === false && (React.createElement("div", { className: "rounded-xl border-2 border-red-400 bg-red-50 p-3 text-red-950", role: "alertdialog", "aria-label": "\u00BFReinicia su control?" },
+                React.createElement("p", { className: "font-bold" },
+                    "Parece un cambio de ",
+                    sug.map(x => x.label).join(' o '),
+                    ". \u00BFReinicia su control?"),
+                React.createElement("p", { className: "text-sm mt-0.5" }, "Si no lo reinicia, el sem\u00E1foro mec\u00E1nico seguir\u00E1 contando desde el cambio anterior."),
+                React.createElement("div", { className: "mt-2 grid gap-2" },
+                    sug.map(x => React.createElement(Btn, { key: x.tipo + x.key, variant: "green", className: "w-full", onClick: () => { setPreg(false); setAplica(true); if (x.tipo === 'lista' && !(v.componentes || {})[x.key])
+                            setCat(x.cat); elegirCtrl(x.key); setErr('Revise cada cuántos km y pulse Guardar mantenimiento.'); } },
+                        "S\u00ED, reiniciar ",
+                        x.label)),
+                    React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setPreg(false); submit(true); } }, "No, guardar sin reiniciar")))),
+            React.createElement(Btn, { className: "w-full text-lg", variant: solicitar ? 'dark' : 'primary', onClick: () => submit() }, solicitar ? React.createElement(React.Fragment, null,
                 React.createElement(Send, { className: "w-5 h-5" }),
                 "Guardar como presupuesto") : React.createElement(React.Fragment, null,
                 React.createElement(Check, { className: "w-5 h-5" }),
@@ -8316,7 +8386,8 @@
             const km = Number(f.km);
             const hoy = new Date().toISOString();
             onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
-                componentes: Object.fromEntries(COMP_DEF.map(c => [c.key, { nombre: c.nombre, frecuencia: c.frecuencia, ultimoKm: km, ultimaFecha: hoy }])) });
+                // 15 dic 2026: sin controles de ejemplo (antes se creaban 5 como "recién cambiados" con datos falsos); se agregan con el primer mantenimiento o desde Editar
+                componentes: {} });
         };
         return (React.createElement(Sheet, { title: "Agregar veh\u00EDculo", onClose: onClose, icon: Car },
             React.createElement("p", { className: "text-sm text-slate-600" }, "Solo los datos del veh\u00EDculo. El conductor y el d\u00EDa de revisi\u00F3n se ponen despu\u00E9s, con el contrato."),
@@ -8562,7 +8633,7 @@
             return nv;
         });
         const bumpKm = (vehicles, recs) => vehicles.map(v => { const m = Math.max(v.kmActual, ...recs.filter(r => r.placa === v.placa && typeof r.km === 'number').map(r => r.km)); return m !== v.kmActual ? { ...v, kmActual: m } : v; });
-        const firma = r => ({ ...r, registradoPor: yo });
+        const firma = r => ({ ...r, registradoPor: yo, registradoEn: new Date().toISOString() });
         const api = {
             addLecturas: recs => commit(d => ({ ...d, records: [...d.records, ...recs.map(firma)], vehicles: bumpKm(d.vehicles, recs) })),
             addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
