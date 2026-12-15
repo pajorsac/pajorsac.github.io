@@ -511,7 +511,7 @@ let downloadsNS = null;
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { downloadsNS = d; }).catch(() => {}); } catch (e) {}
 function detalle(r) {
   if (r.tipo === 'lectura') return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.rv && rvTexto(r.rv) ? ' · ' + rvTexto(r.rv) : ''}${r.nota ? ' · ' + r.nota : ''}`;
-  if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${soles(r.costo)}${r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
+  if (r.tipo === 'mantenimiento') return `${r.pieza}${r.posicion ? ' (' + r.posicion + ')' : ''} · ${r.costoTipo === 'sin' ? 'sin costo / no especificado' : soles(r.costo)}${r.costoTipo === 'sin' ? '' : r.costoTipo === 'ambos' ? ` (repuesto ${soles(r.costoProducto || 0)} + servicio ${soles(r.costoServicio || 0)})` : r.costoTipo ? ' · ' + costoTipoTxt(r).toLowerCase() : ''} · ${r.taller || 'Sin taller'} · ${fmt(r.km)} km`;
   if (r.tipo === 'combustible') return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
   if (r.tipo === 'papeleta') return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
@@ -698,8 +698,10 @@ const cacheDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
 
 const vToDb = v => ({ placa: v.placa, color: v.color || '', propietario: v.propietario || '', tarjeta_propiedad: v.tarjeta || '', marca: v.marca || '', modelo: v.modelo || '', anio: v.anio ? Number(v.anio) : null, conductor: v.conductor || '', telefono: v.telefono || '', dia_revision: v.diaRevision === '' || v.diaRevision == null ? null : Number(v.diaRevision), km_actual: Math.round(v.kmActual || 0), docs: v.docs || {}, componentes: v.componentes || {}, foto: v.foto || '', fotos: v.fotos || {}, ficha: v.ficha || {}, uso: v.uso === 'servicio' ? 'servicio' : 'particular', activo: true });
 const vFromDb = r => ({ placa: r.placa, color: r.color || '', propietario: r.propietario || '', tarjeta: r.tarjeta_propiedad || '', marca: r.marca || '', modelo: r.modelo || '', anio: r.anio || '', conductor: r.conductor || '', telefono: r.telefono || '', diaRevision: r.dia_revision == null ? '' : r.dia_revision, kmActual: r.km_actual || 0, docs: r.docs || {}, componentes: r.componentes || {}, foto: r.foto || '', fotos: r.fotos || {}, ficha: r.ficha || {}, uso: r.uso || 'particular' });
-const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
-const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '' });
+// 15 dic 2026: si el registro se hizo otro día que el del trabajo, se muestran las dos fechas
+const regTxt = r => r.registradoEn && dayKey(r.registradoEn) !== dayKey(r.fecha) ? ` · registrado el ${fCorta(r.registradoEn)} ${new Date(r.registradoEn).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}` : '';
+const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, registradoEn, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
+const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '', ...(r.created_at ? { registradoEn: r.created_at } : {}) });
 
 let outbox = cacheGet(OUTBOX_KEY) || [];
 let flushing = false; let onFlushed = null; let onSyncError = null;
@@ -1364,7 +1366,7 @@ function GastosTab({ db, data, onOpen, toast }) {
               {g.cats.map(([c, x]) => <div key={c}>
                 <div className="flex justify-between gap-2 bg-slate-100 rounded-lg px-2 py-1"><p className="font-bold text-sm min-w-0 break-words">{c} <span className="font-normal text-slate-600">({x.items.length})</span></p><p className="font-bold text-sm nowrap shrink-0">{soles(x.total)}</p></div>
                 <ul className="divide-y divide-slate-100">{x.items.map(r => <li key={r.id} className="py-2 flex gap-3 justify-between text-sm">
-                  <div className="min-w-0 break-words"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p></div>
+                  <div className="min-w-0 break-words"><p className="font-semibold whitespace-pre-line">{gastoDetalle(r)}</p><p className="text-xs text-slate-600">{fCorta(r.fecha)}{r.taller ? ' · ' + r.taller : ''}{typeof r.km === 'number' ? ' · ' + fmt(r.km) + ' km' : ''} · {r.costoTipo === 'ambos' ? `producto ${soles(r.costoProducto)} + servicio ${soles(r.costoServicio)}` : costoTipoTxt(r)}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}{regTxt(r)}</p></div>
                   <p className="font-bold nowrap shrink-0">{soles(r.costo)}</p></li>)}</ul>
               </div>)}
               {g.items.length === 0 && <p className="text-sm text-slate-500">Sin gastos registrados en este periodo.</p>}
@@ -2373,7 +2375,7 @@ function HistItem({ r, esGer, onAnular, onCorregir, onResponsable, extra: extraU
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className={`font-semibold ${r.anulado ? 'line-through text-slate-500' : ''}`}>{r.tipo === 'mantenimiento' ? r.pieza : r.tipo === 'entrega' && r.modo === 'devolucion' ? 'Devolución de la unidad' : TIPO_LABEL[r.tipo]}</p>{r.anulado && <span className="nowrap text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800">Anulado</span>}{est && <Pill estado={est[0]}>{est[1]}</Pill>}{extra && <span className="text-xs text-[#a87a1c]">{open ? 'ocultar' : puedeGer && !(r.foto || r.firma || r.descripcion) ? 'opciones' : 'ver detalle'}</span>}</div>
           <p className={`text-sm ${r.anulado ? 'line-through text-slate-500' : 'text-slate-700'}`}>{detalle(r)}</p>
-          <p className="text-xs text-slate-500">{fLarga(r.fecha)}{r.conductor ? ' · ' + r.conductor : ''}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}</p>
+          <p className="text-xs text-slate-500">{fLarga(r.fecha)}{r.conductor ? ' · ' + r.conductor : ''}{r.registradoPor ? ' · registró ' + aUsuario(r.registradoPor) : ''}{regTxt(r)}</p>
           {r.anulado && <p className="text-xs text-red-800 mt-1">Anulado por {aUsuario(r.anulado.por)} el {fLarga(r.anulado.en)} · <b>{r.anulado.motivo}</b>{r.anulado.reemplazo ? ' · se registró el dato corregido' : ''}</p>}
         </div>
       </button>
@@ -2723,7 +2725,7 @@ const buscarParecidos = (texto, v) => {
   return out.sort((x, y) => y.peso - x.peso).slice(0, 3);
 };
 // Tipo de costo de un mantenimiento (11 dic 2026, pedido del Sr. Oscar)
-const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)']];
+const COSTO_TIPOS = [['producto', 'Producto / repuesto'], ['servicio', 'Servicio (mano de obra)'], ['ambos', 'Ambos (producto y servicio)'], ['sin', 'Sin costo / no especificado']];
 // 15 dic 2026: trabajos SIN frecuencia (no están en el semáforo) a la vista en la ficha, con su detalle, sin ir al historial
 const OTROS_MAX = 6;
 function OtrosTrabajos({ v, a, onVerTodos }) {
@@ -2732,6 +2734,7 @@ function OtrosTrabajos({ v, a, onVerTodos }) {
   if (!lista.length) return null;
   const ver = lista.slice(0, OTROS_MAX);
   const montos = r => { const p = ['producto', 'ambos'].includes(r.costoTipo) ? Number(r.costoProducto) || 0 : null, sv = ['servicio', 'ambos'].includes(r.costoTipo) ? Number(r.costoServicio) || 0 : null;
+    if (r.costoTipo === 'sin') return 'Sin costo / no especificado';
     return [soles(r.costo), p != null && sv != null ? `producto ${soles(p)} · servicio ${soles(sv)}` : p != null ? 'producto' : sv != null ? 'servicio' : ''].filter(Boolean).join(' · '); };
   return (
     <section aria-label="Otros trabajos">
@@ -2743,7 +2746,7 @@ function OtrosTrabajos({ v, a, onVerTodos }) {
             <div key={r.id} className="p-3" data-otro-trabajo={r.id}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"><p className="font-bold">{r.pieza || 'Sin detalle'}{r.posicion ? ` (${r.posicion})` : ''}</p><p className="text-sm font-semibold nowrap">{montos(r)}</p></div>
               {extra && <p className="text-sm text-slate-700 whitespace-pre-line">{extra}</p>}
-              <p className="text-xs text-slate-600 mt-0.5">{fCorta(r.fecha)}{typeof r.km === 'number' && r.km > 0 ? ` · ${fmt(r.km)} km` : ''}{hace != null ? ` (hace ${fmt(hace)} km)` : ''}{r.categoria ? ' · ' + r.categoria : ''}{r.taller ? ' · ' + r.taller : ''}{r.estado && !['registrado', 'aprobado'].includes(r.estado) ? ' · ' + r.estado : ''}</p>
+              <p className="text-xs text-slate-600 mt-0.5">{fCorta(r.fecha)}{typeof r.km === 'number' && r.km > 0 ? ` · ${fmt(r.km)} km` : ''}{hace != null ? ` (hace ${fmt(hace)} km)` : ''}{r.categoria ? ' · ' + r.categoria : ''}{r.taller ? ' · ' + r.taller : ''}{r.estado && !['registrado', 'aprobado'].includes(r.estado) ? ' · ' + r.estado : ''}{regTxt(r)}</p>
             </div>
           ); })}
       </div>
@@ -2759,7 +2762,7 @@ function MantForm({ v, onClose, onSave }) {
   const [foto, setFoto] = useState(null); const [solicitar, setSolicitar] = useState(false); const [desc, setDesc] = useState('');
   const [fecha, setFecha] = useState(toLocalInput(Date.now()));
   const [costoTipo, setCostoTipo] = useState(''); const [cProd, setCProd] = useState(''); const [cServ, setCServ] = useState('');
-  const [aplica, setAplica] = useState(false); const [ctrl, setCtrl] = useState(''); const [ctrlNuevo, setCtrlNuevo] = useState('');
+  const [aplica, setAplica] = useState(null); /* 15 dic 2026: se elige Sí o No al inicio (null = sin elegir) */ const [ctrl, setCtrl] = useState(''); const [ctrlNuevo, setCtrlNuevo] = useState('');
   const [preg, setPreg] = useState(false); // 15 dic 2026: al guardar sin "Aplica frecuencia" un trabajo que parece de un control, se pregunta
   const freqDe = p => { const e = v.componentes && v.componentes[p]; return String(e ? (e.frecuencia || '') : (COMP_DEF.find(c => c.key === p) || {}).frecuencia || ''); };
   const tDe = p => { const e = v.componentes && v.componentes[p]; return e && e.tiempo ? e.tiempo : { n: '', u: 'meses' }; };
@@ -2774,11 +2777,12 @@ function MantForm({ v, onClose, onSave }) {
   const n2 = x => Math.round((Number(x) || 0) * 100) / 100;
   const total = n2((costoTipo === 'producto' || costoTipo === 'ambos' ? n2(cProd) : 0) + (costoTipo === 'servicio' || costoTipo === 'ambos' ? n2(cServ) : 0));
   // si el detalle se parece a un control de la unidad, se avisa para no dejar su contador sin reiniciar
-  const sug = !aplica ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
+  const sug = aplica === false ? buscarParecidos(desc.split('\n')[0], v).filter(s => s.tipo !== 'lista' || !DOC_KEYS.includes(s.key)).slice(0, 2) : [];
   const changeCat = c => { setCat(c); setPos([]); if (ctrl && ctrl !== 'nuevo' && !(v.componentes || {})[ctrl]) elegirCtrl(''); };
   const submit = sinReiniciar => {
     const kmN = Number(km); const t = new Date(fecha).getTime(); const det = desc.trim();
-    if (!det) return setErr('Escriba el detalle: qué se hizo o qué pieza se cambió.');
+    if (aplica == null) return setErr('Indique si aplica frecuencia (Sí o No).');
+    if (!det && !aplica) return setErr('Escriba el detalle: qué se hizo o qué pieza se cambió.');
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
     if (!km || kmN <= 0) return setErr('Ingrese el KM del servicio.');
     if (kmN > v.kmActual + 1000) return setErr('El KM del servicio es muy superior al KM actual. Revise.');
@@ -2786,7 +2790,7 @@ function MantForm({ v, onClose, onSave }) {
     if (!costoTipo) return setErr('Elija si el costo es del producto, del servicio o de ambos.');
     if ((costoTipo === 'producto' || costoTipo === 'ambos') && (cProd === '' || isNaN(Number(cProd)))) return setErr('Ingrese el costo del producto o repuesto (0 si no tuvo costo).');
     if ((costoTipo === 'servicio' || costoTipo === 'ambos') && (cServ === '' || isNaN(Number(cServ)))) return setErr('Ingrese el costo del servicio (0 si no tuvo costo).');
-    if (!aplica && sug.length && sinReiniciar !== true) { setPreg(true); setErr(''); return; }
+    if (aplica === false && sug.length && sinReiniciar !== true) { setPreg(true); setErr(''); return; }
     let key = null, nombre = det.split('\n')[0].trim().slice(0, 80);
     if (aplica) {
       if (!ctrl) return setErr('Elija qué control reinicia este trabajo.');
@@ -2795,7 +2799,7 @@ function MantForm({ v, onClose, onSave }) {
       key = ctrl === 'nuevo' ? 'custom_' + norm(ctrlNuevo.trim()).replace(/[^a-z0-9]+/g, '_') : ctrl;
       nombre = ctrl === 'nuevo' ? ctrlNuevo.trim() : nombreCtrl(ctrl);
     }
-    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: costoTipo === 'servicio' ? null : n2(cProd), costoServicio: costoTipo === 'producto' ? null : n2(cServ), taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica || det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
+    onSave({ id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date(t).toISOString(), km: kmN, categoria: cat, pieza: nombre, piezaKey: key, posicion: cat === 'Llantas' ? pos.join(', ') : '', costo: total, costoTipo, costoProducto: ['producto', 'ambos'].includes(costoTipo) ? n2(cProd) : null, costoServicio: ['servicio', 'ambos'].includes(costoTipo) ? n2(cServ) : null, taller, foto, frecuencia: aplica && Number(freq) > 0 ? Number(freq) : null, tiempo: aplica && Number(tN) > 0 ? { n: Number(tN), u: tU } : null, docKey: null, docFecha: null, descripcion: aplica ? (norm(det) !== norm(nombre) ? det : '') : det !== nombre ? det : '', estado: solicitar ? 'pendiente' : 'registrado' });
   };
   const costoIn = (label, val, set, aria) => <Field label={label}><input aria-label={aria} inputMode="decimal" value={val} onChange={e => { set(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }} className={inputCls} placeholder="0.00" /></Field>;
   return (
@@ -2805,26 +2809,14 @@ function MantForm({ v, onClose, onSave }) {
         <div className="grid grid-cols-2 gap-2">{cats.map(c => { const I = CAT_ICON[c] || Wrench; return <button key={c} type="button" onClick={() => changeCat(c)} className={`min-h-[56px] rounded-xl px-2 text-sm font-semibold border-2 text-left flex items-center gap-2 ${cat === c ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}><I className={`w-5 h-5 shrink-0 ${cat === c ? '' : 'text-[#a87a1c]'}`} /><span className="min-w-0 leading-tight">{c.replace(/\//g, '/​')}</span></button>; })}</div>
         {cat === 'Documentos/Carrocería/Auxilio' && <p className="text-xs text-slate-500 mt-1">Para renovar SOAT, revisión técnica, gas o cilindro use el botón "Actualizar" de cada documento en la ficha.</p>}
       </div>
-      <Field label="Detalle (qué se hizo)" hint="La primera línea es el nombre que se verá en el historial."><textarea aria-label="Detalle" value={desc} onChange={e => { setDesc(e.target.value); setErr(''); setPreg(false); }} rows={3} className={inputCls + ' py-2'} placeholder="Ej.: Cambio de bujías (4) marca NGK" /></Field>
-      {sug.length > 0 && (
-        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="status">
-          <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Este trabajo tiene control de frecuencia?</p>
-          <p className="text-sm mt-0.5">Si es el mismo trabajo, márquelo para que su contador vuelva a empezar desde hoy.</p>
-          <div className="mt-2 space-y-1.5">{sug.map(s => (
-            <button key={s.tipo + s.key} type="button" onClick={() => { setAplica(true); if (s.tipo === 'lista' && !(v.componentes || {})[s.key]) setCat(s.cat); elegirCtrl(s.key); }} className="w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2">
-              <span className="flex-1"><b>{s.label}</b> <span className="text-slate-600">· {(v.componentes || {})[s.key] ? 'control de ' + v.placa : s.cat}</span></span><span className="font-semibold text-[#a87a1c] shrink-0">Sí, reiniciar</span>
-            </button>))}</div>
-        </div>)}
-      {cat === 'Llantas' && (
-        <div><span className="block text-sm font-semibold text-slate-700 mb-2">Posición</span>
-          <div className="flex flex-wrap gap-2">{POSICIONES.map(p => <button key={p} type="button" onClick={() => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p])} className={`min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{p}</button>)}</div>
-          <p className="text-xs text-slate-500 mt-1">DI delantera izq. · DD delantera der. · PI posterior izq. · PD posterior der.</p>
+      <div role="group" aria-label="¿Aplica frecuencia?" className={`rounded-xl border-2 p-3 ${aplica == null ? 'border-[#c9962b] bg-[#fbf3df]' : 'border-slate-200'}`}>
+        <p className="font-bold">¿Aplica frecuencia?</p>
+        <p className="text-sm text-slate-600">Sí: la pieza o trabajo se repite cada cierto km o tiempo (aceite, bujías, frenos…) y sale en el semáforo. No: trabajo suelto.</p>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <button type="button" aria-pressed={aplica === true} onClick={() => { setAplica(true); setErr(''); setPreg(false); }} className={`min-h-[52px] rounded-xl border-2 font-semibold ${aplica === true ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>Sí, aplica</button>
+          <button type="button" aria-pressed={aplica === false} onClick={() => { setAplica(false); setErr(''); elegirCtrl(''); }} className={`min-h-[52px] rounded-xl border-2 font-semibold ${aplica === false ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>No aplica</button>
         </div>
-      )}
-      <label className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer ${aplica ? 'border-black bg-slate-50' : 'border-slate-300'}`}>
-        <input type="checkbox" checked={aplica} onChange={e => { setAplica(e.target.checked); setErr(''); if (!e.target.checked) elegirCtrl(''); }} className="w-6 h-6 mt-0.5 accent-[#c9962b]" />
-        <span><b>Aplica frecuencia</b><span className="block text-sm text-slate-600">Márquelo si esta pieza o trabajo se repite cada cierto km o tiempo (aceite, bujías, frenos…). La página avisará cuando toque de nuevo.</span></span>
-      </label>
+      </div>
       {aplica && <div className="space-y-3 rounded-xl border-2 border-slate-200 p-3">
         <Field label="¿Qué control reinicia?">
           <select aria-label="Control que reinicia" value={ctrl} onChange={e => elegirCtrl(e.target.value)} className={inputCls}>
@@ -2847,6 +2839,22 @@ function MantForm({ v, onClose, onSave }) {
           <p className="text-xs text-slate-500 mt-1">{existente ? `Regla actual: ${[existente.frecuencia ? 'cada ' + fmt(existente.frecuencia) + ' km' : '', existente.tiempo ? tiempoTxt(existente.tiempo) : ''].filter(Boolean).join(' o ')}. Al guardar, el contador vuelve a empezar desde este servicio.` : 'Puede usar solo km, solo tiempo o ambos.'}</p>
         </div>}
       </div>}
+      <Field label={aplica ? 'Detalle (opcional)' : 'Detalle (qué se hizo)'} hint={aplica ? 'Marca, medida u otro dato. Si lo deja vacío se usa el nombre del control.' : 'La primera línea es el nombre que se verá en el historial.'}><textarea aria-label="Detalle" value={desc} onChange={e => { setDesc(e.target.value); setErr(''); setPreg(false); }} rows={3} className={inputCls + ' py-2'} placeholder="Ej.: Cambio de bujías (4) marca NGK" /></Field>
+      {sug.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950" role="status">
+          <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-5 h-5 shrink-0" />¿Este trabajo tiene control de frecuencia?</p>
+          <p className="text-sm mt-0.5">Si es el mismo trabajo, márquelo para que su contador vuelva a empezar desde hoy.</p>
+          <div className="mt-2 space-y-1.5">{sug.map(s => (
+            <button key={s.tipo + s.key} type="button" onClick={() => { setAplica(true); if (s.tipo === 'lista' && !(v.componentes || {})[s.key]) setCat(s.cat); elegirCtrl(s.key); }} className="w-full min-h-[44px] px-3 rounded-lg bg-white border-2 border-amber-300 text-left text-sm flex items-center gap-2">
+              <span className="flex-1"><b>{s.label}</b> <span className="text-slate-600">· {(v.componentes || {})[s.key] ? 'control de ' + v.placa : s.cat}</span></span><span className="font-semibold text-[#a87a1c] shrink-0">Sí, reiniciar</span>
+            </button>))}</div>
+        </div>)}
+      {cat === 'Llantas' && (
+        <div><span className="block text-sm font-semibold text-slate-700 mb-2">Posición</span>
+          <div className="flex flex-wrap gap-2">{POSICIONES.map(p => <button key={p} type="button" onClick={() => setPos(pos.includes(p) ? pos.filter(x => x !== p) : [...pos, p])} className={`min-w-[64px] min-h-[52px] px-3 rounded-xl font-bold border-2 ${pos.includes(p) ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{p}</button>)}</div>
+          <p className="text-xs text-slate-500 mt-1">DI delantera izq. · DD delantera der. · PI posterior izq. · PD posterior der.</p>
+        </div>
+      )}
       <Field label="KM del servicio"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
       <Field label="¿Qué se paga?">
         <select aria-label="Tipo de costo" value={costoTipo} onChange={e => { setCostoTipo(e.target.value); setErr(''); }} className={inputCls}>
@@ -2866,7 +2874,7 @@ function MantForm({ v, onClose, onSave }) {
         <span><b>Es un presupuesto por aprobar</b><span className="block text-sm text-slate-600">Queda pendiente en el panel. El contador se reinicia solo cuando se apruebe.</span></span>
       </label>
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      {preg && sug.length > 0 && !aplica && (
+      {preg && sug.length > 0 && aplica === false && (
         <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-red-950" role="alertdialog" aria-label="¿Reinicia su control?">
           <p className="font-bold">Parece un cambio de {sug.map(x => x.label).join(' o ')}. ¿Reinicia su control?</p>
           <p className="text-sm mt-0.5">Si no lo reinicia, el semáforo mecánico seguirá contando desde el cambio anterior.</p>
@@ -5181,7 +5189,7 @@ function App() {
     return nv;
   });
   const bumpKm = (vehicles, recs) => vehicles.map(v => { const m = Math.max(v.kmActual, ...recs.filter(r => r.placa === v.placa && typeof r.km === 'number').map(r => r.km)); return m !== v.kmActual ? { ...v, kmActual: m } : v; });
-  const firma = r => ({ ...r, registradoPor: yo });
+  const firma = r => ({ ...r, registradoPor: yo, registradoEn: new Date().toISOString() });
   const api = {
     addLecturas: recs => commit(d => ({ ...d, records: [...d.records, ...recs.map(firma)], vehicles: bumpKm(d.vehicles, recs) })),
     addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
