@@ -1424,6 +1424,119 @@
                 "\u201D"),
             grande && React.createElement(FirmaPantalla, { titulo: label, texto: texto, onCancelar: () => setGrande(false), onListo: img => { setGrande(false); setup(); st.current.moved = 0; mostrar(img); setHas(true); onChange(img); } })));
     }
+    /* Corregir una placa mal escrita: se lleva todo su historial. No se permite si la unidad tiene contratos (el contrato lleva esa placa). */
+    function CorregirPlacaBox({ v, onYes, onNo }) {
+        const [placa, setPlaca] = useState('');
+        const [motivo, setMotivo] = useState('');
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState(false);
+        const { pend } = useSync();
+        const si = async () => {
+            setErr('');
+            const nueva = normPlaca(placa);
+            if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(nueva))
+                return setErr('Escriba la placa correcta (6 letras o números, por ejemplo ABC-123).');
+            if (nueva === v.placa)
+                return setErr('Es la misma placa.');
+            if (motivo.trim().length < 3)
+                return setErr('Escriba el motivo de la corrección.');
+            if (!navigator.onLine || !sb)
+                return setErr('Necesita internet para corregir la placa.');
+            if (pend)
+                return setErr(`Hay ${pend} cambio(s) sin enviar. Espere a que se envíen y vuelva a intentarlo.`);
+            setBusy(true);
+            try {
+                const [vs, cs] = await Promise.all([sb.from('vehiculos').select('placa,activo,ficha'), sb.from('contratos').select('codigo').eq('placa', v.placa)]);
+                if (vs.error || cs.error)
+                    throw new Error('consulta');
+                const dup = buscarDuplicado(vs.data, { placa: nueva });
+                if (dup) {
+                    setBusy(false);
+                    return setErr(`${nueva}: ${dup}`);
+                }
+                if ((cs.data || []).length) {
+                    setBusy(false);
+                    return setErr(`${v.placa} tiene contratos (${cs.data[0].codigo}). La placa de un vehículo con contrato no se cambia desde aquí: pídalo a Gerencia.`);
+                }
+                await onYes(nueva, motivo.trim());
+            }
+            catch (e) {
+                setBusy(false);
+                setErr('No se pudo corregir la placa. Revise su conexión e intente de nuevo.');
+            }
+        };
+        return (React.createElement("div", { className: "fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" },
+            React.createElement("div", { role: "alertdialog", "aria-label": `Corregir placa ${v.placa}`, className: "bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet max-h-[92dvh] overflow-y-auto" },
+                React.createElement("h3", { className: "font-display font-extrabold text-lg" },
+                    "Corregir placa ",
+                    v.placa),
+                React.createElement("p", { className: "text-slate-700 text-sm" }, "\u00DAselo solo si la placa se escribi\u00F3 mal. La unidad se queda con todo: historial, fotos, documentos y sem\u00E1foro. En el historial queda anotado el cambio."),
+                React.createElement("label", { className: "block text-sm font-semibold text-slate-700" },
+                    "Placa correcta",
+                    React.createElement("input", { value: placa, onChange: e => setPlaca(e.target.value.toUpperCase()), className: inputCls + ' mt-1 uppercase', placeholder: "ABC-123", autoCapitalize: "characters" })),
+                React.createElement("label", { className: "block text-sm font-semibold text-slate-700" },
+                    "Motivo",
+                    React.createElement("input", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls + ' mt-1', placeholder: "Ej.: se escribi\u00F3 588 en vez de 558" })),
+                err && React.createElement("p", { className: "text-sm text-red-700 font-semibold" }, err),
+                React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, "No, cancelar"),
+                    React.createElement(Btn, { onClick: si, disabled: busy }, busy ? 'Revisando…' : 'Sí, corregir')))));
+    }
+    /* Retirar un vehículo: motivo obligatorio (queda en su historial). Lista de retirados: en espera hasta ver qué muestra Cobranzas. No se puede con un contrato vigente. */
+    const MOTIVOS_RETIRO = ['Venta', 'Pérdida total o siniestro', 'Robo', 'Devuelta al dueño', 'Otro'];
+    function RetirarBox({ v, onYes, onNo }) {
+        const [motivo, setMotivo] = useState('');
+        const [otro, setOtro] = useState('');
+        const [nota, setNota] = useState('');
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState(false);
+        const si = async () => {
+            setErr('');
+            if (!motivo)
+                return setErr('Elija el motivo del retiro.');
+            if (motivo === 'Otro' && otro.trim().length < 3)
+                return setErr('Escriba el motivo del retiro.');
+            if (!navigator.onLine || !sb)
+                return setErr('Necesita internet para retirar una unidad (se revisa que no tenga un contrato vigente).');
+            setBusy(true);
+            let r;
+            try {
+                r = await sb.from('contratos').select('codigo,estado').eq('placa', v.placa).eq('estado', 'firmado');
+            }
+            catch (e) {
+                r = { error: e };
+            }
+            setBusy(false);
+            if (r.error)
+                return setErr('No se pudo revisar los contratos. Intente de nuevo con internet.');
+            if ((r.data || []).length)
+                return setErr(`${v.placa} tiene un contrato vigente (${r.data[0].codigo}). Primero termine el contrato en la pestaña Contrato.`);
+            onYes({ motivo: motivo === 'Otro' ? otro.trim() : motivo, nota: nota.trim() });
+        };
+        return (React.createElement("div", { className: "fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" },
+            React.createElement("div", { role: "alertdialog", "aria-label": `Retirar ${v.placa}`, className: "bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet max-h-[92dvh] overflow-y-auto" },
+                React.createElement("div", { className: "flex items-center gap-2 text-amber-700" },
+                    React.createElement(AlertTriangle, { className: "w-6 h-6" }),
+                    React.createElement("h3", { className: "font-display font-extrabold text-lg" },
+                        "Retirar ",
+                        v.placa)),
+                React.createElement("p", { className: "text-slate-700 text-sm" }, "La unidad dejar\u00E1 de aparecer en los paneles. Su historial se conserva (tambi\u00E9n en el reporte Excel) y el motivo queda anotado. Ojo: una placa retirada ya no se puede volver a agregar."),
+                React.createElement("label", { className: "block text-sm font-semibold text-slate-700" },
+                    "Motivo del retiro",
+                    React.createElement("select", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls + ' mt-1' },
+                        React.createElement("option", { value: "" }, "Elija\u2026"),
+                        MOTIVOS_RETIRO.map(m => React.createElement("option", { key: m, value: m }, m)))),
+                motivo === 'Otro' && React.createElement("label", { className: "block text-sm font-semibold text-slate-700" },
+                    "\u00BFCu\u00E1l?",
+                    React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls + ' mt-1', placeholder: "Escriba el motivo" })),
+                React.createElement("label", { className: "block text-sm font-semibold text-slate-700" },
+                    "Detalle (opcional)",
+                    React.createElement("input", { value: nota, onChange: e => setNota(e.target.value), className: inputCls + ' mt-1', placeholder: "Ej.: vendida al Sr. \u2026, fecha de entrega \u2026" })),
+                err && React.createElement("p", { className: "text-sm text-red-700 font-semibold" }, err),
+                React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                    React.createElement(Btn, { variant: "ghost", onClick: onNo }, "No, cancelar"),
+                    React.createElement(Btn, { onClick: si, disabled: busy }, busy ? 'Revisando…' : 'Sí, retirar')))));
+    }
     function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Corregir' }) {
         return (React.createElement("div", { className: "fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" },
             React.createElement("div", { className: "bg-white rounded-2xl p-5 max-w-sm w-full space-y-3 sheet" },
@@ -2687,6 +2800,10 @@
             sessionStorage.setItem('pajor_vtab', k);
         }
         catch (e) { } };
+        const [pedirTerminar, setPedirTerminar] = useState(false);
+        // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
+        const ctVigente = useMemo(() => { if (!v || !v.conductor)
+            return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
         const bajo = useBajo(190);
         if (!v)
             return null;
@@ -2924,7 +3041,7 @@
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
                 vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); } }),
-                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }) }),
+                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
                     React.createElement(PeriodosChart, { periodos: a.periodos }),
                     React.createElement("div", { ref: gastosRef },
@@ -2939,9 +3056,16 @@
                 } } }),
             modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); } }),
             (modal === 'comb' || modal === 'pap') && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: modal === 'pap' ? 'pap' : 'comb', onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
-            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, onClose: close, onSave: (rec, patch) => {
+            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, ctVigente: modal.entrega.terminar ? null : ctVigente, onIrTerminar: () => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }, onClose: close, onSave: (rec, patch) => {
+                    const T = modal.entrega.terminar;
                     api.addRecord(rec, patch);
                     setModal({ video: rec });
+                    if (rec.modo === 'devolucion' && T) {
+                        const f = dayKey(rec.fecha);
+                        const t = { ...T.t, km: rec.km, fecha: f >= T.ct.inicio && f <= dayKey(Date.now()) ? f : T.t.fecha };
+                        cerrarContrato(T.ct, t, T.sinCond, v, api, recargarContratos).then(() => toast(`Devolución registrada y contrato ${T.ct.codigo} terminado`), () => toast('La devolución se guardó, pero el contrato NO se pudo terminar (sin internet). Vuelva a Contrato → «El conductor deja la unidad».'));
+                        return;
+                    }
                     toast(rec.modo === 'devolucion' ? `Devolución registrada${patch ? ': unidad sin conductor' : ''}` : 'Checklist guardada · conductor: ' + rec.entregaA);
                 } }),
             modal && modal.video && React.createElement(VideoForm, { v: v, rec: modal.video, online: online, toast: toast, onClose: close, onListo: () => toast('Video guardado en Google Drive') }),
@@ -2954,7 +3078,7 @@
             modal && modal.responsable && React.createElement(ResponsableForm, { v: v, db: db, rec: modal.responsable, onClose: close, onSave: (resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); } }),
             modal && modal.anular && React.createElement(AnularForm, { v: v, db: db, rec: modal.anular, onClose: close, onSave: (motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); } }),
             modal && modal.corregir && React.createElement(CorregirKmForm, { v: v, db: db, rec: modal.corregir, onClose: close, onSave: (nuevo, motivo) => { api.anularRegistro(modal.corregir, motivo, { nuevo }); close(); toast('KM corregido: ' + fmt(nuevo.km) + ' km'); } }),
-            modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: () => { api.deleteVehicle(v.placa); onBack(); toast('Vehículo retirado de la flota'); } })));
+            modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }, onCorregirPlaca: async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); } })));
     }
     const ActionBtn = ({ icon: I, title, sub, onClick, hot }) => (React.createElement("button", { onClick: onClick, className: `min-h-[104px] rounded-2xl p-3 text-left flex flex-col justify-between border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900'}` },
         React.createElement(I, { className: `w-8 h-8 ${hot ? 'text-[#e3b54a]' : 'text-[#a87a1c]'}` }),
@@ -4828,7 +4952,7 @@
         const tx = (modo, fn) => abrir().then(db => new Promise((ok, mal) => { const t = db.transaction('b', modo); const q = fn(t.objectStore('b')); t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); }));
         return { leer: k => tx('readonly', st => st.get(k)).catch(() => null), guardar: (k, val) => tx('readwrite', st => st.put(val, k)).catch(() => null), borrar: k => tx('readwrite', st => st.delete(k)).catch(() => null) };
     })();
-    function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClose, onSave }) {
+    function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClose, onSave, ctVigente, onIrTerminar }) {
         const ini = inicial || {};
         const pend = actaPendienteDe(v, records);
         const [modo, setModo] = useState(ini.modo || (pend ? 'entrega' : null));
@@ -4980,6 +5104,26 @@
                     React.createElement("b", null, v.conductor || 'sin conductor')),
                 React.createElement(Elegir, { k: "entrega", titulo: "Entregar la unidad a un nuevo conductor", sub: "Checklist de entrega, firmas y video" }),
                 React.createElement(Elegir, { k: "devolucion", titulo: "Recibir la unidad (devoluci\u00F3n)", sub: v.conductor ? `${v.conductor} devuelve la unidad · checklist comparado con la entrega` : 'La unidad no tiene conductor asignado', off: !v.conductor })));
+        // 1b) devolución suelta con contrato vigente: se hace desde Terminar contrato, para que contrato y checklist vayan juntos
+        if (modo === 'devolucion' && !ini.modo && ctVigente)
+            return (React.createElement(Sheet, { title: `Devolución · ${v.placa}`, onClose: onClose, icon: ArrowLeftRight },
+                React.createElement("div", { role: "note", className: "rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950" },
+                    React.createElement("p", { className: "font-semibold" },
+                        ctVigente.conductor,
+                        " tiene el contrato ",
+                        ctVigente.codigo,
+                        " ",
+                        ctVigente.fin < fechaISO(new Date()) ? 'vencido, pero sin terminar' : 'vigente',
+                        "."),
+                    React.createElement("p", { className: "text-sm mt-1" },
+                        "Para recibir la unidad use ",
+                        React.createElement("b", null, "\u00ABEl conductor deja la unidad\u00BB"),
+                        ": ah\u00ED se indica el motivo y luego se abre esta misma checklist. ",
+                        React.createElement("b", null, "El contrato se termina reci\u00E9n al guardar la checklist."))),
+                React.createElement(Btn, { className: "w-full", onClick: onIrTerminar },
+                    React.createElement(FileText, { className: "w-5 h-5" }),
+                    "Ir a \u00ABEl conductor deja la unidad\u00BB"),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setModo(null) }, "\u2190 Volver")));
         // 2) entrega sin contrato firmado
         if (modo === 'entrega' && !pend && !sinCt)
             return (React.createElement(Sheet, { title: `Entrega · ${v.placa}`, onClose: onClose, icon: ArrowLeftRight },
@@ -6749,7 +6893,23 @@
                 "Guardar ficha")));
     }
     const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato', 'Acuerdo entre las partes', 'Otro'];
-    function TerminarForm({ v, ct, onClose, onDone, toast }) {
+    // Termina el contrato en la base (no se borra: queda 'terminado' con fecha/motivo/KM), anota el ajuste en el historial y avisa a Drive.
+    // Desde el 15 dic, cuando corresponde checklist de devolución, esto se llama recién AL GUARDAR esa checklist.
+    async function cerrarContrato(ct, t, sinCond, v, api, alFinal) {
+        const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id);
+        if (error)
+            throw error;
+        const patch = {};
+        if (t.km > v.kmActual)
+            patch.kmActual = t.km;
+        if (sinCond) {
+            patch.conductor = '';
+            patch.telefono = '';
+        }
+        api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+        subirDrive('termino', { id: ct.id }).catch(() => { }).finally(() => alFinal && alFinal());
+    }
+    function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
         const hoy = fechaISO(new Date());
         const [fecha, setFecha] = useState(hoy);
         const [motivo, setMotivo] = useState(MOTIVOS_FIN[0]);
@@ -6771,10 +6931,7 @@
             try {
                 const email = (await sb.auth.getUser()).data.user.email;
                 const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
-                const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id);
-                if (error)
-                    throw error;
-                onDone(t, sinCond);
+                await onDone(t, sinCond);
             }
             catch (e) {
                 setErr('No se pudo guardar. Revise su conexión e intente de nuevo.');
@@ -6783,11 +6940,18 @@
         };
         return (React.createElement(Sheet, { title: `Terminar contrato · ${v.placa}`, onClose: onClose, icon: FileText },
             React.createElement("p", { className: "text-sm text-slate-700" },
-                "Use esto cuando ",
-                React.createElement("b", null, ct.conductor),
-                " deja la unidad antes del ",
-                fCorta(ct.fin + 'T12:00'),
-                ". El contrato ",
+                ct.fin < hoy ? React.createElement(React.Fragment, null,
+                    "El contrato de ",
+                    React.createElement("b", null, ct.conductor),
+                    " venci\u00F3 el ",
+                    fCorta(ct.fin + 'T12:00'),
+                    " sin renovarse. Use esto cuando entrega la unidad.") : React.createElement(React.Fragment, null,
+                    "Use esto cuando ",
+                    React.createElement("b", null, ct.conductor),
+                    " deja la unidad antes del ",
+                    fCorta(ct.fin + 'T12:00'),
+                    "."),
+                " El contrato ",
                 React.createElement("b", null, "no se borra"),
                 ": queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo."),
             React.createElement("div", { className: "grid grid-cols-2 gap-3" },
@@ -6807,8 +6971,14 @@
                     "Dejar la unidad ",
                     React.createElement("b", null, "sin conductor"),
                     " hasta el pr\u00F3ximo contrato")),
+            conChecklist && React.createElement("p", { className: "text-sm rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sky-950" },
+                "Sigue la ",
+                React.createElement("b", null, "checklist de devoluci\u00F3n"),
+                " (comparada con la de entrega). ",
+                React.createElement("b", null, "El contrato se termina reci\u00E9n al guardarla."),
+                " Si la cierra sin guardar, el contrato sigue vigente."),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
-            React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Terminar contrato')));
+            React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : conChecklist ? 'Continuar a la checklist de devolución' : 'Terminar contrato')));
     }
     /* ---------- Contrato anterior: firmado en papel antes de usar la app. Se registra una sola vez, sin derrotero (sin firma, checklist ni video) ---------- */
     const esSubido = c => !!(c && c.datos && c.datos.origen === 'subido');
@@ -7066,7 +7236,7 @@
             React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: !!busy }, busy || 'Registrar contrato anterior')));
     }
     /* ---------- Pestaña Contrato del vehículo ---------- */
-    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records }) {
+    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirTerminar, onTerminarAbierto }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
@@ -7077,6 +7247,14 @@
         const mios = (contratos || []).filter(c => c.placa === v.placa).sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')) || String(b.created_at).localeCompare(String(a.created_at)));
         const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
         const ultimoFirmado = mios.find(c => c.estado === 'firmado' || c.estado === 'terminado');
+        useEffect(() => { if (!abrirTerminar)
+            return; onTerminarAbierto && onTerminarAbierto(); const aT = vigente || (ultimoFirmado && ultimoFirmado.estado === 'firmado' ? ultimoFirmado : null); if (aT) {
+            if (online)
+                setTerminar(aT);
+            else
+                toast('Necesita conexión a internet.');
+        } }, [abrirTerminar]);
+        const yaDevolvioDe = ct => (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ct.conductor) && dayKey(r.fecha) >= ct.inicio);
         const borradores = mios.filter(c => c.estado === 'borrador');
         const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
         const nuevo = renov => { if (!online)
@@ -7207,7 +7385,9 @@
                             React.createElement("button", { onClick: () => online ? setTerminar(vigente) : toast('Necesita conexión a internet.'), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm" }, "El conductor deja la unidad")))) : React.createElement("div", { className: "rounded-2xl border-2 border-slate-200 bg-white p-4" },
                         React.createElement("p", { className: "font-semibold" }, "Sin contrato vigente registrado en la app."),
                         ultimoFirmado && React.createElement("p", { className: "text-sm text-slate-600 mt-1" }, ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`),
-                        ultimoFirmado && ultimoFirmado.estado === 'firmado' && React.createElement("button", { onClick: () => nuevo(ultimoFirmado), className: "mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, "Renovar el \u00FAltimo")),
+                        ultimoFirmado && ultimoFirmado.estado === 'firmado' && React.createElement("div", { className: "mt-2 flex flex-wrap gap-2" },
+                            React.createElement("button", { onClick: () => nuevo(ultimoFirmado), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, "Renovar el \u00FAltimo"),
+                            React.createElement("button", { onClick: () => online ? setTerminar(ultimoFirmado) : toast('Necesita conexión a internet.'), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm" }, "El conductor deja la unidad"))),
                     React.createElement(Btn, { className: "w-full", onClick: () => nuevo(null) },
                         React.createElement(Plus, { className: "w-5 h-5" }),
                         "Nuevo contrato (nuevo conductor)"),
@@ -7249,22 +7429,16 @@
                             esSubido(c) ? React.createElement("button", { onClick: () => verArchivoContrato(c.datos.archivo.p, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "En papel") : c.pdf_path ? React.createElement(React.Fragment, null,
                                 React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
                                 React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
-            terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, onClose: () => setTerminar(null), onDone: (t, sinCond) => {
-                    const patch = {};
-                    if (t.km > v.kmActual)
-                        patch.kmActual = t.km;
-                    if (sinCond) {
-                        patch.conductor = '';
-                        patch.telefono = '';
-                    }
-                    api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${terminar.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+            terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, conChecklist: !!onActa && !yaDevolvioDe(terminar), onClose: () => setTerminar(null), onDone: async (t, sinCond) => {
                     const ctT = terminar;
+                    if (onActa && !yaDevolvioDe(ctT)) {
+                        setTerminar(null);
+                        onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } });
+                        return;
+                    }
+                    await cerrarContrato(ctT, t, sinCond, v, api, recargar);
                     setTerminar(null);
                     toast('Contrato terminado');
-                    subirDrive('termino', { id: ctT.id }).catch(() => { }).finally(recargar);
-                    const yaDevolvio = (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ctT.conductor) && dayKey(r.fecha) >= ctT.inicio);
-                    if (onActa && !yaDevolvio)
-                        onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true });
                 } }),
             anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
@@ -8081,12 +8255,13 @@
                     React.createElement(ArrowLeftRight, { className: "w-5 h-5" }),
                     "Continuar en el celular") : React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, "Terminar"))));
     }
-    function EditForm({ v, onClose, onSave, onDelete }) {
+    function EditForm({ v, onClose, onSave, onDelete, onCorregirPlaca }) {
         const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
         const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
         const [motivo, setMotivo] = useState('');
         const [err, setErr] = useState('');
         const [del, setDel] = useState(false);
+        const [corPlaca, setCorPlaca] = useState(false);
         const [motivoDocs, setMotivoDocs] = useState('');
         const set = k => e => setF({ ...f, [k]: e.target.value });
         const docsAtras = docsRetrocedidos(v.docs, f);
@@ -8207,7 +8382,9 @@
             React.createElement("button", { onClick: () => setDel(true), className: "w-full min-h-[44px] text-red-700 font-semibold inline-flex items-center justify-center gap-1" },
                 React.createElement(Trash2, { className: "w-4 h-4" }),
                 "Retirar veh\u00EDculo de la flota"),
-            del && React.createElement(ConfirmBox, { title: `Retirar ${v.placa}`, text: "La unidad dejar\u00E1 de aparecer en los paneles. Sus registros se conservan en la exportaci\u00F3n a Excel. Ojo: una placa retirada ya no se puede volver a agregar.", yes: "S\u00ED, retirar", no: "No, cancelar", onNo: () => setDel(false), onYes: onDelete })));
+            onCorregirPlaca && React.createElement("button", { onClick: () => setCorPlaca(true), className: "w-full min-h-[44px] text-slate-700 font-semibold inline-flex items-center justify-center gap-1 underline" }, "Corregir placa (si se escribi\u00F3 mal)"),
+            del && React.createElement(RetirarBox, { v: v, onNo: () => setDel(false), onYes: onDelete }),
+            corPlaca && React.createElement(CorregirPlacaBox, { v: v, onNo: () => setCorPlaca(false), onYes: onCorregirPlaca })));
     }
     /* ---------- Tarjeta de propiedad (TIVe de SUNARP o foto de la tarjeta física): lee el código de barras y el texto para llenar el alta ---------- */
     // Código PDF417 de la TIVe: !zona!sede!PLACA!partida!DUA!título!fecha!condición!…!n.º!MARCA!MOTOR!VIN!SERIE
@@ -8652,7 +8829,18 @@
             setEstado: (rec, estado) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, estado, resueltoEn: new Date().toISOString(), resueltoPor: yo, ...(estado === 'aprobado' ? { previo: fotoPrevia(d.vehicles.find(x => x.placa === rec.placa) || {}, rec) } : {}) } : r), vehicles: estado === 'aprobado' ? applyMant(d.vehicles, rec) : d.vehicles })),
             addVehicle: v => commit(d => ({ ...d, vehicles: [...d.vehicles, v], records: [...d.records, firma({ id: uid(), tipo: 'alta', placa: v.placa, conductor: v.conductor, km: v.kmActual, fecha: new Date().toISOString() })] })),
             editVehicle: (placa, patch, desc, kmRec, extra) => commit(d => ({ ...d, vehicles: patchVehicle(d.vehicles, placa, patch), records: desc ? [...d.records, firma({ id: uid(), tipo: 'ajuste', placa, conductor: patch.conductor, fecha: new Date().toISOString(), descripcion: desc, ...(kmRec != null ? { km: kmRec } : {}), ...(extra || {}) })] : d.records })),
-            deleteVehicle: placa => commit(d => ({ ...d, vehicles: d.vehicles.filter(v => v.placa !== placa) })),
+            // Corregir una placa mal escrita: se cambia en el servidor (registros y contratos la siguen por 'on update cascade') y luego aquí, sin cola.
+            corregirPlaca: async (vieja, nueva, motivo) => {
+                const { data, error } = await sb.from('vehiculos').update({ placa: nueva }).eq('placa', vieja).select('placa');
+                if (error)
+                    throw error;
+                if (!data || !data.length)
+                    throw new Error('no se encontró la unidad');
+                const ren = x => x.placa === vieja ? { ...x, placa: nueva } : x;
+                setDb(d => ({ ...d, vehicles: d.vehicles.map(ren), records: d.records.map(ren), ...(Array.isArray(d.periodos) ? { periodos: d.periodos.map(ren) } : {}) }));
+                commit(d => ({ ...d, records: [...d.records, firma({ id: uid(), tipo: 'ajuste', placa: nueva, conductor: (d.vehicles.find(x => x.placa === nueva) || {}).conductor || '', fecha: new Date().toISOString(), descripcion: `Placa corregida: ${vieja} → ${nueva}. Motivo: ${motivo}`, placaCorregida: { antes: vieja, ahora: nueva, motivo } })] }));
+            },
+            deleteVehicle: (placa, retiro) => commit(d => { const v = d.vehicles.find(x => x.placa === placa); const rec = retiro ? [firma({ id: uid(), tipo: 'ajuste', placa, conductor: v ? v.conductor : '', ...(v && v.kmActual ? { km: v.kmActual } : {}), fecha: new Date().toISOString(), descripcion: `Vehículo retirado de la flota: ${retiro.motivo}${retiro.nota ? ' · ' + retiro.nota : ''}`, retiro: { motivo: retiro.motivo, nota: retiro.nota || '', marca: v ? v.marca : '', modelo: v ? v.modelo : '' } })] : []; return { ...d, vehicles: d.vehicles.filter(x => x.placa !== placa), records: [...d.records, ...rec] }; }),
             salir: async () => { if (outbox.length && !window.__pjSalir) {
                 window.__pjSalir = true;
                 toast(`Hay ${outbox.length} cambio(s) sin enviar. Conéctese a internet antes de salir, o toque Salir otra vez.`);
