@@ -1621,6 +1621,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
 
         <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
 
+        <FechasCorte acceso={acceso} online={online} toast={toast} />
+
         {esGer && <FirmasDuenos db={db} toast={toast} />}
 
         {esGer && <Usuarios acceso={acceso} toast={toast} />}
@@ -2194,6 +2196,57 @@ function ConductoresTab({ v, db, esGer, onGuardar }) {
           {pp.length > 0 && <p className="text-sm mt-1">{pp.length} papeleta{pp.length === 1 ? '' : 's'}{pend.length ? <> · <b className="text-red-700">{pend.length} pendiente{pend.length === 1 ? '' : 's'} ({soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</b></> : ' · todas pagadas o en descargo'}</p>}
         </div>; })}</div>
       {form && <PeriodoForm v={v} segs={segs} inicial={form} onClose={() => setForm(null)} onSave={rec => { onGuardar(rec); setForm(null); }} />}
+    </section>
+  );
+}
+
+/* ---------- Fechas de corte de contratos (editables en Más; cada base las suyas) ---------- */
+const CORTES_KEY = 'pajor_cortes_v1' + BASE.sfx;
+const cortesGuardados = () => { try { const x = JSON.parse(localStorage.getItem(CORTES_KEY) || 'null'); return x && Array.isArray(x.fechas) ? x : null; } catch (e) { return null; } };
+async function cargarCortes() {
+  try {
+    const { data, error } = await sb.from('ajustes_app').select('*').eq('clave', 'fechas_corte').maybeSingle(); if (error) throw error;
+    const x = { fechas: (data && data.valor && Array.isArray(data.valor.fechas) ? data.valor.fechas.filter(esISO) : []).sort(), por: data && data.actualizado_por, en: data && data.updated_at };
+    try { localStorage.setItem(CORTES_KEY, JSON.stringify(x)); } catch (e) {}
+    return x;
+  } catch (e) { const g = cortesGuardados(); return g ? { ...g, sinRed: true } : { fechas: [], falla: true }; }
+}
+function FechasCorte({ acceso, online, toast }) {
+  const [x, setX] = useState(null); const [nueva, setNueva] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  useEffect(() => { cargarCortes().then(setX); }, []);
+  const hoy = fechaISO(new Date());
+  const guardar = async fechas => {
+    if (!online) return setErr('Sin conexión: las fechas de corte solo se cambian con internet.');
+    setBusy(true); setErr('');
+    try {
+      const fs = [...new Set(fechas)].filter(esISO).sort();
+      const { error } = await sb.from('ajustes_app').upsert({ clave: 'fechas_corte', valor: { fechas: fs }, actualizado_por: (acceso && (acceso.nombre || acceso.email)) || '', updated_at: new Date().toISOString() }); if (error) throw error;
+      setX(await cargarCortes()); setNueva(''); toast('Fechas de corte guardadas');
+    } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); } finally { setBusy(false); }
+  };
+  const fechas = x ? x.fechas : [];
+  const futuras = fechas.filter(f => f >= hoy);
+  const enMes = fechaISO(sumarMeses(hoy, 1)); const proxima = fechas.find(f => f >= enMes);
+  const fmtF = f => fCorta(f + 'T12:00');
+  return (
+    <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><CalendarCheck className="w-5 h-5 text-[#a87a1c]" />Fechas de corte de contratos</h2>
+      <p className="text-sm text-slate-600">Los contratos <b>por meses</b> terminan en la fecha de corte más cercana que quede <b>al menos 1 mes</b> después del inicio. Los contratos por días no cambian.</p>
+      {!x && <p className="text-sm text-slate-500">Cargando…</p>}
+      {x && x.falla && <p className="text-sm text-amber-800">No se pudieron cargar las fechas de corte. Revise su conexión.</p>}
+      {x && !x.falla && !proxima && <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900">No hay una fecha de corte a más de 1 mes. Agregue la próxima: mientras tanto, los contratos nuevos usan el plazo escrito a mano.</p>}
+      {x && !x.falla && <div className="space-y-2">
+        {!futuras.length && <p className="text-sm text-slate-500">Aún no hay fechas de corte.</p>}
+        {futuras.map(f => <div key={f} className="flex items-center justify-between gap-2 rounded-xl border-2 border-slate-200 px-3 min-h-[48px]"><span className="font-semibold">{fmtF(f)}{f === proxima && <span className="ml-2 text-xs font-bold text-emerald-800 bg-emerald-100 rounded px-1.5 py-0.5">Próxima para contratos nuevos</span>}</span>
+          <button disabled={busy} onClick={() => guardar(fechas.filter(y => y !== f))} className="min-h-[44px] px-3 text-sm text-red-700 underline">Quitar</button></div>)}
+        {fechas.length > futuras.length && <p className="text-xs text-slate-500">Cortes pasados: {fechas.filter(f => f < hoy).map(fmtF).join(' · ')}</p>}
+      </div>}
+      {x && !x.falla && <div className="flex flex-wrap items-end gap-2">
+        <Field label="Agregar fecha de corte"><input type="date" aria-label="Nueva fecha de corte" min={hoy} value={nueva} onChange={e => setNueva(e.target.value)} className={inputCls} /></Field>
+        <Btn disabled={busy || !esISO(nueva) || nueva < hoy || fechas.includes(nueva)} onClick={() => guardar([...fechas, nueva])}>{busy ? 'Guardando…' : 'Agregar'}</Btn>
+      </div>}
+      {x && x.por && <p className="text-xs text-slate-500">Último cambio: {x.por}{x.en ? ' · ' + fCorta(x.en) : ''}{x.sinRed ? ' (sin conexión: se muestran las últimas guardadas)' : ''}</p>}
+      {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
     </section>
   );
 }
@@ -3867,8 +3920,15 @@ const CEN_L = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUIN
 const menor1000L = n => { if (n === 100) return 'CIEN'; const c = Math.floor(n / 100), r = n % 100; let t = CEN_L[c]; if (r) { const s = r < 30 ? UN_L[r] : DEC_L[Math.floor(r / 10)] + (r % 10 ? ' Y ' + UN_L[r % 10] : ''); t = (t ? t + ' ' : '') + s; } return t; };
 const enLetras = n => { n = Math.round(Number(n) || 0); if (n === 0) return 'CERO'; const m = Math.floor(n / 1000), r = n % 1000; let t = ''; if (m) t = m === 1 ? 'MIL' : menor1000L(m) + ' MIL'; if (r) t = (t ? t + ' ' : '') + menor1000L(r); return t.replace(/VEINTIUNO MIL/, 'VEINTIÚN MIL').replace(/UNO MIL/, 'UN MIL'); };
 const fechaISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const finDeContrato = c => { const [y, mo, dd] = String(c.inicio).split('-').map(Number); return c.unidad === 'dias' ? new Date(y, mo - 1, dd + Number(c.plazo)) : new Date(y, mo - 1 + Number(c.plazo), dd); };
-const plazoUnidad = c => c.unidad === 'dias' ? (Number(c.plazo) === 1 ? 'DÍA' : 'DÍAS') : (Number(c.plazo) === 1 ? 'MES' : 'MESES');
+const sumarMeses = (iso, n) => { const [y, mo, dd] = String(iso).split('-').map(Number); return new Date(y, mo - 1 + n, dd); };
+const esISO = f => /^\d{4}-\d{2}-\d{2}$/.test(String(f || ''));
+// Fecha de corte (pedido del Sr. Oscar): el contrato por meses termina en la fecha de corte más cercana que quede al menos 1 mes después del inicio.
+const corteParaInicio = (cortes, inicio) => { if (!esISO(inicio) || !Array.isArray(cortes)) return null; const min = fechaISO(sumarMeses(inicio, 1)); return cortes.filter(f => esISO(f) && f >= min).sort()[0] || null; };
+const plazoHasta = (inicio, fin) => { let m = 0; while (m < 600 && fechaISO(sumarMeses(inicio, m + 1)) <= fin) m++; const [y, mo, dd] = fin.split('-').map(Number); const dias = Math.round((new Date(y, mo - 1, dd, 12) - new Date(sumarMeses(inicio, m).setHours(12))) / 864e5); return { m, dias }; };
+const plazoCorteTxt = (inicio, fin) => { const { m, dias } = plazoHasta(inicio, fin); return `${m} ${m === 1 ? 'mes' : 'meses'}${dias ? ` y ${dias} ${dias === 1 ? 'día' : 'días'}` : ''}`; };
+const conCorte = c => !!(c && c.unidad !== 'dias' && esISO(c.finCorte));
+const finDeContrato = c => { if (conCorte(c)) { const [a, b, e] = c.finCorte.split('-').map(Number); return new Date(a, b - 1, e); } const [y, mo, dd] = String(c.inicio).split('-').map(Number); return c.unidad === 'dias' ? new Date(y, mo - 1, dd + Number(c.plazo)) : new Date(y, mo - 1 + Number(c.plazo), dd); };
+const plazoUnidad = c => conCorte(c) ? (() => { const { m, dias } = plazoHasta(c.inicio, c.finCorte); return (m === 1 ? 'MES' : 'MESES') + (dias ? ` Y ${dias} ${dias === 1 ? 'DÍA' : 'DÍAS'}` : ''); })() : c.unidad === 'dias' ? (Number(c.plazo) === 1 ? 'DÍA' : 'DÍAS') : (Number(c.plazo) === 1 ? 'MES' : 'MESES');
 const fLargaMay = d => `${d.getDate()} DE ${MESES_C[d.getMonth()].toUpperCase()} DEL ${d.getFullYear()}`;
 const arrendadorTxt = a => a.tipo === 'persona' ? `don(ña) ${a.nombre}, identificado con D.N.I. N.º ${a.doc}, con domicilio en ${a.domicilio}` : `${a.nombre}, identificado con RUC N° ${a.doc}, con domicilio fiscal en ${a.domicilio}`;
 const firmanteArr = a => a.tipo === 'persona' ? a.nombre : [a.rep, a.cargo].filter(Boolean).join(' · ') || a.nombre;
@@ -3883,6 +3943,7 @@ const docValido = (tipo, x) => tipo === 'dni' ? /^\d{8}$/.test(x) : /^[A-Z0-9]{6
 const docError = tipo => tipo === 'dni' ? 'El DNI debe tener 8 dígitos.' : `El número de ${DOC_CORTO[tipo] === 'Pasaporte' ? 'pasaporte' : DOC_CORTO[tipo]} debe tener de 6 a 12 letras o números.`;
 const docEtiqueta = c => `${DOC_CORTO[tipoDocDe(c)]} ${c.dni}`;
 const mismoDoc = (a, b) => String(a == null ? '' : a).toUpperCase().replace(/[^A-Z0-9]/g, '') === String(b == null ? '' : b).toUpperCase().replace(/[^A-Z0-9]/g, '');
+if (typeof window !== 'undefined') window.__pruebaCorte = { corte: (...a) => corteParaInicio(...a), plazoTxt: (...a) => plazoCorteTxt(...a), fin: c => fechaISO(finDeContrato(c)), sexto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 })).find(x => x[0] === 'SEXTO')[1] };
 if (typeof window !== 'undefined') window.__pruebaDoc = { limpiarDoc: (...a) => limpiarDoc(...a), docValido: (...a) => docValido(...a), mismoDoc: (...a) => mismoDoc(...a), texto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 }))[0][1] };
 function TipoDocSelect({ value, onChange, className }) {
   return <select aria-label="Tipo de documento" value={value} onChange={e => onChange(e.target.value)} className={className || inputCls}>{TIPOS_DOC.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
@@ -3894,7 +3955,7 @@ function datosTexto(s) {
   return {
     u: s.u, arrendador: arrendadorTxt(s.arr),
     nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, docTxt: DOC_TXT[tipoDocDe(c)], civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
-    renta, rentaL: enLetras(renta), garantia: Number(c.garantia) || 0, garantiaL: enLetras(c.garantia), plazo: c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
+    renta, rentaL: enLetras(renta), garantia: Number(c.garantia) || 0, garantiaL: enLetras(c.garantia), plazo: conCorte(c) ? plazoHasta(c.inicio, c.finCorte).m : c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
     pen3: renta * 3, pen3L: enLetras(renta * 3), pen2: renta * 2, pen2L: enLetras(renta * 2), km: fmt(s.km), dia: DIAS_MAY[Number(c.dia)], horario: c.horario,
     lugarFecha: `En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO ${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${ini.getFullYear()}.`,
   };
@@ -4719,6 +4780,16 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const [paso, setPaso] = useState(id ? 'cargando' : 'verificar'); const [row, setRow] = useState(null);
   const [verif, setVerif] = useState(null); const [docs, setDocs] = useState(() => (renov && renov.datos && renov.datos.docs) || {});
   const [c, setC] = useState(iniC); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [cortes, setCortes] = useState(null);
+  useEffect(() => { cargarCortes().then(setCortes); }, []);
+  // Fecha de corte: solo en contratos por meses y mientras se llenan los datos (después el texto queda fijo).
+  const corteSug = cortes ? corteParaInicio(cortes.fechas, c.inicio) : null;
+  useEffect(() => {
+    if (paso !== 'datos' || !cortes) return;
+    const fc = c.unidad !== 'dias' && c.usarCorte !== false ? corteSug : null;
+    if ((fc || null) === (c.finCorte || null) && (!fc || Number(c.plazo) === plazoHasta(c.inicio, fc).m)) return;
+    setC(x => { const y = { ...x }; if (fc) { y.finCorte = fc; y.plazo = plazoHasta(x.inicio, fc).m; } else delete y.finCorte; return y; });
+  }, [paso, cortes, corteSug, c.inicio, c.unidad, c.usarCorte, c.finCorte, c.plazo]);
   const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
   const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false); const [guardarFirma, setGuardarFirma] = useState(false); const [tablaFirmas, setTablaFirmas] = useState(false);
   useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => {}); }, [paso, row && row.id]);
@@ -4870,11 +4941,15 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <div className="grid grid-cols-2 gap-3">
             <Field label="Renta diaria (S/)"><input inputMode="decimal" value={c.renta} onChange={e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
             <Field label="Garantía (S/)"><input inputMode="decimal" value={c.garantia} onChange={e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
-            <Field label="Plazo"><input inputMode="numeric" value={c.plazo} onChange={e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={inputCls} /></Field>
+            <Field label="Plazo"><input inputMode="numeric" value={c.plazo} disabled={conCorte(c)} onChange={e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={inputCls + (conCorte(c) ? ' bg-slate-100 text-slate-500' : '')} /></Field>
             <Field label="En"><select value={c.unidad} onChange={set('unidad')} className={inputCls}><option value="meses">Meses</option><option value="dias">Días</option></select></Field>
             <Field label="Fecha de inicio (firma)"><input type="date" value={c.inicio} onChange={set('inicio')} className={inputCls} /></Field>
             <Field label="Día de inspección"><select value={c.dia} onChange={set('dia')} className={inputCls}>{DIAS_SEM.map((x, i) => <option key={i} value={i}>{x}</option>)}</select></Field>
           </div>
+          {c.unidad !== 'dias' && cortes && (corteSug
+            ? <label className={`flex items-start gap-3 rounded-xl border-2 p-3 cursor-pointer ${conCorte(c) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}`}><input type="checkbox" className="w-5 h-5 mt-0.5" checked={c.usarCorte !== false} onChange={e => setC({ ...c, usarCorte: e.target.checked })} />
+                <span className="text-sm"><b>Terminar en la fecha de corte: {fCorta(corteSug + 'T12:00')}</b><br />{c.usarCorte !== false ? <>Plazo: {plazoCorteTxt(c.inicio, corteSug)}. Así lo dirá el contrato.</> : <>Desmarcado: el contrato usa el plazo escrito arriba (solo para casos especiales).</>}</span></label>
+            : <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900">{cortes.falla ? 'No se pudieron cargar las fechas de corte (revise la conexión): se usa el plazo escrito.' : 'No hay una fecha de corte al menos 1 mes después del inicio. Se usa el plazo escrito. Puede agregarla en Más → Fechas de corte.'}</p>)}
           <Field label="Horario de inspección"><input value={c.horario} onChange={set('horario')} className={inputCls} /></Field>
           <p className="text-sm text-slate-600">Vence el <b>{finTxt}</b>{Number(c.renta) > 0 ? <> · penalidades S/ {Number(c.renta) * 3} y S/ {Number(c.renta) * 2}</> : null} · KM al entregar: {fmt(v.kmActual)}</p>
         </section>
