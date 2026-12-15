@@ -101,6 +101,10 @@ async function pdfChecklist(r, v) {
   return doc.output('arraybuffer');
 }
 const firmanteArr = a => a.tipo === 'persona' ? a.nombre : [a.rep, a.cargo].filter(Boolean).join(' · ') || a.nombre;
+const DOC_TXT = { dni: 'D.N.I', ce: 'Carné de Extranjería', cpp: 'Carné de Permiso Temporal de Permanencia (CPP)', pas: 'Pasaporte' };
+const DOC_CORTO = { dni: 'DNI', ce: 'CE', cpp: 'CPP', pas: 'Pasaporte' };
+const tipoDocDe = c => (c && DOC_TXT[c.tipoDoc]) ? c.tipoDoc : 'dni';
+const docEtiqueta = c => `${DOC_CORTO[tipoDocDe(c)]} ${c.dni}`;
 const PDF_C = { MT: 25.8, MB: 26.7, ML: 30.0, MR: 30.1, HOJAS: 4 };
 const ESTILO_CONTRATO = 'A';
 const AJUSTES_CONTRATO = ESTILO_CONTRATO === 'A'
@@ -169,7 +173,7 @@ function armarContrato(fuentes, ct, size, despues, inter) {
   doc.setFont('Carlito', 'bold'); doc.setFontSize(9); doc.text('EL ARRENDADOR', col[0] + cw / 2, y, { align: 'center' }); doc.text('EL ARRENDATARIO', col[1] + cw / 2, y, { align: 'center' }); y += 3.8;
   doc.setFont('Carlito', 'normal'); doc.setFontSize(8);
   const izq = s.arr.tipo === 'persona' ? [s.arr.nombre, 'DNI ' + s.arr.doc] : [s.arr.nombre + ' · RUC ' + s.arr.doc, 'Firma: ' + (fa.nombre || firmanteArr(s.arr))];
-  const der = [String(s.c.nombre).toUpperCase() + ' · DNI ' + s.c.dni, 'Huella: índice derecho'];
+  const der = [String(s.c.nombre).toUpperCase() + ' · ' + docEtiqueta(s.c), 'Huella: índice derecho'];
   izq.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[0] + cw / 2, y + i * 3.4, { align: 'center' }));
   der.forEach((t, i) => doc.text(doc.splitTextToSize(t, cw)[0], col[1] + cw / 2, y + i * 3.4, { align: 'center' }));
   return doc;
@@ -196,9 +200,9 @@ async function anexosDocs(doc, ct) {
     doc.addPage(); doc.setFont('Carlito', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(titulo, 12, 9); doc.setTextColor(0);
     encajar(doc, im, 12, 12, W - 24, 297 - 26);
   };
-  const sub = `${String(c.nombre).toUpperCase()} · DNI ${c.dni} · Contrato ${ct.codigo}`;
-  if (Array.isArray(d.juntas) && d.juntas.length) { for (let i = 0; i < d.juntas.length; i++) await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: DNI Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`); return; }
-  if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: DNI DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, 'ANEXO 1: DNI DEL ARRENDATARIO', sub);
+  const sub = `${String(c.nombre).toUpperCase()} · ${docEtiqueta(c)} · Contrato ${ct.codigo}`; const docM = tipoDocDe(c) === 'dni' ? 'DNI' : DOC_CORTO[tipoDocDe(c)].toUpperCase();
+  if (Array.isArray(d.juntas) && d.juntas.length) { for (let i = 0; i < d.juntas.length; i++) await hojaEntera(d.juntas[i], `ANEXOS 1 Y 2: ${docM} Y LICENCIA DE CONDUCIR (hoja ${i + 1} de ${d.juntas.length}) · ${sub}`); return; }
+  if (d.dniHoja) await hojaEntera(d.dniHoja, `ANEXO 1: ${docM} DEL ARRENDATARIO · ${sub}`); else if (d.dniA || d.dniR) await dosCaras(d.dniA, d.dniR, `ANEXO 1: ${docM} DEL ARRENDATARIO`, sub);
   if (d.licHoja) await hojaEntera(d.licHoja, `ANEXO 2: LICENCIA DE CONDUCIR (ELECTRÓNICA) · ${sub}`); else if (d.licA || d.licR) await dosCaras(d.licA, d.licR, 'ANEXO 2: LICENCIA DE CONDUCIR', sub);
 }
 function constanciaPdf(doc, ct) {
@@ -207,7 +211,7 @@ function constanciaPdf(doc, ct) {
   const filas = [
     ['Código del contrato', ct.codigo + (ct.renueva ? ` (renueva ${ct.renueva})` : '')], ['Vehículo', `${s.u.placa} · ${s.u.marca} ${s.u.modelo} ${s.u.anio}`], ['Vigencia', `${fCorta(ct.inicio + 'T12:00')} al ${fCorta(ct.fin + 'T12:00')}`],
     ['Firmó por el arrendador', `${fa.nombre || '—'} · ${fh(fa.fecha)}${fa.guardada ? ` · firma guardada el ${fCorta(fa.guardada.fecha)}, aplicada por ${fa.email || '—'}` : ''}`],
-    ['Contrato mostrado al arrendatario', fh(fc.abierto)], ['DNI escrito al firmar', `${fc.dni || '—'} (coincide con el contrato)`],
+    ['Contrato mostrado al arrendatario', fh(fc.abierto)], [`${DOC_CORTO[tipoDocDe(s.c)]} escrito al firmar`, `${fc.dni || '—'} (coincide con el contrato)`],
     ['Aceptación', `Marcó: "${fc.texto_acepta || ''}"`], ...(fc.texto_huella ? [['Autorización de huella', `Marcó: "${fc.texto_huella}"`]] : []),
     ['Huella dactilar', fc.huella ? (fc.huella_modo === 'lector' ? 'Capturada con lector biométrico' : 'Fotografía de la huella entintada') : '—'], ...(fc.firma_celular ? [['Aceptó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'} (leyó el contrato, confirmó su DNI y marcó la aceptación)`], ['Firmó el arrendatario', /^Firma escaneada/.test(fc.firma_celular.ua || '') ? `${fh(fc.firma_celular.fecha)} · firma escaneada (firmada en papel) subida en el checklist de entrega de la unidad; no se dibujó en pantalla (registro ${fc.firma_celular.registro || '—'}, subida por ${fc.firma_celular.por || '—'})` : `${fh(fc.firma_celular.fecha)} · de forma presencial, en un celular, al final del checklist de entrega de la unidad (registro ${fc.firma_celular.registro || '—'}, registrado por ${fc.firma_celular.por || '—'})`]] : [['Firmó el arrendatario', `${fh(fc.fecha)} · ${fc.lugar || 'de forma presencial'}`], ...(fc.firma_subida ? [['Firma del arrendatario', `Firma escaneada (firmada en papel) subida a la app por ${fc.firma_subida.por || '—'} el ${fh(fc.firma_subida.fecha)}; no se dibujó en pantalla`]] : [])]),
     ['Dispositivos', `Arrendador: ${fa.ua || '—'} | Arrendatario: ${fc.ua || '—'}${fc.firma_celular && fc.firma_celular.ua ? ` | Firma en celular: ${fc.firma_celular.ua}` : ''}`],
