@@ -3188,7 +3188,7 @@
                     : rc.tipo === 'mantenimiento' ? React.createElement(MantForm, { v: v, rec: rc, onClose: close, onSave: ok })
                         : React.createElement(CombForm, { v: v, a: a, db: db, rec: rc, onClose: close, onSave: ok });
             })(),
-            modal === 'editar' && React.createElement(EditForm, { v: v, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }, onCorregirPlaca: async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); } })));
+            modal === 'editar' && React.createElement(EditForm, { v: v, ctPlaca: (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= fechaISO(new Date())).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0] || null, recargarContratos: recargarContratos, toast: toast, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }, onCorregirPlaca: async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); } })));
     }
     const ActionBtn = ({ icon: I, title, sub, onClick, hot }) => (React.createElement("button", { onClick: onClick, className: `min-h-[104px] rounded-2xl p-3 text-left flex flex-col justify-between border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900'}` },
         React.createElement(I, { className: `w-8 h-8 ${hot ? 'text-[#e3b54a]' : 'text-[#a87a1c]'}` }),
@@ -6704,9 +6704,9 @@
     const finDeDiaLima = iso => new Date(`${iso}T23:59:00-05:00`).toISOString();
     // Copia firmada: reutiliza el enlace vigente o crea uno nuevo que dura 7 días (el PDF lleva DNI y licencia: si se reenvía, que no quede abierto mucho tiempo)
     async function enviarCopiaConductor(ct, toast) {
-        const c = ct.datos.c;
+        const c = { ...ct.datos.c, ...(ct.cob && ct.cob.celActual ? { cel: ct.cob.celActual.cel } : {}) };
         if (!c.cel)
-            return toast('El contrato no tiene celular del conductor.');
+            return toast('El contrato no tiene celular del conductor.'); // usa el celular actualizado si lo hay
         const ventana = window.open('', '_blank');
         try {
             const { data: ya } = await sb.from('contrato_enlaces').select('token, expira').eq('contrato_id', ct.id).eq('tipo', 'copia').gt('expira', new Date().toISOString()).order('creado', { ascending: false }).limit(1);
@@ -7153,6 +7153,8 @@
         api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
         subirDrive('termino', { id: ct.id }).catch(() => { }).finally(() => alFinal && alFinal());
     }
+    // Renta vigente de un contrato en una fecha: la del contrato o el último cambio hecho en Editar vehículo (guardado aparte en c.cob.tarifas)
+    const rentaVigente = (ct, dia) => { let r = Number(ct.datos && ct.datos.c && ct.datos.c.renta) || 0; ((ct.cob && ct.cob.tarifas) || []).filter(t => !t.anulado && t.desde <= dia).sort((a, b) => String(a.desde).localeCompare(String(b.desde)) || String(a.registrado).localeCompare(String(b.registrado))).forEach(t => r = Number(t.monto)); return r; };
     const MOTIVOS_PARADA = ['En taller (reparación o mantenimiento)', 'Sin conductor (esperando contrato nuevo)', 'Trámites, documentos o revisión técnica', 'Retenida (depósito, policía u otro)', 'Otro'];
     // Unidades paradas: contrato terminado con "unidad parada" sin fecha de salida. Se cierra sola si se firma un contrato nuevo en esa placa.
     function paradaDe(placa, contratos) {
@@ -8087,7 +8089,8 @@
     function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
         const [nuevoCond, setNuevoCond] = useState(false);
         const f = fichaVacia(v);
-        const base = renov && renov.datos ? renov.datos.c : null;
+        // Renovación: toma lo último guardado aparte (día libre, nacimiento, celular nuevo y renta vigente al terminar), no solo lo del contrato anterior
+        const base = renov && renov.datos ? { ...cobC(renov), ...(renov.cob && renov.cob.celActual ? { cel: renov.cob.celActual.cel } : {}), ...(renov.cob && renov.cob.tarifas ? { renta: rentaVigente(renov, renov.fin) } : {}) } : null;
         const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
         const [paso, setPaso] = useState(id ? 'cargando' : 'verificar');
         const [row, setRow] = useState(null);
@@ -8744,7 +8747,14 @@
                     React.createElement(ArrowLeftRight, { className: "w-5 h-5" }),
                     "Continuar en el celular") : React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: onClose }, "Terminar"))));
     }
-    function EditForm({ v, onClose, onSave, onDelete, onCorregirPlaca }) {
+    function EditForm({ v, onClose, onSave, onDelete, onCorregirPlaca, ctPlaca, recargarContratos, toast }) {
+        // 16 dic (decidido por Jefferson): con contrato vigente, el conductor y su celular vienen del contrato (no se escriben a mano)
+        // y la renta diaria se cambia aquí, con fecha "desde": se guarda aparte del contrato firmado (fila ctr: de cobranzas, tarifas) y Cobranzas la toma sola.
+        const rentaHoy = ctPlaca ? rentaVigente(ctPlaca, fechaISO(new Date())) : null;
+        const [celNuevo, setCelNuevo] = useState(null); /* null = no se cambia el celular */
+        const [rNueva, setRNueva] = useState('');
+        const [rDesde, setRDesde] = useState(fechaISO(new Date()));
+        const [rMotivo, setRMotivo] = useState('');
         const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
         const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
         const [motivo, setMotivo] = useState('');
@@ -8757,10 +8767,23 @@
         const setC = (i, k, val) => setComps(comps.map((c, j) => j === i ? { ...c, [k]: k === 'tU' ? val : val.replace(/\D/g, '') } : c));
         const kmN = Number(f.km);
         const kmCambio = f.km !== String(v.kmActual);
-        const submit = () => {
+        const submit = async () => {
             var _a;
             if (!f.marca.trim() || !f.modelo.trim())
                 return setErr('Marca y modelo son obligatorios.');
+            const rN = Number(rNueva);
+            const cambiaRenta = !!ctPlaca && rNueva !== '' && rN !== rentaHoy;
+            const cambiaCel = !!ctPlaca && celNuevo != null && celNuevo.trim() !== (v.telefono || '');
+            if (cambiaCel && (telError(celNuevo) || !celNuevo.trim()))
+                return setErr(telError(celNuevo) || 'Escriba el celular nuevo.');
+            if (cambiaRenta) {
+                if (!(rN > 0))
+                    return setErr('Escriba la renta diaria nueva (en soles).');
+                if (!rDesde || rDesde < ctPlaca.inicio)
+                    return setErr(`La renta nueva debe empezar desde el ${fCorta(ctPlaca.inicio + 'T12:00')} (inicio del contrato) o después.`);
+                if (rMotivo.trim().length < 3)
+                    return setErr('Indique el motivo del cambio de renta.');
+            }
             if (f.km === '' || isNaN(kmN))
                 return setErr('KM inválido.');
             if (kmCambio && !motivo.trim())
@@ -8799,6 +8822,38 @@
                 cambios.push(`${c.nombre}: último cambio a ${fmt(c.ultimoKm)} km`); });
             if (patch.marca !== v.marca || patch.modelo !== v.modelo || String(patch.anio) !== String(v.anio))
                 cambios.push(`Vehículo: ${patch.marca} ${patch.modelo} ${patch.anio}`);
+            if (cambiaRenta || cambiaCel) {
+                try {
+                    const email = (await sb.auth.getUser()).data.user.email;
+                    // Se guarda aparte (fila ctr:<id> de cobranzas): la base no deja cambiar un contrato firmado, y así debe ser.
+                    const idc = 'ctr:' + ctPlaca.id;
+                    const { data: fila, error: e1 } = await sb.from('cobranzas').select('datos').eq('id', idc).maybeSingle();
+                    if (e1)
+                        throw e1;
+                    const p0 = (fila && fila.datos) || {};
+                    const ahora = new Date().toISOString();
+                    const datos = { ...p0, contrato: ctPlaca.codigo, placa: ctPlaca.placa };
+                    if (cambiaRenta)
+                        datos.tarifas = [...(p0.tarifas || []), { monto: rN, desde: rDesde, motivo: rMotivo.trim(), antes: rentaHoy, por: email, registrado: ahora }];
+                    if (cambiaCel)
+                        datos.celActual = { cel: celNuevo.trim(), antes: (p0.celActual && p0.celActual.cel) || (ctPlaca.datos && ctPlaca.datos.c && ctPlaca.datos.c.cel) || v.telefono || '', por: email, registrado: ahora, hist: [...((p0.celActual && p0.celActual.hist) || []), ...(p0.celActual ? [{ cel: p0.celActual.cel, por: p0.celActual.por, registrado: p0.celActual.registrado }] : [])] };
+                    const { error: e2 } = await sb.from('cobranzas').upsert({ id: idc, datos, por: email, actualizado: ahora });
+                    if (e2)
+                        throw e2;
+                    if (cambiaRenta)
+                        cambios.push(`Renta diaria: ${soles(rentaHoy)} → ${soles(rN)} desde el ${fCorta(rDesde + 'T12:00')} (${rMotivo.trim()}) · contrato ${ctPlaca.codigo}`);
+                    if (cambiaCel)
+                        cambios.push(`Celular del conductor actualizado (contrato ${ctPlaca.codigo})`);
+                    recargarContratos && recargarContratos();
+                }
+                catch (e) {
+                    return setErr('No se pudo guardar (revise su conexión). No se guardó nada.');
+                }
+            }
+            if (ctPlaca) {
+                patch.conductor = v.conductor;
+                patch.telefono = cambiaCel ? celNuevo.trim() : (v.telefono || '');
+            }
             onSave(patch, cambios.join(' · '), kmCambio ? kmN : null);
         };
         return (React.createElement(Sheet, { title: `Editar ${v.placa}`, onClose: onClose, icon: Settings2 },
@@ -8820,10 +8875,41 @@
                     React.createElement("input", { value: f.propietario, onChange: set('propietario'), className: inputCls })),
                 React.createElement(Field, { label: "Tarjeta de propiedad a nombre de" },
                     React.createElement("input", { value: f.tarjeta, onChange: set('tarjeta'), className: inputCls }))),
-            React.createElement(Field, { label: "Conductor asignado", hint: "El cambio queda en el historial." },
-                React.createElement("input", { value: f.conductor, onChange: set('conductor'), className: inputCls })),
-            React.createElement(Field, { label: "Celular del conductor (WhatsApp)" },
-                React.createElement(PhoneInput, { value: f.telefono, onChange: t => setF({ ...f, telefono: t }) })),
+            ctPlaca ? React.createElement("div", { className: "rounded-xl border-2 border-slate-200 bg-slate-50 p-3 space-y-1", "data-t": "cond-contrato" },
+                React.createElement("p", { className: "text-sm" },
+                    React.createElement("span", { className: "text-slate-500" }, "Conductor:"),
+                    " ",
+                    React.createElement("b", null, v.conductor || ctPlaca.conductor),
+                    v.telefono ? React.createElement(React.Fragment, null,
+                        " \u00B7 ",
+                        React.createElement("span", { className: "text-slate-500" }, "Celular:"),
+                        " ",
+                        v.telefono) : null),
+                React.createElement("p", { className: "text-xs text-slate-600" },
+                    "Vienen del contrato ",
+                    ctPlaca.codigo,
+                    ", por eso no se escriben aqu\u00ED. Para cambiar de conductor: pesta\u00F1a Contrato \u203A \u00ABEl conductor deja la unidad\u00BB y luego un contrato nuevo."),
+                celNuevo == null ? React.createElement("button", { type: "button", onClick: () => setCelNuevo(v.telefono || ''), className: "min-h-[40px] text-sm font-semibold text-[#a87a1c] underline" }, "Actualizar celular (el conductor cambi\u00F3 de n\u00FAmero)")
+                    : React.createElement(Field, { label: "Celular nuevo del conductor (WhatsApp)", hint: "Se guarda en la ficha y aparte del contrato (con qui\u00E9n y cu\u00E1ndo); Cobranzas lo usa para los mensajes. El contrato firmado y su PDF no cambian." },
+                        React.createElement(PhoneInput, { value: celNuevo, onChange: setCelNuevo }))) : React.createElement(React.Fragment, null,
+                React.createElement(Field, { label: "Conductor asignado", hint: "El cambio queda en el historial." },
+                    React.createElement("input", { value: f.conductor, onChange: set('conductor'), className: inputCls })),
+                React.createElement(Field, { label: "Celular del conductor (WhatsApp)" },
+                    React.createElement(PhoneInput, { value: f.telefono, onChange: t => setF({ ...f, telefono: t }) }))),
+            ctPlaca && React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2", "data-t": "renta" },
+                React.createElement("p", { className: "text-sm font-semibold" },
+                    "Renta diaria: ",
+                    soles(rentaHoy),
+                    " ",
+                    React.createElement("span", { className: "font-normal text-slate-600" }, "(la usa Cobranzas)")),
+                React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                    React.createElement(Field, { label: "Renta nueva (S/)" },
+                        React.createElement("input", { inputMode: "decimal", value: rNueva, placeholder: String(rentaHoy || ''), onChange: e => setRNueva(e.target.value.replace(/[^\d.]/g, '')), className: inputCls })),
+                    React.createElement(Field, { label: "Desde" },
+                        React.createElement("input", { type: "date", value: rDesde, min: ctPlaca.inicio, onChange: e => setRDesde(e.target.value), className: inputCls }))),
+                rNueva !== '' && Number(rNueva) !== rentaHoy && React.createElement(Field, { label: "Motivo del cambio de renta" },
+                    React.createElement("input", { value: rMotivo, onChange: e => setRMotivo(e.target.value), className: inputCls, placeholder: "Ej.: acuerdo con el conductor" })),
+                React.createElement("p", { className: "text-xs text-slate-600" }, "Vac\u00EDo = no cambia. Cobranzas cobra la renta nueva desde esa fecha (si es una fecha pasada, recalcula esos d\u00EDas). El texto del contrato firmado no cambia.")),
             React.createElement(Field, { label: "Uso seg\u00FAn tarjeta de propiedad", hint: f.uso === 'servicio' ? 'Revisión técnica desde el 3.er año y luego cada 6 meses.' : 'Revisión técnica desde el 4.º año y luego cada año.' },
                 React.createElement("select", { value: f.uso, onChange: set('uso'), className: inputCls },
                     React.createElement("option", { value: "particular" }, "Particular"),
