@@ -7873,9 +7873,12 @@
         }
     }
     // Datos que Cobranzas necesita de cada contrato vigente: día libre (obligatorio) y fecha de nacimiento (si se sabe)
-    const faltaCob = c => { const d = c && c.datos && c.datos.c; return d ? { libre: !d.libre, nac: !d.nac } : null; };
+    // Día libre y nacimiento de un contrato: los del contrato o, si se completaron después de firmar, los guardados aparte (c.cob)
+    const cobC = c => ({ ...((c && c.datos && c.datos.c) || {}), ...Object.fromEntries(['libre', 'nac'].filter(k => c && c.cob && c.cob[k]).map(k => [k, c.cob[k]])) });
+    const faltaCob = c => { if (!(c && c.datos && c.datos.c))
+        return null; const d = cobC(c); return { libre: !d.libre, nac: !d.nac }; };
     function DatosCobranzas({ ct, toast, onListo, compacto }) {
-        const d = (ct.datos && ct.datos.c) || {};
+        const d = cobC(ct);
         const [libre, setLibre] = useState(d.libre || '');
         const [nac, setNac] = useState(d.nac || '');
         const [busy, setBusy] = useState(false);
@@ -7890,12 +7893,16 @@
             setBusy(true);
             try {
                 const email = (await sb.auth.getUser()).data.user.email;
-                const { data: fila, error: e1 } = await sb.from('contratos').select('datos').eq('id', ct.id).maybeSingle();
-                if (e1 || !fila)
-                    throw e1 || new Error('sin contrato');
-                const c0 = fila.datos.c || {};
-                const datos = { ...fila.datos, c: { ...c0, libre, ...(nac ? { nac } : {}) }, datosCob: [...(fila.datos.datosCob || []), { antes: { libre: c0.libre || null, nac: c0.nac || null }, libre, nac: nac || null, por: email, cuando: new Date().toISOString() }] }; // el texto firmado no cambia
-                const { error: e2 } = await sb.from('contratos').update({ datos }).eq('id', ct.id);
+                // Se guarda aparte (fila ctr:<id> de cobranzas): la base no deja cambiar un contrato firmado, y así debe ser.
+                const idc = 'ctr:' + ct.id;
+                const { data: fila, error: e1 } = await sb.from('cobranzas').select('datos').eq('id', idc).maybeSingle();
+                if (e1)
+                    throw e1;
+                const p0 = (fila && fila.datos) || {};
+                const c0 = cobC(ct);
+                const ahora = new Date().toISOString();
+                const datos = { ...p0, contrato: ct.codigo, placa: ct.placa, libre, ...(nac ? { nac } : {}), hist: [...(p0.hist || []), { antes: { libre: c0.libre || null, nac: c0.nac || null }, libre, nac: nac || null, por: email, cuando: ahora }] };
+                const { error: e2 } = await sb.from('cobranzas').upsert({ id: idc, datos, por: email, actualizado: ahora });
                 if (e2)
                     throw e2;
                 toast && toast('Datos para Cobranzas guardados');
@@ -7918,7 +7925,7 @@
                         React.createElement("option", { value: "sab" }, "S\u00E1bado"))),
                 React.createElement(Field, { label: "Fecha de nacimiento (si se sabe)" },
                     React.createElement("input", { type: "date", value: nac, max: hoy, onChange: e => setNac(e.target.value), className: inputCls }))),
-            React.createElement("p", { className: "text-xs text-slate-600" }, "Se guardan en el contrato de la p\u00E1gina (el texto firmado y el PDF no cambian). El d\u00EDa libre no se cobra; el cumplea\u00F1os es d\u00EDa libre desde su primer a\u00F1o con PAJOR."),
+            React.createElement("p", { className: "text-xs text-slate-600" }, "Se guardan aparte, ligados a este contrato (el contrato firmado y su PDF no cambian). El d\u00EDa libre no se cobra; el cumplea\u00F1os es d\u00EDa libre desde su primer a\u00F1o con PAJOR."),
             err && React.createElement("p", { className: "text-red-700 font-semibold text-sm" }, err),
             React.createElement(Btn, { className: "w-full", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Guardar datos para Cobranzas')));
     }
@@ -9107,9 +9114,10 @@
         const autorizado = !!(acceso && acceso.autorizado && session && acceso.email === session.user.email);
         const [contratos, setContratos] = useState(null);
         const esGerApp = autorizado; // sin roles: acceso completo
+        // Los datos para Cobranzas de un contrato ya firmado (día libre, nacimiento) se guardan aparte en la tabla cobranzas (fila ctr:<id>): el contrato firmado no se toca.
         const recargarContratos = () => { if (!sb || !esGerApp)
-            return; sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive').then(({ data, error }) => { if (!error && data)
-            setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '' }))); }); };
+            return; Promise.all([sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,pdf_path,created_at,datos,terminado,drive'), Promise.resolve(sb.from('cobranzas').select('id,datos').like('id', 'ctr:%')).catch(() => ({ data: [] }))]).then(([{ data, error }, cr]) => { if (error || !data)
+            return; const cob = {}; ((cr && cr.data) || []).forEach(r => { cob[r.id.slice(4)] = r.datos || {}; }); setContratos(data.map(c => ({ ...c, conductor: c.datos && c.datos.c ? c.datos.c.nombre : '', ...(cob[c.id] ? { cob: cob[c.id] } : {}) }))); }); };
         useEffect(() => { if (esGerApp && online)
             recargarContratos(); }, [esGerApp, online]);
         useEffect(() => {
