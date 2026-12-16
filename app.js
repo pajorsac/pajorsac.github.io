@@ -59,6 +59,7 @@
     const CircleDot = ico([C(12, 12, 10), C(12, 12, 4)]);
     const Cog = ico([C(12, 12, 3), 'M12 2v3', 'M12 19v3', 'M2 12h3', 'M19 12h3', 'm4.9 4.9 2.1 2.1', 'm17 17 2.1 2.1', 'm4.9 19.1 2.1-2.1', 'm17 7 2.1-2.1']);
     const Users = ico(['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', C(9, 7, 4), 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75']);
+    const Banknote = ico([['rect', { x: 2, y: 6, width: 20, height: 12, rx: 2 }], ['circle', { cx: 12, cy: 12, r: 2 }], 'M6 12h.01', 'M18 12h.01']); // Cobranzas
     const Wallet = ico(['M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1', 'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4']);
     const ESTADO_ICON = { verde: CheckCircle2, ambar: AlertTriangle, rojo: AlertOctagon };
     const EstadoIcon = ({ estado, className = 'w-5 h-5' }) => { const I = ESTADO_ICON[estado] || CheckCircle2; return React.createElement(I, { className: `${className} ${COLORS[estado] ? COLORS[estado].icon : ''}` }); };
@@ -2196,6 +2197,124 @@
     }
     const coincideUnidad = (v, q) => { const n = norm(q).replace(/[-\s]/g, '').trim(); return !n || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo}`].some(t => norm(t || '').replace(/[-\s]/g, '').includes(n)); };
     const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
+    /* ---------- Cobranzas (paso 4a, 16 dic 2026) ----------
+       El módulo vive en /cobranzas.html y se abre dentro de esta pestaña. Esta página le pasa lo que lee de la base (contratos y vehículos)
+       en window.__COB_BASE, y guarda lo que el módulo cambie: cada pago, deuda, cuenta y línea del historial es una fila propia de la tabla
+       "cobranzas" (dos personas a la vez no se pisan; la base no deja borrar pagos ni cuentas). Lo guardado aparte de los contratos firmados
+       (día libre, nacimiento, celular nuevo y renta nueva: filas ctr:) se une aquí a cada contrato; esas filas no se le pasan al módulo.
+       Mientras se prueba (hasta el inicio oficial), solo la ve Jefferson y solo en la base del Sr. Oscar. */
+    const cobVisible = email => BASE_ID === 'oscar' && /^jefferson@/i.test(email || '');
+    async function leerTodo(q) { const out = []; for (let i = 0;; i += 1000) {
+        const { data, error } = await q().range(i, i + 999);
+        if (error)
+            throw error;
+        out.push(...(data || []));
+        if (!data || data.length < 1000)
+            return out;
+    } }
+    function CobranzasModulo({ toast }) {
+        const [listo, setListo] = useState(false);
+        const [err, setErr] = useState('');
+        const [estado, setEstado] = useState('ok');
+        const [n, setN] = useState(0);
+        useEffect(() => {
+            let vivo = true;
+            let pend = false, corriendo = false, reintento = null;
+            const cargar = async () => {
+                try {
+                    const email = (await sb.auth.getUser()).data.user.email;
+                    const [cts, vs, cob] = await Promise.all([
+                        leerTodo(() => sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,created_at,datos,terminado,firma_fecha:firma_arrendatario->>fecha').in('estado', ['firmado', 'terminado']).order('created_at')),
+                        leerTodo(() => sb.from('vehiculos').select('placa,conductor,telefono,activo').order('placa')),
+                        leerTodo(() => sb.from('cobranzas').select('id,datos').order('id'))
+                    ]);
+                    const ctr = {};
+                    cob.filter(r => String(r.id).startsWith('ctr:')).forEach(r => { ctr[r.id.slice(4)] = r.datos || {}; });
+                    const contratos = cts.map(c => {
+                        const x = ctr[c.id] || {};
+                        const d = c.datos || {};
+                        const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
+                        return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}) } };
+                    });
+                    const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
+                    const base = {};
+                    filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
+                    const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: false }, alCambiar: [] };
+                    // Guarda en la base solo lo que cambió (una fila por registro). Si falla (sin internet), avisa y reintenta solo.
+                    const enviar = async () => {
+                        if (corriendo) {
+                            pend = true;
+                            return;
+                        }
+                        corriendo = true;
+                        pend = false;
+                        try {
+                            const T = B.t.cobranzas || [];
+                            const ahora = new Date().toISOString();
+                            const cambian = T.filter(r => base[r.id] !== JSON.stringify(r.datos));
+                            const quitar = Object.keys(base).filter(id => !T.some(r => r.id === id) && !/^(mov|uni):/.test(id)); // pagos, deudas y cuentas nunca se borran (la base tampoco lo permite)
+                            setN(cambian.length + quitar.length);
+                            if (!cambian.length && !quitar.length) {
+                                setEstado('ok');
+                                return;
+                            }
+                            setEstado('guardando');
+                            for (let i = 0; i < cambian.length; i += 200) {
+                                const lote = cambian.slice(i, i + 200).map(r => ({ id: r.id, datos: r.datos, por: email, actualizado: ahora }));
+                                const { error } = await sb.from('cobranzas').upsert(lote);
+                                if (error)
+                                    throw error;
+                                lote.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
+                            }
+                            for (const id of quitar) {
+                                const { error } = await sb.from('cobranzas').delete().eq('id', id);
+                                if (error)
+                                    throw error;
+                                delete base[id];
+                            }
+                            setN(0);
+                            setEstado('ok');
+                        }
+                        catch (e) {
+                            setEstado('error');
+                            clearTimeout(reintento);
+                            reintento = setTimeout(() => { if (vivo)
+                                enviar(); }, 10000);
+                        }
+                        finally {
+                            corriendo = false;
+                            if (pend && vivo)
+                                enviar();
+                        }
+                    };
+                    B.persist = () => { enviar(); };
+                    B.sinGuardar = () => (B.t.cobranzas || []).some(r => base[r.id] !== JSON.stringify(r.datos)) || Object.keys(base).some(id => !/^(mov|uni):/.test(id) && !(B.t.cobranzas || []).some(r => r.id === id));
+                    if (vivo)
+                        setListo(true);
+                }
+                catch (e) {
+                    if (vivo)
+                        setErr('No se pudo cargar Cobranzas. Revise su conexión e intente de nuevo.');
+                }
+            };
+            cargar();
+            const salir = e => { const B = window.__COB_BASE; if (B && B.sinGuardar && B.sinGuardar()) {
+                e.preventDefault();
+                e.returnValue = '';
+            } };
+            window.addEventListener('beforeunload', salir);
+            return () => { vivo = false; clearTimeout(reintento); window.removeEventListener('beforeunload', salir); };
+        }, []);
+        if (err)
+            return React.createElement("div", { className: "rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-800 font-semibold" }, err);
+        if (!listo)
+            return React.createElement("div", { className: "rounded-2xl border border-slate-200 bg-white p-6 text-slate-600" }, "Cargando Cobranzas\u2026");
+        return (React.createElement("div", { className: "space-y-2", "data-t": "cobranzas" },
+            React.createElement("div", { className: "flex flex-wrap items-center gap-2 text-sm" },
+                React.createElement("span", { className: "px-2 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 font-semibold" }, "En prueba: solo usted ve esta pesta\u00F1a"),
+                React.createElement("span", { "data-t": "cob-estado", className: `px-2 py-1 rounded-lg border font-semibold ${estado === 'error' ? 'bg-red-50 border-red-300 text-red-800' : estado === 'guardando' ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}` }, estado === 'error' ? `No se pudo guardar (${n} cambio(s)): revise su conexión. Se reintenta solo; no cierre la página.` : estado === 'guardando' ? 'Guardando…' : 'Todo guardado')),
+            React.createElement("iframe", { title: "Cobranzas", src: "/cobranzas.html", className: "w-full rounded-2xl border border-slate-200 bg-[#f4f4f2]", style: { height: 'calc(100dvh - 190px)', minHeight: 560 } })));
+    }
     function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, recargarContratos, pedirMasiva, onMasiva }) {
         const esGer = !!(acceso && acceso.autorizado);
         const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
@@ -2244,6 +2363,10 @@
         catch (e) {
             return 'inicio';
         } });
+        const [verCob, setVerCob] = useState(false);
+        useEffect(() => { let v = true; sb && sb.auth.getUser().then(({ data }) => { if (v)
+            setVerCob(cobVisible(data && data.user && data.user.email)); }).catch(() => { }); return () => { v = false; }; }, []);
+        const TABS = verCob ? [...TABS_PANEL.slice(0, 4), ['cobranzas', 'Cobranzas', Banknote], ...TABS_PANEL.slice(4)] : TABS_PANEL;
         const cambiarTab = k => { setTab(k); try {
             sessionStorage.setItem('pajor_tab', k);
         }
@@ -2311,10 +2434,10 @@
                                 React.createElement("button", { onClick: () => { setMenu(false); onExit(); }, className: "w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2 text-red-700" },
                                     React.createElement(LogOut, { className: "w-4 h-4" }),
                                     "Cerrar sesi\u00F3n"))))),
-                React.createElement("nav", { className: "fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid grid-cols-5 lg:flex lg:gap-2", "aria-label": "Secciones" }, TABS_PANEL.map(([k, l, I]) => {
+                React.createElement("nav", { className: `fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid ${TABS.length > 5 ? 'grid-cols-6' : 'grid-cols-5'} lg:flex lg:gap-2`, "aria-label": "Secciones" }, TABS.map(([k, l, I]) => {
                     const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0;
                     const on = tab === k;
-                    return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "data-atajo-tab": k, title: `${l} (Alt + ${TABS_PANEL.findIndex(t => t[0] === k) + 1})`, "aria-current": on ? 'page' : undefined, className: `relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}` },
+                    return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "data-atajo-tab": k, title: `${l} (Alt + ${TABS.findIndex(t => t[0] === k) + 1})`, "aria-current": on ? 'page' : undefined, className: `relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}` },
                         React.createElement("span", { className: `relative ${badge > 0 ? 'sm:mr-2' : ''}` },
                             React.createElement(I, { className: "w-5 h-5 sm:w-5 sm:h-5" }),
                             badge > 0 && React.createElement("span", { className: "absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center" }, badge)),
@@ -2430,6 +2553,7 @@
                                 "Registrado por ",
                                 aUsuario(p.registradoPor))))))))),
                 tab === 'gastos' && React.createElement(GastosTab, { db: db, data: data, onOpen: onOpen, toast: toast }),
+                tab === 'cobranzas' && verCob && React.createElement(CobranzasModulo, { toast: toast }),
                 tab === 'mas' && React.createElement("div", { className: "lg:columns-2 gap-6 [&>*]:break-inside-avoid [&>*]:mb-6" },
                     React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                         React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
