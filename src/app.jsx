@@ -1482,7 +1482,7 @@ function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
 }
 const coincideUnidad = (v, q) => { const n = norm(q).replace(/[-\s]/g, '').trim(); return !n || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo}`].some(t => norm(t || '').replace(/[-\s]/g, '').includes(n)); };
 const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
-function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedirMasiva, onMasiva }) {
+function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, recargarContratos, pedirMasiva, onMasiva }) {
   const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
   const [modal, setModal] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [qPre, setQPre] = useState('');
@@ -1622,6 +1622,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, pedi
         <QuienManejaba db={db} esGer={esGer} onOpen={onOpen} api={api} toast={toast} />
 
         <FechasCorte acceso={acceso} online={online} toast={toast} />
+
+        {esGer && <DatosCobranzasPendientes contratos={contratos} onOpen={onOpen} toast={toast} recargar={recargarContratos} />}
 
         {esGer && <FirmasDuenos db={db} toast={toast} />}
 
@@ -4609,6 +4611,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
               </div>
             </div>
           ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">{ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`}</p>}{ultimoFirmado && ultimoFirmado.estado === 'firmado' && <div className="mt-2 flex flex-wrap gap-2"><button onClick={() => nuevo(ultimoFirmado)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button><button onClick={() => online ? setTerminar(ultimoFirmado) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button></div>}</div>}
+          {vigente && vigente.estado === 'firmado' && (faltaCob(vigente) || {}).libre && <DatosCobranzas ct={vigente} toast={toast} onListo={recargar} />}
           <Btn className="w-full" onClick={() => nuevo(null)}><Plus className="w-5 h-5" />Nuevo contrato (nuevo conductor)</Btn>
           {!vigente && puedeRegistrarAnterior(v.placa, contratos) && <button onClick={() => online ? setAnterior(true) : toast('Necesita conexión a internet.')} className="w-full min-h-[48px] px-3 rounded-xl bg-white border-2 border-[#c9962b] text-[#7a5612] font-semibold text-sm inline-flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Registrar contrato anterior (firmado en papel)</button>}
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
@@ -4783,6 +4786,58 @@ function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, val
   );
 }
 
+// Paso 1 de Cobranzas (16 dic 2026): garantía que Cobranzas aún debe devolver a este documento (conductor liquidado que vuelve antes del plazo).
+// Hasta que la pestaña Cobranzas esté en uso, la tabla está vacía y no muestra nada.
+async function garantiaPorDevolver(dni) {
+  try { const { data } = await sb.from('cobranzas').select('id,datos').like('id', 'uni:%'); const us = (data || []).map(r => r.datos);
+    const l = us.filter(u => u && u.dni === dni && u.retiro && u.retiro.garDev && u.retiro.garDev.monto > 0.004 && !u.retiro.garDev.devuelta);
+    return l.length ? { monto: Math.round(l.reduce((a, u) => a + u.retiro.garDev.monto, 0) * 100) / 100, placa: l.map(u => u.placa).join(', '), uids: l.map(u => u.id) } : null;
+  } catch (e) { return null; }
+}
+// Datos que Cobranzas necesita de cada contrato vigente: día libre (obligatorio) y fecha de nacimiento (si se sabe)
+const faltaCob = c => { const d = c && c.datos && c.datos.c; return d ? { libre: !d.libre, nac: !d.nac } : null; };
+function DatosCobranzas({ ct, toast, onListo, compacto }) {
+  const d = (ct.datos && ct.datos.c) || {}; const [libre, setLibre] = useState(d.libre || ''); const [nac, setNac] = useState(d.nac || ''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const hoy = fechaISO(new Date());
+  const guardar = async () => {
+    if (!libre) return setErr('Elija el día libre semanal.'); if (nac && !(nac < hoy && nac > '1930-01-01')) return setErr('Revise la fecha de nacimiento.');
+    setErr(''); setBusy(true);
+    try {
+      const email = (await sb.auth.getUser()).data.user.email;
+      const { data: fila, error: e1 } = await sb.from('contratos').select('datos').eq('id', ct.id).maybeSingle(); if (e1 || !fila) throw e1 || new Error('sin contrato');
+      const c0 = fila.datos.c || {}; const datos = { ...fila.datos, c: { ...c0, libre, ...(nac ? { nac } : {}) }, datosCob: [...(fila.datos.datosCob || []), { antes: { libre: c0.libre || null, nac: c0.nac || null }, libre, nac: nac || null, por: email, cuando: new Date().toISOString() }] }; // el texto firmado no cambia
+      const { error: e2 } = await sb.from('contratos').update({ datos }).eq('id', ct.id); if (e2) throw e2;
+      toast && toast('Datos para Cobranzas guardados'); onListo && onListo();
+    } catch (e) { setErr('No se pudo guardar (revise su conexión).'); } finally { setBusy(false); }
+  };
+  return (
+    <div className={'rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2' + (compacto ? '' : '')} data-t="datos-cob">
+      {!compacto && <p className="text-sm font-semibold text-amber-950">Faltan datos para Cobranzas</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Día libre semanal"><select value={libre} onChange={e => setLibre(e.target.value)} className={inputCls}><option value="">Elija…</option><option value="dom">Domingo</option><option value="sab">Sábado</option></select></Field>
+        <Field label="Fecha de nacimiento (si se sabe)"><input type="date" value={nac} max={hoy} onChange={e => setNac(e.target.value)} className={inputCls} /></Field>
+      </div>
+      <p className="text-xs text-slate-600">Se guardan en el contrato de la página (el texto firmado y el PDF no cambian). El día libre no se cobra; el cumpleaños es día libre desde su primer año con PAJOR.</p>
+      {err && <p className="text-red-700 font-semibold text-sm">{err}</p>}
+      <Btn className="w-full" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : 'Guardar datos para Cobranzas'}</Btn>
+    </div>);
+}
+function DatosCobranzasPendientes({ contratos, onOpen, toast, recargar }) {
+  const hoy = fechaISO(new Date());
+  const l = (contratos || []).filter(c => c.estado === 'firmado' && c.inicio <= hoy && (faltaCob(c) || {}).libre).sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
+  const sinNac = (contratos || []).filter(c => c.estado === 'firmado' && c.inicio <= hoy && !(faltaCob(c) || {}).libre && (faltaCob(c) || {}).nac).length;
+  const [abierto, setAbierto] = useState(null);
+  return (
+    <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" data-t="datos-cob-lista">
+      <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Datos para Cobranzas</h2>
+      {l.length ? <p className="text-sm text-slate-700"><b>{l.length}</b> contrato(s) vigente(s) sin día libre. Complételos antes de empezar con Cobranzas.</p> : <p className="text-sm text-slate-700">Todos los contratos vigentes tienen su día libre.</p>}
+      {sinNac > 0 && <p className="text-xs text-slate-500">{sinNac} contrato(s) sin fecha de nacimiento (si no se sabe, no pasa nada: solo no tendrá libre el día de su cumpleaños).</p>}
+      <div className="divide-y border-2 border-slate-200 rounded-xl empty:hidden">{l.map(c => <div key={c.id} className="p-2 space-y-2">
+        <button onClick={() => setAbierto(abierto === c.id ? null : c.id)} className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"><span><span className="font-semibold">{c.placa}</span> · {c.conductor}</span><span className="text-sm text-[#a87a1c] font-semibold">{abierto === c.id ? 'Cerrar' : 'Completar'}</span></button>
+        {abierto === c.id && <DatosCobranzas ct={c} toast={toast} compacto onListo={() => { setAbierto(null); recargar && recargar(); }} />}
+      </div>)}</div>
+    </section>);
+}
 function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
   const [nuevoCond, setNuevoCond] = useState(false);
   const f = fichaVacia(v);
@@ -4801,6 +4856,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if ((fc || null) === (c.finCorte || null) && (!fc || Number(c.plazo) === plazoHasta(c.inicio, fc).m)) return;
     setC(x => { const y = { ...x }; if (fc) { y.finCorte = fc; y.plazo = plazoHasta(x.inicio, fc).m; } else delete y.finCorte; return y; });
   }, [paso, cortes, corteSug, c.inicio, c.unidad, c.usarCorte, c.finCorte, c.plazo]);
+  useEffect(() => { if (renov || !/^[A-Za-z0-9]{6,12}$/.test(String(c.dni || ''))) { if (c.garAnt) setC(p => ({ ...p, garAnt: null })); return; }
+    let vivo = true; garantiaPorDevolver(c.dni).then(g => { if (vivo) setC(p => ({ ...p, garAnt: g })); }); return () => { vivo = false; }; }, [c.dni, !!renov]);
+  const garUsa = c.garAnt ? Math.min(c.garAnt.monto, Number(c.garantia) || 0) : 0; const garFalta = Math.max(0, (Number(c.garantia) || 0) - garUsa);
   const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
   const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false); const [guardarFirma, setGuardarFirma] = useState(false); const [tablaFirmas, setTablaFirmas] = useState(false);
   useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => {}); }, [paso, row && row.id]);
@@ -4851,10 +4909,13 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
     if (!(Number(c.renta) > 0)) return 'Indique la renta diaria.';
     if (c.garantia === '' || !(Number(c.garantia) >= 0)) return 'Indique la garantía (0 si no hay).';
+    if (c.garEntrega != null && c.garEntrega !== '' && !(Number(c.garEntrega) >= 0 && Number(c.garEntrega) <= Math.max(0, (Number(c.garantia) || 0) - (c.garAnt ? Math.min(c.garAnt.monto, Number(c.garantia) || 0) : 0)))) return 'Indique bien cuánto entrega hoy de la garantía: no puede ser más de lo que falta.';
     if (!(Number(c.plazo) > 0)) return 'Indique el plazo.';
     if (!c.inicio) return 'Indique la fecha de inicio.';
     if (!String(c.horario).trim()) return 'Indique el horario de inspección.';
     const faltaDoc = faltaDocCond(docs); if (faltaDoc) return faltaDoc;
+    if (!c.libre) return 'Elija el día libre semanal del conductor.'; if (!c.nac) return 'Indique la fecha de nacimiento del conductor.'; // datos que usa Cobranzas (16 dic)
+    if (!(c.nac < fechaISO(new Date()) && c.nac > '1930-01-01')) return 'Revise la fecha de nacimiento.';
     return '';
   };
   const guardarBorrador = async () => {
@@ -4952,6 +5013,13 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <div className="grid grid-cols-2 gap-3">
             <Field label="Renta diaria (S/)"><input inputMode="decimal" value={c.renta} onChange={e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
             <Field label="Garantía (S/)"><input inputMode="decimal" value={c.garantia} onChange={e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
+            {Number(c.garantia) > 0 && <div className="col-span-2 space-y-2" data-t="gar-entrega">
+              {c.garAnt && <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2">Este conductor tiene <b>{soles(c.garAnt.monto)}</b> de garantía por devolver (de {c.garAnt.placa}). Se toma para este contrato: {garUsa < c.garAnt.monto ? <>se usan {soles(garUsa)} y {soles(c.garAnt.monto - garUsa)} siguen por devolver.</> : <>solo debe completar <b>{soles(garFalta)}</b>.</>}</p>}
+              <Field label={`¿Cuánto entrega hoy de la garantía? (S/, falta ${soles(garFalta)})`}><input inputMode="decimal" value={c.garEntrega == null ? '' : c.garEntrega} placeholder={String(garFalta)} onChange={e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} /></Field>
+              <p className="text-xs text-slate-600">Si hoy entrega menos, lo que falte pasará a Cobranzas como deuda extra "Garantía por completar". Vacío = entrega todo.</p>
+            </div>}
+            <Field label="Día libre semanal (para Cobranzas)"><select value={c.libre || ''} onChange={e => setC({ ...c, libre: e.target.value })} className={inputCls}><option value="">Elija…</option><option value="dom">Domingo</option><option value="sab">Sábado</option></select></Field>
+            <Field label="Fecha de nacimiento del conductor"><input type="date" value={c.nac || ''} max={fechaISO(new Date())} onChange={e => setC({ ...c, nac: e.target.value })} className={inputCls} /></Field>
             <Field label="Plazo"><input inputMode="numeric" value={c.plazo} disabled={conCorte(c)} onChange={e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={inputCls + (conCorte(c) ? ' bg-slate-100 text-slate-500' : '')} /></Field>
             <Field label="En"><select value={c.unidad} onChange={set('unidad')} className={inputCls}><option value="meses">Meses</option><option value="dias">Días</option></select></Field>
             <Field label="Fecha de inicio (firma)"><input type="date" value={c.inicio} onChange={set('inicio')} className={inputCls} /></Field>
@@ -5455,7 +5523,7 @@ function App() {
   if (!db) return <Cargando texto={loadErr === 'offline' ? 'Sin conexión. Conéctese a internet para descargar los datos por primera vez.' : loadErr ? 'Error al cargar: ' + loadErr : 'Descargando datos de la flota…'} />;
   return (
     <>
-      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel pedirMasiva={atajo === 'masiva'} onMasiva={() => setAtajo(null)} contratos={contratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
+      {(view.name === 'panel' || !db.vehicles.some(x => x.placa === view.placa)) && <Panel pedirMasiva={atajo === 'masiva'} onMasiva={() => setAtajo(null)} contratos={contratos} recargarContratos={recargarContratos} db={db} api={api} acceso={acceso} online={online} toast={toast} onExit={api.salir} onOpen={abrirVehiculo} />}
       {view.name === 'vehiculo' && db.vehicles.some(x => x.placa === view.placa) && <Vehiculo key={view.placa} contratos={contratos} recargarContratos={recargarContratos} db={db} placa={view.placa} foco={view.foco} api={api} acceso={acceso} online={online} toast={toast} onBack={volverPanel} />}
       {clave && <CambiarClave onClose={() => setClave(false)} toast={toast} />}
       {atajo === 'buscar' && <BuscadorGeneral db={db} onOpen={p => { setAtajo(null); abrirVehiculo(p); }} onClose={() => setAtajo(null)} />}
