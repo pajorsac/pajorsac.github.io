@@ -1557,7 +1557,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
             <button onClick={excel} disabled={busy} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><FileSpreadsheet className="w-4 h-4 text-slate-600" />{busy ? 'Generando…' : 'Reporte Excel'}</button>
           </>}
           arriba={<EntregasEnCurso db={db} onOpen={onOpen} toast={toast} online={online} />}
-          papeletas={<PapeletasInicio db={db} onOpen={onOpen} />} />
+          papeletas={<><PapeletasInicio db={db} onOpen={onOpen} /><ParadasInicio db={db} contratos={contratos} onOpen={onOpen} /></>} />
         </>}
         {tab === 'vehiculos' && <>
         <section>
@@ -1690,6 +1690,39 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
           <span className="text-xs text-slate-600">{new Date(r.fecha).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })} · se quita en 24 h</span>
         </button>)}</div>
     </section>
+  );
+}
+function ParadasInicio({ db, contratos, onOpen }) {
+  const hoy = fechaISO(new Date());
+  const lista = db.vehicles.flatMap(v => paradaDe(v.placa, contratos).filter(p => p.abierta));
+  if (!lista.length) return null;
+  return (
+    <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-2" data-t="paradas-inicio">
+      <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wrench className="w-6 h-6 text-amber-700" />Unidades paradas</h2>
+      {lista.map(p => <button key={p.ct.id} onClick={() => onOpen(p.placa)} className="w-full text-left rounded-xl border border-slate-200 p-2 min-h-[44px]"><b>{p.placa}</b> · parada hace <b>{diasEntre(p.desde, hoy)}</b> día(s) (desde el {fCorta(p.desde + 'T12:00')}) · {p.motivo}</button>)}
+    </section>
+  );
+}
+function ParadaBanner({ v, contratos, recargar, toast }) {
+  const hoy = fechaISO(new Date());
+  const p = paradaDe(v.placa, contratos).filter(x => x.abierta).pop();
+  const [abrir, setAbrir] = useState(false); const [f, setF] = useState(hoy); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  if (!p) return null;
+  const guardar = async () => {
+    if (!f || f < p.desde || f > hoy) return setErr(`La fecha debe estar entre el ${fCorta(p.desde + 'T12:00')} y hoy.`);
+    setBusy(true); setErr('');
+    try { const t = { ...p.ct.terminado, parada: { ...p.ct.terminado.parada, hasta: f, cerradaPor: (await sb.auth.getUser()).data.user.email, cerradaEl: new Date().toISOString() } };
+      const { error } = await sb.from('contratos').update({ terminado: t }).eq('id', p.ct.id); if (error) throw error;
+      toast(`${v.placa}: volvió a trabajar (${diasEntre(p.desde, f) + 1} día(s) parada)`); setAbrir(false); setBusy(false); recargar && recargar(); }
+    catch (e) { setErr('No se pudo guardar. Intente de nuevo.'); setBusy(false); }
+  };
+  return (
+    <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 space-y-2" data-t="parada-banner">
+      <div className="flex flex-wrap items-center gap-3"><Wrench className="w-6 h-6 text-amber-700 shrink-0" /><p className="flex-1 min-w-[200px] text-amber-950 text-sm"><b>Unidad parada</b> desde el {fCorta(p.desde + 'T12:00')} (hace {diasEntre(p.desde, hoy)} día(s)) · {p.motivo}</p>
+        {!abrir && <button onClick={() => setAbrir(true)} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Volvió a trabajar</button>}</div>
+      {abrir && <div className="flex flex-wrap items-end gap-2"><Field label="Último día parada"><input type="date" value={f} min={p.desde} max={hoy} onChange={e => setF(e.target.value)} className={inputCls} /></Field><button onClick={guardar} disabled={busy} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{busy ? 'Guardando…' : 'Guardar'}</button><button onClick={() => setAbrir(false)} className="min-h-[44px] px-3 text-sm underline">Cancelar</button></div>}
+      {err && <p className="text-red-700 font-semibold text-sm">{err}</p>}
+    </div>
   );
 }
 function PapeletasInicio({ db, onOpen }) {
@@ -1919,6 +1952,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       </header>
 
       <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5">
+        <ParadaBanner v={v} contratos={contratos} recargar={recargarContratos} toast={toast} />
         {pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" /><div className="flex-1 min-w-[200px] text-amber-950 text-sm"><p>Entrega a <b>{pendActa.conductor}</b> (contrato {pendActa.contrato})</p><p className="flex flex-wrap gap-x-3 mt-1 font-semibold"><span className="text-emerald-700">✓ Verificación</span><span className="text-emerald-700">✓ Contrato</span><span>○ Checklist</span><span>○ Video</span></p></div><button onClick={() => setModal({ entrega: { modo: 'entrega' } })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Hacer checklist de entrega</button></div>}
         {pendVideo && !pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><Camera className="w-6 h-6 text-amber-600 shrink-0" /><p className="flex-1 min-w-[200px] text-amber-950 text-sm">{pendVideo.videoPendiente ? <>El video de la {pendVideo.modo === 'devolucion' ? 'devolución' : 'entrega'} quedó guardado en la página pero <b>no llegó a Google Drive</b>.</> : <>{pendVideo.modo === 'devolucion' ? 'Devolución' : 'Entrega'} de {pendVideo.modo === 'devolucion' ? pendVideo.conductor : pendVideo.entregaA} ({fCorta(pendVideo.fecha)}): <span className="font-semibold">{pendVideo.modo !== 'devolucion' && <span className="text-emerald-700">✓ Contrato · </span>}<span className="text-emerald-700">✓ Checklist</span> · ○ Video</span></>}</p>
           {pendVideo.videoPendiente ? <button onClick={async () => { try { toast('Enviando el video a Drive…'); await reintentarVideo(pendVideo); toast('Video guardado en Google Drive'); } catch (e) { toast(e.message); } }} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Reintentar envío</button> : <button onClick={() => setModal({ video: pendVideo })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Grabar video</button>}</div>}
@@ -4366,28 +4400,50 @@ function FichaForm({ v, onClose, onSave, toast, online }) {
   );
 }
 
-const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato', 'Acuerdo entre las partes', 'Otro'];
+const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo (decisión del conductor)', 'Terminó el plazo del contrato y no renovó', 'Cambio de unidad', 'Falla mecánica / unidad a taller', 'Choque, accidente o robo', 'Problema de salud, familiar o personal del conductor', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato (decisión de la empresa)', 'Acuerdo entre las partes', 'Otro'];
 // Termina el contrato en la base (no se borra: queda 'terminado' con fecha/motivo/KM), anota el ajuste en el historial y avisa a Drive.
 // Desde el 15 dic, cuando corresponde checklist de devolución, esto se llama recién AL GUARDAR esa checklist.
 async function cerrarContrato(ct, t, sinCond, v, api, alFinal) {
   const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id); if (error) throw error;
   const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; }
-  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
   subirDrive('termino', { id: ct.id }).catch(() => {}).finally(() => alFinal && alFinal());
 }
 
+const MOTIVOS_PARADA = ['En taller (reparación o mantenimiento)', 'Sin conductor (esperando contrato nuevo)', 'Trámites, documentos o revisión técnica', 'Retenida (depósito, policía u otro)', 'Otro'];
+// Unidades paradas: contrato terminado con "unidad parada" sin fecha de salida. Se cierra sola si se firma un contrato nuevo en esa placa.
+function paradaDe(placa, contratos) {
+  const mios = (contratos || []).filter(c => c.placa === placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.created_at).localeCompare(String(b.created_at)));
+  const out = [];
+  mios.forEach(c => { const p = c.terminado && c.terminado.parada; if (!p) return;
+    const sig = mios.find(x => x !== c && x.inicio >= p.desde && String(x.created_at) > String(c.created_at));
+    const hasta = p.hasta || (sig ? addDias(sig.inicio, -1) : null);
+    out.push({ ct: c, placa, desde: p.desde, hasta, motivo: p.motivo, abierta: !hasta, sola: !p.hasta && !!sig }); });
+  return out;
+}
+const addDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
 function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
   const hoy = fechaISO(new Date());
   const [fecha, setFecha] = useState(hoy); const [motivo, setMotivo] = useState(MOTIVOS_FIN[0]); const [otro, setOtro] = useState(''); const [km, setKm] = useState(String(v.kmActual || ''));
   const [nota, setNota] = useState(''); const [sinCond, setSinCond] = useState(true); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [danos, setDanos] = useState('no'); const [dMonto, setDMonto] = useState(''); const [dDet, setDDet] = useState('');
+  const [parada, setParada] = useState(false); const [pDesde, setPDesde] = useState(''); const [pHasta, setPHasta] = useState(''); const [pMot, setPMot] = useState(MOTIVOS_PARADA[0]);
   const guardar = async () => {
     if (!fecha || fecha < ct.inicio || fecha > hoy) return setErr(`La fecha debe estar entre el ${fCorta(ct.inicio + 'T12:00')} y hoy.`);
     if (motivo === 'Otro' && !otro.trim()) return setErr('Describa el motivo.');
     if (km === '' || !(Number(km) >= 0)) return setErr('Indique el KM con que devolvió la unidad.');
+    if (danos !== 'no' && !dDet.trim()) return setErr('Describa los daños o la reparación a cargo del conductor.');
+    if (danos === 'monto' && !(Number(dMonto) > 0)) return setErr('Escriba el monto de los daños, o elija "por valorar".');
+    const pd = pDesde || fecha;
+    if (parada && (pd < fecha || pd > hoy)) return setErr('La unidad parada debe empezar desde el día en que la dejó (o después) y no después de hoy.');
+    if (parada && pHasta && (pHasta < pd || pHasta > hoy)) return setErr('Revise el "hasta" de la unidad parada (no antes del "desde" ni después de hoy).');
     setErr(''); setBusy(true);
     try {
       const email = (await sb.auth.getUser()).data.user.email;
       const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+      if (danos !== 'no') t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
+      if (parada) t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
       await onDone(t, sinCond);
     } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); setBusy(false); }
   };
@@ -4400,6 +4456,24 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
       </div>
       <Field label="Motivo"><select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls}>{MOTIVOS_FIN.map(m => <option key={m}>{m}</option>)}</select></Field>
       {motivo === 'Otro' && <Field label="¿Cuál?"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
+      <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="danos">
+        <p className="font-semibold">¿Hay daños o reparación a cargo del conductor?</p>
+        <div className="grid grid-cols-3 gap-2">{[['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => <button key={k} type="button" onClick={() => setDanos(k)} className={`min-h-[44px] rounded-lg border-2 text-sm font-semibold ${danos === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}>{t}</button>)}</div>
+        {danos !== 'no' && <Field label="¿Qué se dañó o qué hay que reparar?"><input value={dDet} onChange={e => setDDet(e.target.value)} className={inputCls} placeholder="Ej.: parachoque trasero, falla de embrague por mal uso" /></Field>}
+        {danos === 'monto' && <Field label="Monto (S/)"><input inputMode="decimal" value={dMonto} onChange={e => setDMonto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} /></Field>}
+        {danos !== 'no' && <p className="text-xs text-slate-600">{danos === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.'} Si solo es desgaste normal o falla que no es su culpa, elija "No".</p>}
+      </div>
+      <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="parada">
+        <label className="flex gap-3 items-start cursor-pointer"><input type="checkbox" checked={parada} onChange={e => setParada(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>La unidad queda parada</b> (no trabaja por unos días)</span></label>
+        {parada && <>
+          <Field label="¿Por qué?"><select value={pMot} onChange={e => setPMot(e.target.value)} className={inputCls}>{MOTIVOS_PARADA.map(m => <option key={m}>{m}</option>)}</select></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Desde"><input type="date" value={pDesde || fecha} min={fecha} max={hoy} onChange={e => setPDesde(e.target.value)} className={inputCls} /></Field>
+            <Field label="Hasta (si ya se sabe)"><input type="date" value={pHasta} min={pDesde || fecha} max={hoy} onChange={e => setPHasta(e.target.value)} className={inputCls} /></Field>
+          </div>
+          <p className="text-xs text-slate-600">Queda como registro en la ficha del vehículo y en Inicio. Si no pone "hasta", se cierra cuando marque que volvió a trabajar o cuando se firme un contrato nuevo en esta placa. No se le cobra a nadie.</p>
+        </>}
+      </div>
       <Field label="Observaciones (garantía, deudas, estado de la unidad…)"><textarea value={nota} onChange={e => setNota(e.target.value)} rows={3} className={inputCls + ' py-2 h-auto'} placeholder="Ej.: se retiene la garantía por papeleta pendiente" /></Field>
       <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={sinCond} onChange={e => setSinCond(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>Dejar la unidad <b>sin conductor</b> hasta el próximo contrato</span></label>
       {conChecklist && <p className="text-sm rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sky-950">Sigue la <b>checklist de devolución</b> (comparada con la de entrega). <b>El contrato se termina recién al guardarla.</b> Si la cierra sin guardar, el contrato sigue vigente.</p>}

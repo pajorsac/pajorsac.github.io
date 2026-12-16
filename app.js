@@ -2329,7 +2329,9 @@
                                 "Registrar revisiones / KM"),
                             React.createElement("button", { onClick: excel, disabled: busy, className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60" },
                                 React.createElement(FileSpreadsheet, { className: "w-4 h-4 text-slate-600" }),
-                                busy ? 'Generando…' : 'Reporte Excel')), arriba: React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }), papeletas: React.createElement(PapeletasInicio, { db: db, onOpen: onOpen }) })),
+                                busy ? 'Generando…' : 'Reporte Excel')), arriba: React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }), papeletas: React.createElement(React.Fragment, null,
+                            React.createElement(PapeletasInicio, { db: db, onOpen: onOpen }),
+                            React.createElement(ParadasInicio, { db: db, contratos: contratos, onOpen: onOpen })) })),
                 tab === 'vehiculos' && React.createElement(React.Fragment, null,
                     React.createElement("section", null,
                         React.createElement("div", { className: "flex items-center justify-between gap-2 mb-2" },
@@ -2554,6 +2556,72 @@
                     React.createElement("span", { className: "text-xs text-slate-600" },
                         new Date(r.fecha).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
                         " \u00B7 se quita en 24 h"))))));
+    }
+    function ParadasInicio({ db, contratos, onOpen }) {
+        const hoy = fechaISO(new Date());
+        const lista = db.vehicles.flatMap(v => paradaDe(v.placa, contratos).filter(p => p.abierta));
+        if (!lista.length)
+            return null;
+        return (React.createElement("section", { className: "bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-2", "data-t": "paradas-inicio" },
+            React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
+                React.createElement(Wrench, { className: "w-6 h-6 text-amber-700" }),
+                "Unidades paradas"),
+            lista.map(p => React.createElement("button", { key: p.ct.id, onClick: () => onOpen(p.placa), className: "w-full text-left rounded-xl border border-slate-200 p-2 min-h-[44px]" },
+                React.createElement("b", null, p.placa),
+                " \u00B7 parada hace ",
+                React.createElement("b", null, diasEntre(p.desde, hoy)),
+                " d\u00EDa(s) (desde el ",
+                fCorta(p.desde + 'T12:00'),
+                ") \u00B7 ",
+                p.motivo))));
+    }
+    function ParadaBanner({ v, contratos, recargar, toast }) {
+        const hoy = fechaISO(new Date());
+        const p = paradaDe(v.placa, contratos).filter(x => x.abierta).pop();
+        const [abrir, setAbrir] = useState(false);
+        const [f, setF] = useState(hoy);
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState(false);
+        if (!p)
+            return null;
+        const guardar = async () => {
+            if (!f || f < p.desde || f > hoy)
+                return setErr(`La fecha debe estar entre el ${fCorta(p.desde + 'T12:00')} y hoy.`);
+            setBusy(true);
+            setErr('');
+            try {
+                const t = { ...p.ct.terminado, parada: { ...p.ct.terminado.parada, hasta: f, cerradaPor: (await sb.auth.getUser()).data.user.email, cerradaEl: new Date().toISOString() } };
+                const { error } = await sb.from('contratos').update({ terminado: t }).eq('id', p.ct.id);
+                if (error)
+                    throw error;
+                toast(`${v.placa}: volvió a trabajar (${diasEntre(p.desde, f) + 1} día(s) parada)`);
+                setAbrir(false);
+                setBusy(false);
+                recargar && recargar();
+            }
+            catch (e) {
+                setErr('No se pudo guardar. Intente de nuevo.');
+                setBusy(false);
+            }
+        };
+        return (React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 space-y-2", "data-t": "parada-banner" },
+            React.createElement("div", { className: "flex flex-wrap items-center gap-3" },
+                React.createElement(Wrench, { className: "w-6 h-6 text-amber-700 shrink-0" }),
+                React.createElement("p", { className: "flex-1 min-w-[200px] text-amber-950 text-sm" },
+                    React.createElement("b", null, "Unidad parada"),
+                    " desde el ",
+                    fCorta(p.desde + 'T12:00'),
+                    " (hace ",
+                    diasEntre(p.desde, hoy),
+                    " d\u00EDa(s)) \u00B7 ",
+                    p.motivo),
+                !abrir && React.createElement("button", { onClick: () => setAbrir(true), className: "min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, "Volvi\u00F3 a trabajar")),
+            abrir && React.createElement("div", { className: "flex flex-wrap items-end gap-2" },
+                React.createElement(Field, { label: "\u00DAltimo d\u00EDa parada" },
+                    React.createElement("input", { type: "date", value: f, min: p.desde, max: hoy, onChange: e => setF(e.target.value), className: inputCls })),
+                React.createElement("button", { onClick: guardar, disabled: busy, className: "min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, busy ? 'Guardando…' : 'Guardar'),
+                React.createElement("button", { onClick: () => setAbrir(false), className: "min-h-[44px] px-3 text-sm underline" }, "Cancelar")),
+            err && React.createElement("p", { className: "text-red-700 font-semibold text-sm" }, err)));
     }
     function PapeletasInicio({ db, onOpen }) {
         const [ent, setEnt] = useState('todas');
@@ -2894,6 +2962,7 @@
                             React.createElement("p", { className: "text-xs text-zinc-400" }, "KM actual"),
                             React.createElement("p", { className: "font-display font-extrabold text-2xl nowrap" }, fmt(v.kmActual)))))),
             React.createElement("main", { className: "max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5" },
+                React.createElement(ParadaBanner, { v: v, contratos: contratos, recargar: recargarContratos, toast: toast }),
                 pendActa && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3" },
                     React.createElement(AlertTriangle, { className: "w-6 h-6 text-amber-600 shrink-0" }),
                     React.createElement("div", { className: "flex-1 min-w-[200px] text-amber-950 text-sm" },
@@ -7067,7 +7136,7 @@
                 React.createElement(Check, { className: "w-5 h-5" }),
                 "Guardar ficha")));
     }
-    const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato', 'Acuerdo entre las partes', 'Otro'];
+    const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo (decisión del conductor)', 'Terminó el plazo del contrato y no renovó', 'Cambio de unidad', 'Falla mecánica / unidad a taller', 'Choque, accidente o robo', 'Problema de salud, familiar o personal del conductor', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato (decisión de la empresa)', 'Acuerdo entre las partes', 'Otro'];
     // Termina el contrato en la base (no se borra: queda 'terminado' con fecha/motivo/KM), anota el ajuste en el historial y avisa a Drive.
     // Desde el 15 dic, cuando corresponde checklist de devolución, esto se llama recién AL GUARDAR esa checklist.
     async function cerrarContrato(ct, t, sinCond, v, api, alFinal) {
@@ -7081,9 +7150,26 @@
             patch.conductor = '';
             patch.telefono = '';
         }
-        api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+        api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
         subirDrive('termino', { id: ct.id }).catch(() => { }).finally(() => alFinal && alFinal());
     }
+    const MOTIVOS_PARADA = ['En taller (reparación o mantenimiento)', 'Sin conductor (esperando contrato nuevo)', 'Trámites, documentos o revisión técnica', 'Retenida (depósito, policía u otro)', 'Otro'];
+    // Unidades paradas: contrato terminado con "unidad parada" sin fecha de salida. Se cierra sola si se firma un contrato nuevo en esa placa.
+    function paradaDe(placa, contratos) {
+        const mios = (contratos || []).filter(c => c.placa === placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.created_at).localeCompare(String(b.created_at)));
+        const out = [];
+        mios.forEach(c => {
+            const p = c.terminado && c.terminado.parada;
+            if (!p)
+                return;
+            const sig = mios.find(x => x !== c && x.inicio >= p.desde && String(x.created_at) > String(c.created_at));
+            const hasta = p.hasta || (sig ? addDias(sig.inicio, -1) : null);
+            out.push({ ct: c, placa, desde: p.desde, hasta, motivo: p.motivo, abierta: !hasta, sola: !p.hasta && !!sig });
+        });
+        return out;
+    }
+    const addDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
     function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
         const hoy = fechaISO(new Date());
         const [fecha, setFecha] = useState(hoy);
@@ -7094,6 +7180,13 @@
         const [sinCond, setSinCond] = useState(true);
         const [err, setErr] = useState('');
         const [busy, setBusy] = useState(false);
+        const [danos, setDanos] = useState('no');
+        const [dMonto, setDMonto] = useState('');
+        const [dDet, setDDet] = useState('');
+        const [parada, setParada] = useState(false);
+        const [pDesde, setPDesde] = useState('');
+        const [pHasta, setPHasta] = useState('');
+        const [pMot, setPMot] = useState(MOTIVOS_PARADA[0]);
         const guardar = async () => {
             if (!fecha || fecha < ct.inicio || fecha > hoy)
                 return setErr(`La fecha debe estar entre el ${fCorta(ct.inicio + 'T12:00')} y hoy.`);
@@ -7101,11 +7194,24 @@
                 return setErr('Describa el motivo.');
             if (km === '' || !(Number(km) >= 0))
                 return setErr('Indique el KM con que devolvió la unidad.');
+            if (danos !== 'no' && !dDet.trim())
+                return setErr('Describa los daños o la reparación a cargo del conductor.');
+            if (danos === 'monto' && !(Number(dMonto) > 0))
+                return setErr('Escriba el monto de los daños, o elija "por valorar".');
+            const pd = pDesde || fecha;
+            if (parada && (pd < fecha || pd > hoy))
+                return setErr('La unidad parada debe empezar desde el día en que la dejó (o después) y no después de hoy.');
+            if (parada && pHasta && (pHasta < pd || pHasta > hoy))
+                return setErr('Revise el "hasta" de la unidad parada (no antes del "desde" ni después de hoy).');
             setErr('');
             setBusy(true);
             try {
                 const email = (await sb.auth.getUser()).data.user.email;
                 const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+                if (danos !== 'no')
+                    t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
+                if (parada)
+                    t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
                 await onDone(t, sinCond);
             }
             catch (e) {
@@ -7138,6 +7244,31 @@
                 React.createElement("select", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls }, MOTIVOS_FIN.map(m => React.createElement("option", { key: m }, m)))),
             motivo === 'Otro' && React.createElement(Field, { label: "\u00BFCu\u00E1l?" },
                 React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls })),
+            React.createElement("div", { className: "rounded-xl border-2 border-slate-300 p-3 space-y-2", "data-t": "danos" },
+                React.createElement("p", { className: "font-semibold" }, "\u00BFHay da\u00F1os o reparaci\u00F3n a cargo del conductor?"),
+                React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => React.createElement("button", { key: k, type: "button", onClick: () => setDanos(k), className: `min-h-[44px] rounded-lg border-2 text-sm font-semibold ${danos === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}` }, t))),
+                danos !== 'no' && React.createElement(Field, { label: "\u00BFQu\u00E9 se da\u00F1\u00F3 o qu\u00E9 hay que reparar?" },
+                    React.createElement("input", { value: dDet, onChange: e => setDDet(e.target.value), className: inputCls, placeholder: "Ej.: parachoque trasero, falla de embrague por mal uso" })),
+                danos === 'monto' && React.createElement(Field, { label: "Monto (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: dMonto, onChange: e => setDMonto(e.target.value.replace(/[^\d.]/g, '')), className: inputCls })),
+                danos !== 'no' && React.createElement("p", { className: "text-xs text-slate-600" },
+                    danos === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.',
+                    " Si solo es desgaste normal o falla que no es su culpa, elija \"No\".")),
+            React.createElement("div", { className: "rounded-xl border-2 border-slate-300 p-3 space-y-2", "data-t": "parada" },
+                React.createElement("label", { className: "flex gap-3 items-start cursor-pointer" },
+                    React.createElement("input", { type: "checkbox", checked: parada, onChange: e => setParada(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                    React.createElement("span", null,
+                        React.createElement("b", null, "La unidad queda parada"),
+                        " (no trabaja por unos d\u00EDas)")),
+                parada && React.createElement(React.Fragment, null,
+                    React.createElement(Field, { label: "\u00BFPor qu\u00E9?" },
+                        React.createElement("select", { value: pMot, onChange: e => setPMot(e.target.value), className: inputCls }, MOTIVOS_PARADA.map(m => React.createElement("option", { key: m }, m)))),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                        React.createElement(Field, { label: "Desde" },
+                            React.createElement("input", { type: "date", value: pDesde || fecha, min: fecha, max: hoy, onChange: e => setPDesde(e.target.value), className: inputCls })),
+                        React.createElement(Field, { label: "Hasta (si ya se sabe)" },
+                            React.createElement("input", { type: "date", value: pHasta, min: pDesde || fecha, max: hoy, onChange: e => setPHasta(e.target.value), className: inputCls }))),
+                    React.createElement("p", { className: "text-xs text-slate-600" }, "Queda como registro en la ficha del veh\u00EDculo y en Inicio. Si no pone \"hasta\", se cierra cuando marque que volvi\u00F3 a trabajar o cuando se firme un contrato nuevo en esta placa. No se le cobra a nadie."))),
             React.createElement(Field, { label: "Observaciones (garant\u00EDa, deudas, estado de la unidad\u2026)" },
                 React.createElement("textarea", { value: nota, onChange: e => setNota(e.target.value), rows: 3, className: inputCls + ' py-2 h-auto', placeholder: "Ej.: se retiene la garant\u00EDa por papeleta pendiente" })),
             React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
