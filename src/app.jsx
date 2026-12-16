@@ -3215,7 +3215,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   const [sinCt, setSinCt] = useState(false); const [motivoSin, setMotivoSin] = useState('');
   const [quien, setQuien] = useState(''); const [tel, setTel] = useState('');
   const [km, setKm] = useState(String(ini.km != null ? ini.km : v.kmActual));
-  const [fecha, setFecha] = useState(ini.fecha ? toLocalInput(new Date(ini.fecha + 'T12:00').getTime()) : toLocalInput(Date.now()));
+  const [fecha, setFecha] = useState(ini.fecha && ini.fecha !== fechaISO(new Date()) ? toLocalInput(new Date(ini.fecha + 'T12:00').getTime()) : toLocalInput(Date.now())); // 16 dic: si la devolución es de hoy, la hora es la de ahora (antes 12:00: en la mañana salía "Fecha inválida")
   const previa = modo === 'devolucion' ? ultimaEntregaA(v.placa, records, quienDevuelve) : null;
   const antes = previa && previa.checklist ? previa.checklist : null;
   const ult = useMemo(() => ultimoChecklist(v.placa, records), [v.placa, records]);
