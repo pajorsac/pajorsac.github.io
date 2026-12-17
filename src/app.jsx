@@ -5236,6 +5236,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   useEffect(() => { if (!row || !['entregar', 'conductor'].includes(paso) || lectura) return;
     sb.from('contrato_enlaces').select('token, expira, usado, datos').eq('contrato_id', row.id).eq('tipo', 'aceptar').order('creado', { ascending: false }).limit(1).then(({ data }) => {
       const e = data && data[0]; if (!e) return;
+      if (e.usado && e.datos && e.datos.hash && e.datos.hash !== row.hash) return; // aceptó un texto anterior (se corrigieron los datos): no cuenta
       if (e.usado) { setEnl({ token: e.token, url: urlEnlace(e.token), expira: e.expira }); setRem(e.datos); setLectura('celular'); setPaso('conductor'); }
       else if (new Date(e.expira).getTime() > Date.now()) { setEnl({ token: e.token, url: urlEnlace(e.token), expira: e.expira }); setLectura('celular'); setPaso('conductor'); }
     }); }, [row && row.id, paso]);
@@ -5307,6 +5308,26 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       }
     } catch (e) { setErr('No se pudo guardar la firma. Intente de nuevo.'); } finally { setBusy(''); }
   };
+  // 17 dic 2026 (pedido de Jefferson, BRQ-040): mientras el conductor no firme, se puede volver a corregir los datos.
+  // Se quita la firma del arrendador y el texto (el contrato sigue en borrador), y se anulan los enlaces enviados: hay que firmar y enviar otra vez.
+  const [volver, setVolver] = useState(false);
+  const corregirTrasFirma = async () => {
+    if (!row || row.estado !== 'borrador') return; setErr(''); setBusy('Volviendo a los datos…');
+    try {
+      const ahora = new Date().toISOString(); const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+      const r1 = await sb.from('contrato_enlaces').update({ expira: ahora }).eq('contrato_id', row.id).eq('tipo', 'aceptar'); if (r1.error) throw r1.error;
+      const hist = [...(row.datos.firmasAnuladas || []), { en: ahora, por: email, firmante: row.firma_arrendador ? row.firma_arrendador.nombre : '', hash: row.hash, motivo: 'Corregir datos antes de la firma del conductor' }];
+      const { data, error } = await sb.from('contratos').update({ texto: null, hash: null, firma_arrendador: null, datos: { ...row.datos, firmasAnuladas: hist } }).eq('id', row.id).eq('estado', 'borrador').select().single(); if (error) throw error;
+      setRow(data); setEnl(null); setRem(null); setLectura(null); setFirmaA(null); setDniConf(''); setAcepto(false); setVolver(false); setPaso('datos');
+      toast('Corrija los datos. Luego se firma otra vez y se envía un enlace nuevo.');
+    } catch (e) { setErr('No se pudo volver a los datos. Revise su conexión e intente de nuevo.'); } finally { setBusy(''); }
+  };
+  const VolverDatos = ({ oscuro }) => !row || row.estado !== 'borrador' ? null : volver
+    ? <div className={`rounded-xl border-2 p-3 text-sm space-y-2 text-left ${oscuro ? 'border-amber-400 bg-zinc-900 text-amber-100' : 'border-amber-400 bg-amber-50 text-amber-950'}`}>
+        <p><b>¿Corregir los datos del contrato?</b> Se quitará la firma del arrendador y el enlace que se envió al conductor dejará de servir. Después de corregir hay que firmar otra vez y enviarle un enlace nuevo.</p>
+        <div className="flex gap-2"><Btn className="flex-1" onClick={corregirTrasFirma} disabled={!!busy}>Sí, corregir datos</Btn><Btn variant="ghost" className="flex-1" onClick={() => setVolver(false)}>Cancelar</Btn></div>
+      </div>
+    : <button type="button" onClick={() => setVolver(true)} className={`w-full min-h-[44px] text-sm font-semibold underline ${oscuro ? 'text-zinc-300' : 'text-slate-600'}`}>← Corregir datos del contrato (monto, garantía, fechas…)</button>;
   const firmarConductor = async () => {
     // Si aceptó en su celular, el DNI ya se confirmó allá (no se muestra la casilla aquí): se compara el DNI que escribió en el celular
     const docF = DOC_CORTO[tipoDocDe(row.datos.c)];
@@ -5418,6 +5439,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
         {row && row.datos.c.cel ? <Btn className="w-full text-lg" onClick={() => enviarEnlace()} disabled={!!busy}><Smartphone className="w-5 h-5" />Enviar a su celular por WhatsApp</Btn> : <p className="text-amber-300 text-sm">El contrato no tiene celular: corrija los datos para enviarle el enlace.</p>}
         {row && row.datos.c.cel && <p className="text-xs text-zinc-400">Se enviará a {row.datos.c.cel}. El enlace vence en 24 horas y sirve una sola vez.</p>}
         <button type="button" onClick={() => { setLectura('aqui'); setPaso('conductor'); }} className="w-full min-h-[48px] rounded-xl border-2 border-zinc-600 text-zinc-200 font-semibold">Si no tiene celular con WhatsApp: leer aquí, en este equipo</button>
+        <VolverDatos oscuro />
         {err && <p className="text-red-300 font-semibold">{err}</p>}
       </div>}
       {paso === 'conductor' && row && lectura === 'celular' && !rem && <div className="space-y-3">
@@ -5433,6 +5455,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <Btn variant="ghost" onClick={() => enviarEnlace(true)}><RefreshCw className="w-5 h-5" />Enviar un enlace nuevo</Btn>
           <Btn variant="ghost" onClick={() => setLectura('aqui')}>Mejor leerlo aquí, en este equipo</Btn>
         </div>
+        <VolverDatos />
         {err && <p className="text-red-700 font-semibold">{err}</p>}
       </div>}
       {paso === 'conductor' && row && (lectura !== 'celular' || rem) && <>
@@ -5453,6 +5476,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
               {firmaCEsc ? <><FirmaEscaneada onChange={setFirmaC} /><p className="text-xs text-slate-600">La firma escaneada se pondrá sola en el checklist de entrega de esta unidad. El contrato registrará que fue subida, por quién y cuándo.</p></> : <FirmaPad onChange={setFirmaC} titulo={`Firma de ${row.datos.c.nombre}`} />}</div>}
         </section>
         <Btn className="w-full text-lg" onClick={firmarConductor} disabled={!!busy || (!remoto && (!mismoDoc(dniConf, row.datos.c.dni) || !acepto || !autHuella)) || !huella || (!firmaC && !firmaEnCel)}>{firmaEnCel ? 'Aceptar contrato y continuar en el celular' : 'Firmar contrato'}</Btn>
+        <VolverDatos />
       </>}
       {paso === 'listo' && row && <div className="space-y-4">
         <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-5 text-center"><Check className="w-12 h-12 text-emerald-600 mx-auto" /><p className="font-display font-extrabold text-xl mt-2">{row.firma_arrendatario && row.firma_arrendatario.firmaPendiente && !row.firma_arrendatario.img ? 'Contrato aceptado' : 'Contrato firmado'}</p><p className="text-slate-700">{row.codigo} · {row.datos.c.nombre}</p><p className="text-sm text-slate-600 mt-1">Vigente del {fCorta(row.inicio + 'T12:00')} al {fCorta(row.fin + 'T12:00')}</p></div>
