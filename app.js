@@ -157,6 +157,10 @@
     const esFechaISO = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
     const venceRT = (paso, uso) => { if (!esFechaISO(paso))
         return ''; const [y, m, d] = paso.split('-').map(Number); const ult = new Date(y, m - 1 + reglaRT(uso).meses + 1, 0).getDate(); return fechaISO(new Date(y, m - 1 + reglaRT(uso).meses, Math.min(d, ult))); };
+    /* 17 dic 2026 (Jefferson): la cláusula 17 dice el monto que de verdad queda en depósito al firmar (lo que trae de su contrato anterior + lo que entrega hoy),
+       no el total acordado. Lo que falta para el total lo cobra Cobranzas como "Garantía por completar". Vacío en "entrega hoy" = entrega todo. */
+    const garImpresa = c => { const tot = Number(c.garantia) || 0; if (c.garEntrega == null || c.garEntrega === '')
+        return tot; const usa = c.garAnt ? Math.min(Number(c.garAnt.monto) || 0, tot) : 0; return Math.min(tot, usa + (Number(c.garEntrega) || 0)); };
     const citvFinal = f => rtNoAplica(f.anio, f.uso) && !f.rtManual ? 'NA' : f.citv;
     function CampoRT({ f, setF, etiqueta }) {
         const pr = primeraRT({ anio: f.anio, uso: f.uso });
@@ -6868,6 +6872,8 @@
     if (typeof window !== 'undefined')
         window.__pruebaRT = { venceRT: (...a) => venceRT(...a) };
     if (typeof window !== 'undefined')
+        window.__pruebaGar = { impresa: c => garImpresa(c), dec17: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c: { inicio: '2026-12-17', plazo: 6, unidad: 'meses', dia: 2, renta: 70, nombre: 'A B', dni: '1', ...c }, km: 1 })).find(x => x[0] === 'DÉCIMO SÉTIMO')[1] };
+    if (typeof window !== 'undefined')
         window.__pruebaCorte = { corte: (...a) => corteParaInicio(...a), plazoTxt: (...a) => plazoCorteTxt(...a), fin: c => fechaISO(finDeContrato(c)), sexto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 })).find(x => x[0] === 'SEXTO')[1] };
     if (typeof window !== 'undefined')
         window.__pruebaDoc = { limpiarDoc: (...a) => limpiarDoc(...a), docValido: (...a) => docValido(...a), mismoDoc: (...a) => mismoDoc(...a), texto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 }))[0][1] };
@@ -6880,7 +6886,7 @@
         return {
             u: s.u, arrendador: arrendadorTxt(s.arr),
             nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, docTxt: DOC_TXT[tipoDocDe(c)], civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
-            renta, rentaL: enLetras(renta), garantia: Number(c.garantia) || 0, garantiaL: enLetras(c.garantia), plazo: conCorte(c) ? plazoHasta(c.inicio, c.finCorte).m : c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
+            renta, rentaL: enLetras(renta), garantia: garImpresa(c), garantiaL: enLetras(garImpresa(c)), plazo: conCorte(c) ? plazoHasta(c.inicio, c.finCorte).m : c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
             pen3: renta * 3, pen3L: enLetras(renta * 3), pen2: renta * 2, pen2L: enLetras(renta * 2), km: fmt(s.km), dia: DIAS_MAY[Number(c.dia)], horario: c.horario,
             lugarFecha: `En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO ${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${ini.getFullYear()}.`,
         };
@@ -6907,7 +6913,7 @@
             ['DÉCIMO CUARTO', 'EL ARRENDATARIO no podrá ceder a terceros el bien materia del presente contrato bajo ningún título, ni subarrendarlo, ni ceder su posición contractual, por tal motivo, se considerará una causal de disolución de este contrato de forma definitiva e irrevocable y la garantía tendrá una retención de 6 MESES, salvo que cuente con el consentimiento expreso y por escrito de EL ARRENDADOR, en cuyo caso se suscribirán los documentos que fueren necesarios.'],
             ['DÉCIMO QUINTO', 'EL ARRENDATARIO se obliga a devolver el bien arrendado en la fecha de vencimiento del plazo estipulado en la cláusula sexta de este contrato. Una vez efectuada la devolución EL ARRENDADOR no responderá por el deterioro, destrucción, pérdida o sustracción de los bienes y valores de cualquier especie, de propiedad de EL ARRENDATARIO o de terceros, dejados al interior del vehículo.'],
             ['DÉCIMO SEXTO', 'En caso de evidenciar el consumo de bebidas alcohólicas y/o drogas en el interior o exterior del vehículo por parte de EL ARRENDATARIO, se considera una falta muy grave y perjudicial hacia EL ARRENDADOR y el bien arrendado, por tal motivo, será una causal de disolución de este contrato de manera definitiva, inmediata e irrevocable.'],
-            ['DÉCIMO SÉTIMO', `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR la suma de S/. ${V('garantia')} (${V('garantiaL')} SOLES), En calidad de depósito, en garantía del absoluto cumplimiento de todas las obligaciones asumidas en virtud de este contrato.\nEl mencionado depósito en garantía le será devuelto a EL ARRENDATARIO, sin intereses o rentas, cuarenta y cinco hábiles después de haber verificado si no cuenta con papeletas, el estado de conservación y funcionamiento del bien arrendado.`],
+            ['DÉCIMO SÉTIMO', `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR la suma de S/. ${V('garantia')} (${V('garantiaL')} SOLES), En calidad de depósito, en garantía del absoluto cumplimiento de todas las obligaciones asumidas en virtud de este contrato.\nEl mencionado depósito en garantía le será devuelto a EL ARRENDATARIO, sin intereses o rentas, cuarenta y cinco días hábiles después de haber verificado si no cuenta con papeletas, el estado de conservación y funcionamiento del bien arrendado.`],
             ['DÉCIMO OCTAVO', 'En caso de recibir alguna papeleta de cualquier índole, EL ARRENDATARIO asumirá dicha responsabilidad de pago, por tal motivo, en caso de no pagar la infracción o papeleta en un plazo de diez días o lo pactado de forma expresa y por escrito con EL ARRENDADOR, así mismo EL ARRENDADOR tendrá la potestad de pagar dicha infracción o papeleta de la garantía de EL ARRENDATARIO, y por consecuencia se disolverá el contrato de forma definitiva, inmediata e irrevocable.'],
             ['DÉCIMO NOVENO', 'Los únicos días que se reconocerá como día libre de pago hacia EL ARRENDATARIO, será el día 25 de diciembre (navidad) y su cumpleaños (contar con doce meses mínimos arrendando la unidad, para acceder a este beneficio).'],
             ['VIGÉSIMO', `En caso EL ARRENDATARIO, devolviera el bien arrendado (vehículo en mención), notificar a EL ARRENDADOR, con cinco días de anticipación, de lo contrario se le cobrará una penalidad de S/. ${V('pen3')} (${V('pen3L')} SOLES), equivalente a tres días de alquiler. En caso de que el conductor decida dejar una deuda pendiente y solicite que esta sea descontada de su garantía, se aplicará una penalidad adicional s/${V('pen2')} (${V('pen2L')} SOLES) equivalente a dos días de alquiler. la cual será descontada también de la garantía correspondiente.`],
@@ -8666,7 +8672,7 @@
         const f = fichaVacia(v);
         // Renovación: toma lo último guardado aparte (día libre, nacimiento, celular nuevo y renta vigente al terminar), no solo lo del contrato anterior
         const base = renov && renov.datos ? { ...cobC(renov), ...(renov.cob && renov.cob.celActual ? { cel: renov.cob.celActual.cel } : {}), ...(renov.cob && renov.cob.tarifas ? { renta: rentaVigente(renov, renov.fin) } : {}) } : null;
-        const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
+        const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '1000', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
         const [paso, setPaso] = useState(id ? 'cargando' : 'verificar');
         const [row, setRow] = useState(null);
         const [verif, setVerif] = useState(null);
@@ -9106,10 +9112,8 @@
                     React.createElement("div", { className: "grid grid-cols-2 gap-3" },
                         React.createElement(Field, { label: "Renta diaria (S/)" },
                             React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
-                        React.createElement(Field, { label: "Garant\u00EDa (S/)" },
-                            React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
-                        Number(c.garantia) > 0 && React.createElement("div", { className: "col-span-2 space-y-2", "data-t": "gar-entrega" },
-                            c.garAnt && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
+                        React.createElement("div", { className: "col-span-2 grid grid-cols-2 gap-3", "data-t": "gar-entrega" },
+                            c.garAnt && Number(c.garantia) > 0 && React.createElement("p", { className: "col-span-2 text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
                                 "Este conductor tiene ",
                                 React.createElement("b", null, soles(c.garAnt.monto)),
                                 " de garant\u00EDa por devolver (de ",
@@ -9124,9 +9128,14 @@
                                     "solo debe completar ",
                                     React.createElement("b", null, soles(garFalta)),
                                     ".")),
-                            React.createElement(Field, { label: `¿Cuánto entrega hoy de la garantía? (S/, falta ${soles(garFalta)})` },
-                                React.createElement("input", { inputMode: "decimal", value: c.garEntrega == null ? '' : c.garEntrega, placeholder: String(garFalta), onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls })),
-                            React.createElement("p", { className: "text-xs text-slate-600" }, "Si hoy entrega menos, lo que falte pasar\u00E1 a Cobranzas como deuda extra \"Garant\u00EDa por completar\". Vac\u00EDo = entrega todo.")),
+                            React.createElement(Field, { label: c.garAnt ? 'Garantía que entrega hoy (S/)' : 'Garantía que entrega hoy (S/) · va en el contrato', hint: c.garAnt && garUsa > 0 ? `En el contrato irá ${soles(garImpresa(c))}: ${soles(garUsa)} de su contrato anterior + lo que entrega hoy.` : 'Vacío = entrega la garantía completa.' },
+                                React.createElement("input", { inputMode: "decimal", value: c.garEntrega == null ? '' : c.garEntrega, placeholder: String(garFalta), disabled: !(Number(c.garantia) > 0), onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls + ' disabled:bg-slate-100' })),
+                            React.createElement(Field, { label: "Garant\u00EDa completa acordada (S/)" },
+                                React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
+                            Number(c.garantia) > 0 && c.garEntrega != null && c.garEntrega !== '' && Number(c.garEntrega) < garFalta && React.createElement("p", { className: "col-span-2 text-sm font-semibold text-amber-800" },
+                                "Faltan ",
+                                soles(garFalta - Number(c.garEntrega)),
+                                ": pasar\u00E1 a Cobranzas como deuda extra \"Garant\u00EDa por completar\".")),
                         React.createElement(Field, { label: "D\u00EDa libre semanal (para Cobranzas)" },
                             React.createElement("select", { value: c.libre || '', onChange: e => setC({ ...c, libre: e.target.value }), className: inputCls },
                                 React.createElement("option", { value: "" }, "Elija\u2026"),
