@@ -1515,7 +1515,7 @@ function CobranzasModulo({ toast }) {
         const avisos = flotaRegs.map(r => r.datos ? r : { id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, conductor: r.conductor, datos: Object.fromEntries(Object.entries({ modo: r.modo, anulado: r.anulado, checklist: r.items ? { items: r.items } : null, estadoFisico: r.estadoFisico, nota: r.nota, tipoIncidente: r.tipoIncidente, descripcion: r.descripcion, responsable: r.responsable, pieza: r.pieza, taller: r.taller, docKey: r.docKey, estado: r.estado }).filter(([, v]) => v != null)) });
         const ctr = {}; cob.filter(r => String(r.id).startsWith('ctr:')).forEach(r => { ctr[r.id.slice(4)] = r.datos || {}; });
         const contratos = cts.map(c => { const x = ctr[c.id] || {}; const d = c.datos || {}; const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
-          return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}) } }; });
+          return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}) } }; });
         const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
         const base = {}; filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
         const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [] };
@@ -1633,7 +1633,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
             <button onClick={excel} disabled={busy} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><FileSpreadsheet className="w-4 h-4 text-slate-600" />{busy ? 'Generando…' : 'Reporte Excel'}</button>
           </>}
           arriba={<EntregasEnCurso db={db} onOpen={onOpen} toast={toast} online={online} />}
-          papeletas={<><PapeletasInicio db={db} onOpen={onOpen} /><ParadasInicio db={db} contratos={contratos} onOpen={onOpen} /></>} />
+          papeletas={<><ContratosPorSubir db={db} contratos={contratos} onOpen={onOpen} /><PapeletasInicio db={db} onOpen={onOpen} /><ParadasInicio db={db} contratos={contratos} onOpen={onOpen} /></>} />
         </>}
         {tab === 'vehiculos' && <>
         <section>
@@ -1768,6 +1768,21 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
         </button>)}</div>
     </section>
   );
+}
+// Paso 5 (17 dic): lista TEMPORAL de unidades con conductor y sin contrato en la app (contratos en papel por subir). Desaparece sola cuando no queda ninguna.
+function ContratosPorSubir({ db, contratos, onOpen }) {
+  const [todos, setTodos] = useState(false);
+  if (!contratos) return null; // aún no se cargan los contratos (o el usuario no los ve)
+  const lista = db.vehicles.filter(v => v.activo !== false && String(v.conductor || '').trim() && !contratos.some(c => c.placa === v.placa && c.estado === 'firmado')).sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
+  if (!lista.length) return null;
+  const vis = todos ? lista : lista.slice(0, 6);
+  return (
+    <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-2" data-t="por-subir">
+      <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><FileText className="w-6 h-6 text-amber-700" />Contratos por subir <span className="text-base font-sans font-semibold text-slate-500">({lista.length})</span></h2>
+      <p className="text-sm text-slate-600">Unidades con conductor que aún no tienen contrato en la página: sin él, Cobranzas no puede cobrarles. Esta lista desaparece cuando se suben todos.</p>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">{vis.map(v => { const ant = puedeRegistrarAnterior(v.placa, contratos); return <button key={v.placa} onClick={() => onOpen(v.placa, ant ? 'anterior' : undefined)} className="text-left rounded-xl border border-slate-200 hover:border-amber-400 p-2 min-h-[48px] flex items-center justify-between gap-2"><span className="min-w-0"><b className="tracking-wide">{v.placa}</b><span className="block text-xs text-slate-600 truncate">{v.conductor}</span></span><span className="text-sm font-semibold text-[#7a5612] shrink-0">{ant ? 'Subir ›' : 'Ver ›'}</span></button>; })}</div>
+      {lista.length > 6 && <button onClick={() => setTodos(!todos)} className="text-sm underline font-semibold min-h-[40px]">{todos ? 'Ver menos' : `Ver las ${lista.length}`}</button>}
+    </section>);
 }
 function ParadasInicio({ db, contratos, onOpen }) {
   const hoy = fechaISO(new Date());
@@ -1990,9 +2005,9 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const pendVideo = useMemo(() => { if (!v) return null; const u = ultimoChecklist(v.placa, db.records); return u && !u.video && !u.videoOmitido && Date.now() - new Date(u.fecha).getTime() < 30 * DAY ? u : null; }, [v, db.records]);
   const [modal, setModal] = useState(() => foco === 'papeleta' ? 'pap' : null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
   const gastosRef = useRef(null);
-  const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
+  const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; if (foco === 'anterior') return 'contrato'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
-  const [pedirTerminar, setPedirTerminar] = useState(false);
+  const [pedirTerminar, setPedirTerminar] = useState(false); const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
   // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
   const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
   const bajo = useBajo(190);
@@ -2112,7 +2127,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </div>}
         {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} onResponsable={r => setModal({ responsable: r })} onPagoEnt={(r, modo) => setModal({ pagoEnt: r, modo })} extra={r => r.tipo === 'entrega' && r.checklist && !r.anulado ? <EntregaExtras r={r} v={v} online={online} toast={toast} onVideo={() => setModal({ video: r })} /> : null} />}
         {vtab === 'conductores' && <ConductoresTab v={v} db={db} esGer={esGer} onGuardar={rec => { api.addRecord(rec); toast('Periodo guardado'); }} />}
-        {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} records={db.records} onActa={ini => setModal({ entrega: ini })} abrirTerminar={pedirTerminar} onTerminarAbierto={() => setPedirTerminar(false)} />}
+        {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} records={db.records} onActa={ini => setModal({ entrega: ini })} abrirTerminar={pedirTerminar} onTerminarAbierto={() => setPedirTerminar(false)} abrirAnterior={pedirAnterior} onAnteriorAbierto={() => setPedirAnterior(false)} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
 
@@ -4633,6 +4648,20 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
 
 /* ---------- Contrato anterior: firmado en papel antes de usar la app. Se registra una sola vez, sin derrotero (sin firma, checklist ni video) ---------- */
 const esSubido = c => !!(c && c.datos && c.datos.origen === 'subido');
+// Paso 5 (17 dic): papel escaneado del contrato anterior: el que se subió al registrarlo o el que se subió después (fila ctr:, el contrato firmado no se toca)
+const papelDe = c => (c && c.datos && c.datos.archivo) || (c && c.cob && c.cob.papel) || null;
+// "Deuda al arranque" de un contrato en papel: una línea por concepto, cada una su propia deuda en Cobranzas. Las papeletas se registran en la flota (con su detalle).
+const ARR_CONCEPTOS = [['renta', 'Renta atrasada', 'Se paga primero, lo más antiguo antes'], ['danos', 'Daños', 'Choques o daños a la unidad'], ['prestamo', 'Préstamo', 'Dinero que Pajor le prestó o adelantó'], ['otros', 'Otros', 'Cualquier otra deuda (explique en la nota)']];
+const arrNombre = k => (ARR_CONCEPTOS.find(x => x[0] === k) || [k, k])[1];
+const nuevoIdArr = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+async function huellaTexto(t) { try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return 'sin-huella-' + Date.now(); } }
+// Lee la fila ctr:<id> de cobranzas, aplica el cambio y la guarda (lo agregado después de firmar vive ahí; así se corrige sin tocar el contrato)
+async function cambiarFilaCtr(ct, fn) {
+  const email = (await sb.auth.getUser()).data.user.email; const idc = 'ctr:' + ct.id; const ahora = new Date().toISOString();
+  const { data: fila, error: e1 } = await sb.from('cobranzas').select('datos').eq('id', idc).maybeSingle(); if (e1) throw e1;
+  const p0 = (fila && fila.datos) || {}; const datos = { ...p0, contrato: ct.codigo, placa: ct.placa, ...fn(p0, email, ahora) };
+  const { error: e2 } = await sb.from('cobranzas').upsert({ id: idc, datos, por: email, actualizado: ahora }); if (e2) throw e2; return datos;
+}
 // Lee una fecha escrita en el contrato: "15 de mayo de 2026", "15 días del mes de Mayo de 2026" o "15/05/2026"
 function fechaDeTexto(t) {
   const s = norm(t).replace(/setiembre/g, 'septiembre');
@@ -4675,7 +4704,7 @@ const puedeRegistrarAnterior = (placa, todos) => !(todos || []).some(x => x.plac
 function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
   const hoy = fechaISO(new Date()); const f = fichaVacia(v);
   const [c, setC] = useState({ nombre: v.conductor ? String(v.conductor).toUpperCase() : '', dni: '', cel: v.telefono || '', domicilio: '', renta: '', garantia: '', garEntrega: '', libre: 'dom', nac: '', inicio: '', fin: '', dia: v.diaRevision == null ? '' : String(v.diaRevision) });
-  const [deuda, setDeuda] = useState(''); const [deudaNota, setDeudaNota] = useState(''); const [enlace, setEnlace] = useState('');
+  const [lineas, setLineas] = useState(() => Object.fromEntries(ARR_CONCEPTOS.map(([k]) => [k, { monto: '', nota: '' }]))); const [desde, setDesde] = useState(hoy); const [sinPapel, setSinPapel] = useState(false); const [enlace, setEnlace] = useState('');
   const [arch, setArch] = useState(null); const [aviso, setAviso] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const [ponerCond, setPonerCond] = useState(true);
   const set = k => e => setC({ ...c, [k]: e.target.value });
@@ -4698,7 +4727,7 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
     } else setAviso('Los PDF y fotos no se pueden leer solos: complete los datos mirando el contrato.');
   };
   const validar = () => {
-    if (!arch) return 'Suba el archivo del contrato firmado.';
+    if (!arch && !sinPapel) return 'Suba el archivo del contrato firmado, o marque «No tengo el contrato escaneado».';
     if (String(c.nombre).trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
     if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
     if (c.cel && telError(c.cel)) return telError(c.cel);
@@ -4709,7 +4738,8 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
     if (c.inicio > hoy) return 'La fecha de inicio no puede ser futura: este registro es para contratos ya firmados.';
     if (!c.fin || c.fin <= c.inicio) return 'La fecha de fin debe ser posterior al inicio.';
     if (c.nac && !(c.nac < hoy && c.nac > '1930-01-01')) return 'Revise la fecha de nacimiento.';
-    if (deuda !== '' && !(Number(deuda) > 0)) return 'La deuda a la fecha debe ser un monto mayor que 0, o déjela vacía.';
+    if (!desde || desde > hoy || desde < c.inicio) return 'Revise «Cobranzas cobra la renta desde»: entre el inicio del contrato y hoy.';
+    for (const [k, nom] of ARR_CONCEPTOS) { const l = lineas[k]; if (l.monto !== '' && !(Number(l.monto) > 0)) return `${nom}: escriba un monto mayor que 0, o déjelo vacío.`; if (l.monto === '' && l.nota.trim()) return `${nom}: falta el monto (o borre la nota).`; }
     if (enlace && !/^https:\/\//i.test(enlace.trim())) return 'El enlace de Drive debe empezar con https://';
     if (!puedeRegistrarAnterior(v.placa, todos)) return 'Esta unidad ya tiene un contrato registrado en la app. El contrato anterior se registra una sola vez por unidad.';
     const otro = (todos || []).find(x => x.estado === 'firmado' && x.datos && x.datos.c && mismoDoc(x.datos.c.dni, c.dni));
@@ -4720,22 +4750,26 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
     const e = validar(); if (e) return setErr(e); setErr(''); setBusy('Subiendo el contrato…');
     try {
       const email = (await sb.auth.getUser()).data.user.email;
-      const path = `${v.placa}/anterior-${Date.now()}.${arch.ext}`;
-      const tipo = arch.file.type || (arch.ext === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : arch.ext === 'pdf' ? 'application/pdf' : 'image/' + (arch.ext === 'jpg' ? 'jpeg' : arch.ext));
-      const up = await sb.storage.from('contratos').upload(path, arch.file, { contentType: tipo }); if (up.error) throw up.error;
+      const path = arch ? `${v.placa}/anterior-${Date.now()}.${arch.ext}` : '';
+      const tipo = !arch ? '' : arch.file.type || (arch.ext === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : arch.ext === 'pdf' ? 'application/pdf' : 'image/' + (arch.ext === 'jpg' ? 'jpeg' : arch.ext));
+      if (arch) { const up = await sb.storage.from('contratos').upload(path, arch.file, { contentType: tipo }); if (up.error) throw up.error; }
       setBusy('Guardando…');
-      const huella = await sha256Archivo(arch.file);
+      const huella = arch ? await sha256Archivo(arch.file) : '';
       const meses = Math.max(1, Math.round((new Date(c.fin + 'T12:00') - new Date(c.inicio + 'T12:00')) / (30.44 * DAY)));
       const ahora = new Date().toISOString(); const nombre = String(c.nombre).trim().replace(/\s+/g, ' ').toUpperCase();
       const cc = { nombre, dni: c.dni, ...(tipoDocDe(c) !== 'dni' ? { tipoDoc: tipoDocDe(c) } : {}), civil: '', domicilio: String(c.domicilio || '').trim().toUpperCase(), cel: c.cel || '', ref: '', refRel: '', renta: Number(c.renta), garantia: Number(c.garantia), ...(c.garEntrega !== '' ? { garEntrega: Number(c.garEntrega) } : {}), libre: c.libre, ...(c.nac ? { nac: c.nac } : {}), plazo: meses, unidad: 'meses', inicio: c.inicio, dia: c.dia === '' ? (v.diaRevision == null ? 2 : v.diaRevision) : Number(c.dia), horario: f.horario };
-      const datos = { origen: 'subido', u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: cc, km: v.kmActual, docs: {}, archivo: { p: path, nombre: arch.nombre, tipo, sha256: huella }, ...(enlace.trim() ? { driveEnlace: enlace.trim() } : {}), ...(deuda !== '' ? { deudaInicial: { monto: Number(deuda), nota: deudaNota.trim(), fecha: hoy } } : {}), registro: { por: email, fecha: ahora } };
+      const datos = { origen: 'subido', u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: cc, km: v.kmActual, docs: {}, ...(arch ? { archivo: { p: path, nombre: arch.nombre, tipo, sha256: huella } } : { sinPapel: true }), ...(enlace.trim() ? { driveEnlace: enlace.trim() } : {}), registro: { por: email, fecha: ahora } };
       const pref = `ANT-${v.placa}-${c.inicio.replace(/-/g, '')}`; const n = (todos || []).filter(x => x.codigo && x.codigo.startsWith(pref)).length + 1;
       const ins = await sb.from('contratos').insert({ placa: v.placa, codigo: `${pref}-${String(n).padStart(2, '0')}`, estado: 'borrador', datos, inicio: c.inicio, fin: c.fin }).select().single(); if (ins.error) throw ins.error;
       const marca = { subido: true, por: email, fecha: ahora, nota: 'Firmado en papel antes de usar la app' };
-      const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · ${docEtiqueta(c)}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\nArchivo: ${arch.nombre} (SHA-256 ${huella})\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
-      const fir = await sb.from('contratos').update({ estado: 'firmado', texto, hash: huella, firma_arrendador: marca, firma_arrendatario: marca, drive: { omitido: true, motivo: 'El contrato en papel ya está en Drive' } }).eq('id', ins.data.id).select().single();
+      const texto = `CONTRATO ANTERIOR FIRMADO EN PAPEL (registrado en la app)\n\nConductor: ${nombre} · ${docEtiqueta(c)}\nUnidad: ${v.placa}\nVigencia: ${fCorta(c.inicio + 'T12:00')} al ${fCorta(c.fin + 'T12:00')}\nRenta diaria: S/ ${Number(c.renta)} · Garantía: S/ ${Number(c.garantia)}\n${arch ? `Archivo: ${arch.nombre} (SHA-256 ${huella})` : 'Sin contrato escaneado (falta el papel)'}\nRegistrado por ${email} el ${new Date(ahora).toLocaleString('es-PE', { timeZone: 'America/Lima' })}`;
+      const fir = await sb.from('contratos').update({ estado: 'firmado', texto, hash: huella || await huellaTexto(texto), firma_arrendador: marca, firma_arrendatario: marca, drive: { omitido: true, motivo: 'El contrato en papel ya está en Drive' } }).eq('id', ins.data.id).select().single();
       if (fir.error) { await sb.from('contratos').delete().eq('id', ins.data.id); throw fir.error; }
       if (ponerCond && norm(nombre) !== norm(v.conductor)) api.editVehicle(v.placa, { conductor: nombre, ...(c.cel ? { telefono: c.cel } : {}) }, `Contrato anterior registrado (${fir.data.codigo}): ${nombre} queda como conductor actual.`);
+      // Deuda al arranque (paso 5): se guarda aparte del contrato (fila ctr:), así cada línea se puede corregir o anular después, con motivo
+      const ls = ARR_CONCEPTOS.filter(([k]) => lineas[k].monto !== '').map(([k]) => ({ id: nuevoIdArr(), concepto: k, monto: Math.round(Number(lineas[k].monto) * 100) / 100, nota: lineas[k].nota.trim(), por: email, registrado: ahora }));
+      try { await cambiarFilaCtr(fir.data, () => ({ arranque: { desde, lineas: ls, por: email, registrado: ahora, hist: [] } })); }
+      catch (x) { toast('El contrato se guardó, pero la deuda al arranque NO. Ábrala en el contrato y vuelva a anotarla.'); }
       onDone(fir.data);
     } catch (x) { setErr('No se pudo guardar: ' + ((x && x.message) || 'revise su conexión') + '. Intente de nuevo.'); setBusy(''); }
   };
@@ -4743,10 +4777,11 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
   return (
     <Sheet title={`Registrar contrato anterior · ${v.placa}`} onClose={onClose} icon={FileText}>
       <p className="text-sm text-slate-600">Para el conductor que ya tiene un <b>contrato firmado en papel</b> de antes de usar la app. Se registra una sola vez: no pide firmas, checklist ni video, y no se vuelve a subir a Drive. Los contratos nuevos y las renovaciones siguen el proceso normal.</p>
-      <label className={`min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${busy ? 'opacity-60' : ''}`}>
+      <label className={`min-h-[56px] rounded-xl border-2 border-dashed border-[#c9962b] bg-amber-50 flex items-center justify-center gap-2 font-semibold cursor-pointer px-3 text-center ${busy || sinPapel ? 'opacity-60' : ''}`}>
         <FileText className="w-5 h-5 text-[#a87a1c] shrink-0" />{arch ? `Archivo: ${arch.nombre} (cambiar)` : 'Subir el contrato firmado (PDF, Word o foto)'}
         <input type="file" data-prueba="anterior-archivo" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" disabled={!!busy} onChange={e => { elegir(e.target.files && e.target.files[0]); e.target.value = ''; }} />
       </label>
+      {!arch && <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" data-t="sin-papel"><input type="checkbox" checked={sinPapel} onChange={e => setSinPapel(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span className="text-sm">No tengo el contrato escaneado (o no hay papel). Queda marcado <b>«Falta el papel»</b> y se puede subir después.</span></label>}
       {aviso && <p className="rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-sm text-amber-950">{aviso}</p>}
       <h3 className="font-display font-extrabold">Conductor</h3>
       <Field label="Nombre completo"><input value={c.nombre} onChange={set('nombre')} className={inputCls + ' uppercase'} /></Field>
@@ -4769,11 +4804,17 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
         <Field label="Día de revisión"><select value={c.dia} onChange={set('dia')} className={inputCls}><option value="">—</option>{DIAS_SEM.map((d, i) => <option key={i} value={String(i)}>{d}</option>)}</select></Field>
         <Field label="Día libre de la semana"><select value={c.libre} onChange={set('libre')} className={inputCls}><option value="dom">Domingo</option><option value="sab">Sábado</option></select></Field>
       </div>
+      <section className="rounded-xl border-2 border-slate-300 p-3 space-y-3" data-t="arranque-form">
+        <h3 className="font-display font-extrabold">Deuda al arranque</h3>
+        <p className="text-sm text-slate-600">Lo que el conductor debe <b>hasta antes</b> del día en que Cobranzas empieza a cobrarle. Deje vacío lo que no debe. Cada línea queda como su propia deuda y se puede corregir después.</p>
+        <Field label="Cobranzas cobra la renta diaria desde" hint="Normalmente hoy. Lo de antes va en «Renta atrasada»."><input type="date" value={desde} min={c.inicio || undefined} max={hoy} onChange={e => setDesde(e.target.value)} className={inputCls} /></Field>
+        {ARR_CONCEPTOS.map(([k, nom, ayuda]) => <div key={k} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2" data-arr={k}>
+          <Field label={`${nom} (S/)`} hint={ayuda}><input inputMode="decimal" value={lineas[k].monto} onChange={e => setLineas({ ...lineas, [k]: { ...lineas[k], monto: e.target.value.replace(/[^\d.]/g, '') } })} className={inputCls} placeholder="0" /></Field>
+          <Field label="Nota"><input value={lineas[k].nota} onChange={e => setLineas({ ...lineas, [k]: { ...lineas[k], nota: e.target.value } })} className={inputCls} placeholder={k === 'renta' ? 'Ej.: 3 días de noviembre' : 'Detalle'} /></Field>
+        </div>)}
+        <p className="text-sm rounded-lg bg-slate-50 border border-slate-200 p-2"><b>Papeletas:</b> no van aquí. Después de registrar el contrato, anote cada papeleta pendiente en la ficha de la unidad (Registrar › Papeleta), con su fecha, entidad y reparto: así se lleva su detalle y su pago a la entidad.</p>
+      </section>
       <h3 className="font-display font-extrabold">Opcional</h3>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Debe a la fecha (S/)"><input inputMode="decimal" value={deuda} onChange={e => setDeuda(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} placeholder="0" /></Field>
-        <Field label="Detalle de la deuda"><input value={deudaNota} onChange={e => setDeudaNota(e.target.value)} className={inputCls} placeholder="Ej.: renta atrasada de noviembre" /></Field>
-      </div>
       <Field label="Enlace de la carpeta en Drive (opcional)"><input value={enlace} onChange={e => setEnlace(e.target.value)} className={inputCls} placeholder="https://drive.google.com/…" /></Field>
       {nombreDistinto && <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={ponerCond} onChange={e => setPonerCond(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>La unidad figura con «{v.conductor}». Poner a <b>{c.nombre.trim().toUpperCase()}</b> como conductor actual.</span></label>}
       {err && <p className="text-red-700 font-semibold">{err}</p>}
@@ -4783,13 +4824,82 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
 }
 
 /* ---------- Pestaña Contrato del vehículo ---------- */
-function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirTerminar, onTerminarAbierto }) {
+// Paso 5: subir después el papel de un contrato anterior registrado sin él (se guarda en la fila ctr:, el contrato firmado no cambia)
+function SubirPapel({ ct, toast, online, onListo }) {
+  const [busy, setBusy] = useState(false);
+  const subir = async file => {
+    if (!file) return; const e = ((file.name.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+    if (!['pdf', 'docx', 'jpg', 'jpeg', 'png', 'webp'].includes(e)) return toast('Suba el contrato en PDF, Word (.docx) o foto (JPG o PNG).');
+    if (file.size > ARCH_MAX) return toast('El archivo pesa más de 20 MB.'); if (!online) return toast('Necesita conexión a internet.');
+    setBusy(true);
+    try {
+      const path = `${ct.placa}/anterior-${Date.now()}.${e}`; const tipo = file.type || (e === 'pdf' ? 'application/pdf' : e === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'image/' + (e === 'jpg' ? 'jpeg' : e));
+      const up = await sb.storage.from('contratos').upload(path, file, { contentType: tipo }); if (up.error) throw up.error;
+      const sha256 = await sha256Archivo(file);
+      await cambiarFilaCtr(ct, (p0, email, ahora) => ({ papel: { p: path, nombre: file.name, tipo, sha256, por: email, fecha: ahora }, ...(p0.papel ? { papelesAntes: [...(p0.papelesAntes || []), p0.papel] } : {}) }));
+      toast('Papel del contrato subido'); onListo && onListo();
+    } catch (x) { toast('No se pudo subir (revise su conexión).'); } finally { setBusy(false); }
+  };
+  return <label className={`min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-400 text-amber-950 font-semibold text-sm inline-flex items-center gap-1 cursor-pointer ${busy ? 'opacity-60' : ''}`} data-t="subir-papel"><FileText className="w-4 h-4" />{busy ? 'Subiendo…' : 'Falta el papel · Subirlo'}<input type="file" data-prueba="subir-papel" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,image/*" className="sr-only" disabled={busy} onChange={ev => { subir(ev.target.files && ev.target.files[0]); ev.target.value = ''; }} /></label>;
+}
+// Paso 5: "Deuda al arranque" ya registrada: ver, corregir (con motivo), anular (con motivo, nunca se borra) y agregar líneas; cambiar desde cuándo cobra
+function DeudaArranque({ ct, toast, online, onListo }) {
+  const A = (ct.cob && ct.cob.arranque) || null; const lineas = (A && A.lineas) || []; const hoy = fechaISO(new Date());
+  const desde0 = (A && A.desde) || (ct.datos && ct.datos.deudaInicial && ct.datos.deudaInicial.fecha) || String(ct.created_at || '').slice(0, 10) || ct.inicio;
+  const [ed, setEd] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [verHist, setVerHist] = useState(false);
+  const abrir = x => { setErr(''); setEd(x); };
+  const guardar = async () => {
+    const x = ed; if (!online) return setErr('Necesita conexión a internet.');
+    if (x.modo !== 'anular' && x.modo !== 'desde' && !(Number(x.monto) > 0)) return setErr('Escriba un monto mayor que 0.');
+    if (x.modo === 'desde' && (!x.desde || x.desde > hoy || x.desde < ct.inicio)) return setErr('La fecha debe estar entre el inicio del contrato y hoy.');
+    if (x.modo !== 'nueva' && !String(x.motivo || '').trim()) return setErr('Escriba el motivo.');
+    if (x.modo === 'corregir') { const l = lineas.find(y => y.id === x.id); if (l && Number(x.monto) === Number(l.monto) && String(x.nota || '').trim() === String(l.nota || '')) return setErr('No cambió nada.'); }
+    if (x.modo === 'desde' && x.desde === desde0) return setErr('No cambió nada.');
+    setErr(''); setBusy(true);
+    try {
+      await cambiarFilaCtr(ct, (p0, email, ahora) => {
+        const a0 = p0.arranque || { desde: desde0, lineas: [], por: email, registrado: ahora, hist: [] }; const ls = [...(a0.lineas || [])]; const h = [...(a0.hist || [])]; let desde = a0.desde || desde0;
+        const mot = String(x.motivo || '').trim();
+        if (x.modo === 'nueva') { const l = { id: nuevoIdArr(), concepto: x.concepto, monto: Math.round(Number(x.monto) * 100) / 100, nota: String(x.nota || '').trim(), por: email, registrado: ahora }; ls.push(l); h.push({ tipo: 'Agregada', linea: l.id, concepto: l.concepto, despues: { monto: l.monto, nota: l.nota }, motivo: mot, por: email, cuando: ahora }); }
+        if (x.modo === 'corregir') { const i = ls.findIndex(y => y.id === x.id); const antes = { monto: ls[i].monto, nota: ls[i].nota }; ls[i] = { ...ls[i], monto: Math.round(Number(x.monto) * 100) / 100, nota: String(x.nota || '').trim(), corregidoPor: email, corregidoEn: ahora }; h.push({ tipo: 'Corregida', linea: x.id, concepto: ls[i].concepto, antes, despues: { monto: ls[i].monto, nota: ls[i].nota }, motivo: mot, por: email, cuando: ahora }); }
+        if (x.modo === 'anular') { const i = ls.findIndex(y => y.id === x.id); ls[i] = { ...ls[i], anulado: { motivo: mot, por: email, cuando: ahora } }; h.push({ tipo: 'Anulada', linea: x.id, concepto: ls[i].concepto, antes: { monto: ls[i].monto, nota: ls[i].nota }, motivo: mot, por: email, cuando: ahora }); }
+        if (x.modo === 'desde') { h.push({ tipo: 'Cambió desde cuándo cobra', antes: { desde }, despues: { desde: x.desde }, motivo: mot, por: email, cuando: ahora }); desde = x.desde; }
+        return { arranque: { ...a0, desde, lineas: ls, hist: h } };
+      });
+      setEd(null); toast('Deuda al arranque guardada'); onListo && onListo();
+    } catch (e) { setErr('No se pudo guardar (revise su conexión).'); } finally { setBusy(false); }
+  };
+  const vivas = lineas.filter(l => !l.anulado); const total = vivas.reduce((s, l) => s + Number(l.monto || 0), 0);
+  return (
+    <section className="rounded-2xl border-2 border-slate-200 bg-white p-4 space-y-2" data-t="arranque">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-display font-extrabold">Deuda al arranque</h3><span className="text-sm font-semibold">{vivas.length ? `Total ${soles(total)}` : 'Sin deuda anotada'}</span></div>
+      <p className="text-sm text-slate-600">Cobranzas cobra la renta diaria desde el <b>{fCorta(desde0 + 'T12:00')}</b>. <button onClick={() => abrir({ modo: 'desde', desde: desde0, motivo: '' })} className="underline font-semibold min-h-[40px]">Cambiar</button></p>
+      {lineas.length > 0 && <div className="divide-y border rounded-xl">{lineas.map(l => <div key={l.id} className={`p-2 flex flex-wrap items-center gap-2 text-sm ${l.anulado ? 'opacity-60' : ''}`} data-linea={l.concepto}>
+        <div className="flex-1 min-w-[150px]"><p className={l.anulado ? 'line-through' : ''}><b>{arrNombre(l.concepto)}</b> · {soles(l.monto)}{l.nota ? ` · ${l.nota}` : ''}</p>{l.anulado && <p className="text-xs text-red-800">Anulada: {l.anulado.motivo}</p>}{l.corregidoEn && !l.anulado && <p className="text-xs text-amber-800">Corregida</p>}</div>
+        {!l.anulado && <><button onClick={() => abrir({ modo: 'corregir', id: l.id, concepto: l.concepto, monto: String(l.monto), nota: l.nota || '', motivo: '' })} className="min-h-[40px] px-2 underline font-semibold">Corregir</button><button onClick={() => abrir({ modo: 'anular', id: l.id, concepto: l.concepto, motivo: '' })} className="min-h-[40px] px-2 underline text-red-800 font-semibold">Anular</button></>}
+      </div>)}</div>}
+      <button onClick={() => abrir({ modo: 'nueva', concepto: 'renta', monto: '', nota: '', motivo: '' })} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar línea</button>
+      {A && (A.hist || []).length > 0 && <div><button onClick={() => setVerHist(!verHist)} className="text-sm underline min-h-[40px]">{verHist ? 'Ocultar historial' : `Ver historial (${A.hist.length})`}</button>
+        {verHist && <ul className="text-xs text-slate-600 space-y-1">{A.hist.slice().reverse().map((h, i) => <li key={i}>{new Date(h.cuando).toLocaleString('es-PE', { timeZone: 'America/Lima' })} · {h.por} · <b>{h.tipo}</b>{h.concepto ? ` ${arrNombre(h.concepto)}` : ''}{h.antes && h.antes.monto != null ? ` · antes ${soles(h.antes.monto)}` : ''}{h.despues && h.despues.monto != null ? ` · ahora ${soles(h.despues.monto)}` : ''}{h.antes && h.antes.desde ? ` · de ${fCorta(h.antes.desde + 'T12:00')} a ${fCorta(h.despues.desde + 'T12:00')}` : ''}{h.motivo ? ` · ${h.motivo}` : ''}</li>)}</ul>}</div>}
+      {ed && <Sheet title={ed.modo === 'nueva' ? 'Agregar deuda al arranque' : ed.modo === 'corregir' ? `Corregir · ${arrNombre(ed.concepto)}` : ed.modo === 'anular' ? `Anular · ${arrNombre(ed.concepto)}` : 'Desde cuándo cobra Cobranzas'} onClose={() => setEd(null)} icon={FileText}>
+        {ed.modo === 'nueva' && <Field label="Concepto"><select value={ed.concepto} onChange={e => setEd({ ...ed, concepto: e.target.value })} className={inputCls}>{ARR_CONCEPTOS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>}
+        {(ed.modo === 'nueva' || ed.modo === 'corregir') && <><Field label="Monto (S/)"><input inputMode="decimal" value={ed.monto} onChange={e => setEd({ ...ed, monto: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} /></Field><Field label="Nota"><input value={ed.nota} onChange={e => setEd({ ...ed, nota: e.target.value })} className={inputCls} /></Field></>}
+        {ed.modo === 'desde' && <Field label="Cobranzas cobra la renta diaria desde"><input type="date" value={ed.desde} min={ct.inicio} max={hoy} onChange={e => setEd({ ...ed, desde: e.target.value })} className={inputCls} /></Field>}
+        {ed.modo === 'anular' && <p className="text-sm text-slate-600">La línea no se borra: queda tachada con su motivo y su deuda se anula en Cobranzas.</p>}
+        <Field label={ed.modo === 'nueva' ? 'Motivo (opcional)' : 'Motivo (obligatorio)'}><input value={ed.motivo} onChange={e => setEd({ ...ed, motivo: e.target.value })} className={inputCls} placeholder="Ej.: error de tipeo" /></Field>
+        {err && <p className="text-red-700 font-semibold">{err}</p>}
+        <Btn className="w-full" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</Btn>
+      </Sheet>}
+    </section>);
+}
+function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirTerminar, onTerminarAbierto, abrirAnterior, onAnteriorAbierto }) {
   const [ficha, setFicha] = useState(false); const [flujo, setFlujo] = useState(null); const [terminar, setTerminar] = useState(null); const [anterior, setAnterior] = useState(false);
   const f = fichaVacia(v); const faltan = fichaFaltan(v, f);
   const hoy = fechaISO(new Date());
   const mios = (contratos || []).filter(c => c.placa === v.placa).sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')) || String(b.created_at).localeCompare(String(a.created_at)));
   const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
   const ultimoFirmado = mios.find(c => c.estado === 'firmado' || c.estado === 'terminado');
+  useEffect(() => { if (!abrirAnterior || !contratos) return; onAnteriorAbierto && onAnteriorAbierto(); if (!vigente && puedeRegistrarAnterior(v.placa, contratos)) { if (online) setAnterior(true); else toast('Necesita conexión a internet.'); } }, [abrirAnterior, contratos]);
   useEffect(() => { if (!abrirTerminar) return; onTerminarAbierto && onTerminarAbierto(); const aT = vigente || (ultimoFirmado && ultimoFirmado.estado === 'firmado' ? ultimoFirmado : null); if (aT) { if (online) setTerminar(aT); else toast('Necesita conexión a internet.'); } }, [abrirTerminar]);
   const yaDevolvioDe = ct => (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ct.conductor) && dayKey(r.fecha) >= ct.inicio);
   const borradores = mios.filter(c => c.estado === 'borrador');
@@ -4825,7 +4935,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
             <div className={`rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}`}>
               <div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-600">Contrato vigente</p><p className="font-display font-extrabold text-lg">{vigente.conductor}</p><p className="text-sm text-slate-700">{fCorta(vigente.inicio + 'T12:00')} → {fCorta(vigente.fin + 'T12:00')} · {vigente.codigo}</p>{esSubido(vigente) && <p className="text-xs font-semibold text-slate-600">Contrato en papel (firmado antes de la app)</p>}</div><Pill estado={diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde'}>{vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`}</Pill></div>
               <div className="flex flex-wrap gap-2 mt-3">
-                {vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? <span className="min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center">Falta la firma del conductor: se toma del checklist de entrega</span> : esSubido(vigente) ? <button onClick={() => verArchivoContrato(vigente.datos.archivo.p, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver contrato en papel</button> : vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
+                {vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? <span className="min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center">Falta la firma del conductor: se toma del checklist de entrega</span> : esSubido(vigente) && !papelDe(vigente) ? <SubirPapel ct={vigente} toast={toast} online={online} onListo={recargar} /> : esSubido(vigente) ? <button onClick={() => verArchivoContrato(papelDe(vigente).p, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver contrato en papel</button> : vigente.pdf_path ? <button onClick={() => verArchivoContrato(vigente.pdf_path, toast)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><FileText className="w-4 h-4" />Ver PDF firmado</button> : <button onClick={() => regenerar(vigente)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">Generar PDF</button>}
                 {vigente.pdf_path && <DriveEstado c={vigente} onSubir={() => aDrive(vigente)} />}
                 {vigente.pdf_path && !(vigente.drive && vigente.drive.espera) && vigente.datos && vigente.datos.c && vigente.datos.c.cel && <button onClick={() => online ? enviarCopiaConductor(vigente, toast) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center gap-1"><Smartphone className="w-4 h-4" />Enviar copia al conductor</button>}
                 <button onClick={() => nuevo(vigente)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar contrato</button>
@@ -4834,12 +4944,13 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
             </div>
           ) : <div className="rounded-2xl border-2 border-slate-200 bg-white p-4"><p className="font-semibold">Sin contrato vigente registrado en la app.</p>{ultimoFirmado && <p className="text-sm text-slate-600 mt-1">{ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`}</p>}{ultimoFirmado && ultimoFirmado.estado === 'firmado' && <div className="mt-2 flex flex-wrap gap-2"><button onClick={() => nuevo(ultimoFirmado)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Renovar el último</button><button onClick={() => online ? setTerminar(ultimoFirmado) : toast('Necesita conexión a internet.')} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm">El conductor deja la unidad</button></div>}</div>}
           {vigente && vigente.estado === 'firmado' && (faltaCob(vigente) || {}).libre && <DatosCobranzas ct={vigente} toast={toast} onListo={recargar} />}
+          {vigente && esSubido(vigente) && <DeudaArranque ct={vigente} toast={toast} online={online} onListo={recargar} />}
           <Btn className="w-full" onClick={() => nuevo(null)}><Plus className="w-5 h-5" />Nuevo contrato (nuevo conductor)</Btn>
           {!vigente && puedeRegistrarAnterior(v.placa, contratos) && <button onClick={() => online ? setAnterior(true) : toast('Necesita conexión a internet.')} className="w-full min-h-[48px] px-3 rounded-xl bg-white border-2 border-[#c9962b] text-[#7a5612] font-semibold text-sm inline-flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Registrar contrato anterior (firmado en papel)</button>}
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
           <details className="rounded-xl border border-slate-200 px-3"><summary className="min-h-[44px] flex items-center text-sm font-semibold text-slate-500 cursor-pointer">Pruebas de Google Drive</summary><div className="flex flex-wrap gap-x-4 pb-2"><button onClick={probarDrive} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline">Probar conexión con Google Drive</button><button onClick={pruebaDrive} disabled={probando} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline disabled:opacity-50">{probando ? 'Enviando prueba…' : `Enviar PDF de prueba a la carpeta de ${v.placa}`}</button></div></details>
           {borradores.length > 0 && <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{borradores.map(c => <div key={c.id} className="p-3 flex flex-wrap items-center gap-2"><div className="flex-1 min-w-[160px]"><p className="font-semibold">{c.conductor || 'Sin nombre'} <span className="text-xs font-normal text-slate-500">· borrador sin firmar</span></p><p className="text-xs text-slate-500">{c.codigo}</p></div><button onClick={() => setFlujo({ id: c.id })} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Continuar</button><button onClick={() => borrar(c)} className="min-h-[44px] px-3 rounded-lg text-red-700 font-semibold text-sm">Borrar</button></div>)}</div>}
-          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{esSubido(c) ? <button onClick={() => verArchivoContrato(c.datos.archivo.p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
+          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{esSubido(c) ? (papelDe(c) ? <button onClick={() => verArchivoContrato(papelDe(c).p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : <span className="text-xs font-semibold text-amber-800">Falta el papel</span>) : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
         </section>
       </div>
       {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond) => {

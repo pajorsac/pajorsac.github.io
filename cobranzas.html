@@ -631,7 +631,7 @@ function sincronizarFlota() {
   const previos = new Set(st.unidades.map(u => u.id)); const pend = []; FLOTA = { pendCambio: [], sinLiquidar: [], sinContrato: [], revisar: [], mant: [], nuevos: [], vencidos: [], esperaCambio: [], descargo: [], choques: [], dupDanos: [] };
   grupos.forEach(g => { const c0 = g.ctrs[0], cl = g.ctrs[g.ctrs.length - 1], d = cl.datos.c; const uid = st.mapa[c0.id] || ('k-' + c0.id); st.mapa[c0.id] = uid; g.uid = uid;
     // Contrato en papel ("subido"): firmado antes del sistema. Cobranzas cobra desde el día en que se registró (lo anterior entra como deuda inicial), no desde el inicio del papel.
-    const sub = c0.datos.origen === 'subido'; const corte0 = sub ? ((c0.datos.deudaInicial && c0.datos.deudaInicial.fecha) || diaDe(c0.created_at) || c0.inicio) : c0.inicio; const ini0 = corte0 > c0.inicio ? corte0 : c0.inicio;
+    const sub = c0.datos.origen === 'subido'; const corte0 = sub ? ((c0.datos.arranque && c0.datos.arranque.desde) /* paso 5: "Cobranzas cobra desde" (corregible en la flota) */ || (c0.datos.deudaInicial && c0.datos.deudaInicial.fecha) || diaDe(c0.created_at) || c0.inicio) : c0.inicio; const ini0 = corte0 > c0.inicio ? corte0 : c0.inicio;
     const tarifas = []; const ponT = (desde, m) => { if (!(m > 0)) return; while (tarifas.length && tarifas[tarifas.length - 1].desde >= desde) tarifas.pop(); if (!tarifas.length || tarifas[tarifas.length - 1].monto !== m) tarifas.push({ desde, monto: m }); }; g.ctrs.forEach((c, i) => { const ini = c === c0 ? ini0 : c.inicio, sig = g.ctrs[i + 1]; ponT(ini, Number(c.datos.c.renta)); /* cambios de renta hechos en la flota (Editar vehículo, 16 dic); valen hasta el contrato siguiente */ (c.datos.tarifas || []).filter(t => !t.anulado && t.desde && (!sig || t.desde < sig.inicio)).slice().sort((a, b) => String(a.desde).localeCompare(String(b.desde))).forEach(t => ponT(t.desde < ini ? ini : t.desde, Number(t.monto))); }); if (!tarifas.length) tarifas.push({ desde: ini0, monto: Number(c0.datos.c.renta) || 0 });
     g.ini0 = ini0; g.sub = sub;
     const base = { placa: g.placa, conductor: nombreBonito(d.nombre), dni: d.dni, tel: (cl.datos.celActual && cl.datos.celActual.cel) || d.cel, /* celular actualizado en la flota (16 dic) */ inicio: ini0, ...(sub && ini0 > c0.inicio ? { antig: c0.inicio, papel: c0.codigo } : {}), tarifas, libre: d.libre === 'sab' ? 'sab' : 'dom', nac: d.nac || null, contratos: g.ctrs.map(c => c.codigo), ctrVence: cl.fin, terminado: cl.estado === 'terminado' ? cl.terminado : null, garContrato: Number(c0.datos.c.garantia) || 0 };
@@ -662,7 +662,8 @@ function sincronizarFlota() {
   (T.vehiculos || []).filter(v => v.activo !== false && v.conductor && !st.unidades.some(u => u.placa === v.placa && !u.fin && normF(u.conductor) === normF(v.conductor)) && !FLOTA.pendCambio.some(p => p.nueva.placa === v.placa)).forEach(v => FLOTA.sinContrato.push({ placa: v.placa, conductor: v.conductor }));
   // Papeletas → deuda extra del conductor (solo si el responsable es el conductor de esa cuenta en esa fecha)
   const regs = T.registros || [];
-  const cuentaEn = (placa, dia) => st.unidades.find(u => u.placa === placa && u.inicio <= dia && (!u.fin || dia <= u.fin));
+  // paso 5: un contrato en papel empieza a cobrarse el día que se registró, pero sus papeletas de antes (desde el inicio del papel) también son suyas
+  const cuentaEn = (placa, dia) => st.unidades.find(u => u.placa === placa && u.inicio <= dia && (!u.fin || dia <= u.fin)) || st.unidades.find(u => u.placa === placa && u.antig && u.papel && u.antig <= dia && dia < u.inicio);
   // Papeleta CORREGIDA en la flota (15 dic: el original queda "Corregido" y hay uno nuevo): la deuda sigue al registro nuevo, no se anula ni se crea otra (así lo abonado no se pierde)
   regs.filter(r => r.tipo === 'papeleta' && r.datos && r.datos.anulado && r.datos.anulado.reemplazo).forEach(r => { const nuevo = r.datos.anulado.reemplazo, m = st.movs.find(x => x.flota === r.id && !x.anulado);
     if (!m || st.movs.some(x => x.flota === nuevo && !x.anulado)) return; m.flota = nuevo; (m.hist = m.hist || []).push({ cuando: ahora(), por: 'Flota (automático)', tipo: 'Corrección', motivo: 'La papeleta se corrigió en la flota: ' + (r.datos.anulado.motivo || ''), antes: '', despues: '' }); });
@@ -725,6 +726,20 @@ function sincronizarFlota() {
     const falta = r2(tot - usado - entrega); u.garTraida = usado || undefined;
     if (falta > 0.004) { st.movs.push({ id: nuevoId(), uid: u.id, tipo: 'cargo', cat: 'garantia', monto: falta, detalle: `Garantía de ${S(tot)}: ${usado ? S(usado) + ' de su garantía anterior + ' : ''}entregó ${S(entrega)} al firmar`, fecha: g.ini0, plan: 'unico', flota: k, registrado: ahora(), por: 'Flota (automático)' });
       log('Garantía por completar (flota)', `${u.placa} ${u.conductor}: falta ${S(falta)}`, u.id); } });
+  // Paso 5 (17 dic): "Deuda al arranque" del contrato en papel → una deuda por línea (renta atrasada se paga primero, como renta). Las líneas se corrigen o anulan
+  // en la flota (con motivo): aquí la deuda sigue esos cambios con su historial; nunca se borra. Si la oficina anuló la deuda en Cobranzas, no se vuelve a crear.
+  const ARR_CAT = { renta: 'otro', danos: 'choque', prestamo: 'prestamo', otros: 'otro' }, ARR_NOM = { renta: 'Renta atrasada', danos: 'Daños', prestamo: 'Préstamo', otros: 'Deuda' };
+  grupos.forEach(g => { const c0 = g.ctrs[0], A = g.sub && c0.datos.arranque; const u = A && st.unidades.find(x => x.id === g.uid); if (!u) return;
+    (A.lineas || []).forEach(L => { const k = 'da:' + c0.id + ':' + L.id, m = st.movs.find(x => x.flota === k), monto = r2(Number(L.monto) || 0);
+      const det = `${ARR_NOM[L.concepto] || 'Deuda'} anterior al sistema (contrato en papel ${c0.codigo})${L.nota ? ': ' + L.nota : ''}`, fR = diaCobrableAntes(u, g.ini0);
+      if (L.anulado) { if (m && !m.anulado) { m.anulado = { motivo: 'Se anuló en la flota (deuda al arranque): ' + (L.anulado.motivo || ''), por: 'Flota (automático)', cuando: ahora() }; log('Deuda al arranque (flota)', `${u.placa}: ${ARR_NOM[L.concepto]} anulada`, u.id); } return; }
+      if (!(monto > 0)) return;
+      if (!m) { const renta = L.concepto === 'renta';
+        st.movs.push({ id: nuevoId(), uid: u.id, tipo: 'cargo', cat: ARR_CAT[L.concepto] || 'otro', monto, detalle: det, fecha: renta ? fR : (diaCobrableAntes(u, g.ini0) || g.ini0), plan: renta ? 'fijo' : 'unico', ...(renta ? { recargo: monto, desde: fR, rentaIni: true } : {}), flota: k, registrado: ahora(), por: 'Flota (automático)' });
+        log('Deuda al arranque (flota)', `${u.placa} ${u.conductor}: ${ARR_NOM[L.concepto]} ${S(monto)}`, u.id); return; }
+      if (m.anulado) return;
+      if (r2(m.monto) !== monto || m.detalle !== det) { (m.hist = m.hist || []).push({ cuando: ahora(), por: 'Flota (automático)', tipo: 'Corrección', motivo: 'Se corrigió en la flota (deuda al arranque)', antes: S(m.monto), despues: S(monto) }); m.monto = monto; m.detalle = det; if (m.rentaIni && m.plan === 'fijo') m.recargo = monto; }
+      if (m.rentaIni && m.desde !== fR) { m.desde = m.fecha = fR; } }); }); // cambió "desde cuándo cobra": la renta atrasada se mueve al día cobrable anterior
   // Mantenimientos de los últimos 15 días → aviso para registrar la unidad parada (decide la oficina)
   // D (16 dic, decidido): un CHOQUE registrado en la flota (Incidencias) avisa en Cobranzas para decidir si se cobra al conductor (una sola vez)
   regs.filter(r => r.tipo === 'incidente' && r.datos && r.datos.anulado && r.datos.anulado.reemplazo).forEach(r => { const n = r.datos.anulado.reemplazo; if (st.flotaHechos['i:' + r.id] && !st.flotaHechos['i:' + n]) st.flotaHechos['i:' + n] = st.flotaHechos['i:' + r.id]; const m = st.movs.find(x => x.flota === r.id && !x.anulado); if (m && !st.movs.some(x => x.flota === n && !x.anulado)) m.flota = n; }); // incidente corregido: lo decidido sigue al registro nuevo
