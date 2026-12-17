@@ -1505,17 +1505,20 @@ function CobranzasModulo({ toast }) {
     const cargar = async () => {
       try {
         const email = (await sb.auth.getUser()).data.user.email;
-        const [cts, vs, cob, paps] = await Promise.all([
+        const [cts, vs, cob, paps, flotaRegs] = await Promise.all([
           leerTodo(() => sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,created_at,datos,terminado,firma_fecha:firma_arrendatario->>fecha').in('estado', ['firmado', 'terminado']).order('created_at')),
           leerTodo(() => sb.from('vehiculos').select('placa,conductor,telefono,activo').order('placa')),
           leerTodo(() => sb.from('cobranzas').select('id,datos').order('id')),
-          leerTodo(() => sb.from('registros').select('id,placa,tipo,fecha,conductor,datos').eq('tipo', 'papeleta').order('fecha'))]); // paso 4b (17 dic): papeletas → deuda de la parte del conductor
+          leerTodo(() => sb.from('registros').select('id,placa,tipo,fecha,conductor,datos').eq('tipo', 'papeleta').order('fecha')), // paso 4b (17 dic): papeletas → deuda de la parte del conductor
+          // paso 4c (17 dic): choques, devoluciones y mantenimientos, solo los datos que usa Cobranzas (sin fotos ni firmas, para no cargar de más)
+          leerTodo(() => sb.from('registros').select('id,placa,tipo,fecha,conductor,modo:datos->>modo,anulado:datos->anulado,items:datos->checklist->items,estadoFisico:datos->>estadoFisico,nota:datos->>nota,tipoIncidente:datos->>tipoIncidente,descripcion:datos->>descripcion,responsable:datos->responsable,pieza:datos->>pieza,taller:datos->>taller,docKey:datos->>docKey,estado:datos->>estado').in('tipo', ['entrega', 'incidente', 'mantenimiento']).order('fecha')).catch(() => leerTodo(() => sb.from('registros').select('id,placa,tipo,fecha,conductor,datos').in('tipo', ['entrega', 'incidente', 'mantenimiento']).order('fecha')))]);
+        const avisos = flotaRegs.map(r => r.datos ? r : { id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, conductor: r.conductor, datos: Object.fromEntries(Object.entries({ modo: r.modo, anulado: r.anulado, checklist: r.items ? { items: r.items } : null, estadoFisico: r.estadoFisico, nota: r.nota, tipoIncidente: r.tipoIncidente, descripcion: r.descripcion, responsable: r.responsable, pieza: r.pieza, taller: r.taller, docKey: r.docKey, estado: r.estado }).filter(([, v]) => v != null)) });
         const ctr = {}; cob.filter(r => String(r.id).startsWith('ctr:')).forEach(r => { ctr[r.id.slice(4)] = r.datos || {}; });
         const contratos = cts.map(c => { const x = ctr[c.id] || {}; const d = c.datos || {}; const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
           return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}) } }; });
         const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
         const base = {}; filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
-        const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: paps, cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: false }, alCambiar: [] };
+        const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [] };
         // Guarda en la base solo lo que cambió (una fila por registro). Si falla (sin internet), avisa y reintenta solo.
         const enviar = async () => {
           if (corriendo) { pend = true; return; } corriendo = true; pend = false;

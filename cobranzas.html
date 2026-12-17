@@ -617,6 +617,9 @@ function preguntaDup(u, key, det, monto) { const h = st.flotaHechos['dup:' + key
   FLOTA.dupDanos.push({ key, uid: u.id, placa: u.placa, det, choque: c.detalle, fechaChoque: c.fecha }); return true; }
 // Parte de la papeleta que asume el conductor (17 dic): reparto 'pajor' = 0, 'compartida' = lo escrito, si no el monto; si se pagó a la entidad con otro monto y se eligió ajustar, en la misma proporción
 function parteCond(x) { const m = Number(x.monto) || 0, rp = x.reparto, pe = x.pagoEntidad; let p = rp && rp.modo === 'pajor' ? 0 : rp && rp.modo === 'compartida' ? Number(rp.conductor) || 0 : m; if (pe && pe.ajustar && m > 0) p = p * Number(pe.monto) / m; return r2(p); }
+// 17 dic (hallado en la prueba del paso 4c): si hay un choque de ese conductor sin responder ("¿Se le cobra?"), los daños de la devolución
+// o del término del contrato esperan la respuesta; así, si se cobra, luego se pregunta "¿es el mismo golpe?" y no se cobra dos veces.
+function choqueSinResponder(u) { return (FUS.t.registros || []).some(r => r.tipo === 'incidente' && r.datos && !r.datos.anulado && /choque/i.test(r.datos.tipoIncidente || '') && diff(HOY, diaDe(r.fecha)) <= 30 && !st.flotaHechos['i:' + r.id] && !st.movs.some(m => m.flota === r.id) && !(r.datos.responsable && r.datos.responsable.tipo && r.datos.responsable.tipo !== 'conductor') && st.unidades.some(x => x.id === u.id && x.placa === r.placa && x.inicio <= diaDe(r.fecha) && (!x.fin || diaDe(r.fecha) <= x.fin))); }
 function sincronizarFlota() {
   if (!FUS) return;
   const T = FUS.t; st.mapa = st.mapa || {}; st.flotaHechos = st.flotaHechos || {};
@@ -694,6 +697,7 @@ function sincronizarFlota() {
     const u = cuentaEn(r.placa, dia) || cuentaEn(r.placa, addD(dia, -1)); if (!u) return;
     const yaT = st.movs.find(m => m.uid === u.id && m.flota === 'td:' + u.id && !m.anulado); // ya se anotaron daños al terminar el contrato: no se duplica
     if (yaT) { yaT.flota2 = r.id; yaT.detalle += ` · acta de devolución: ${x.estadoFisico || ''}${obs.length ? ', observado: ' + obs.join(', ') : ''}`; log('Acta de devolución (flota)', `${r.placa}: se sumó a los daños ya anotados`, u.id); return; }
+    if (choqueSinResponder(u)) return;
     if (preguntaDup(u, r.id, `Daños al devolver la unidad (checklist del ${fC(dia)}): ${x.estadoFisico || ''}${obs.length ? ' · observado: ' + obs.join(', ') : ''}`, null)) return;
     st.movs.push({ id: nuevoId(), uid: u.id, tipo: 'cargo', cat: 'choque', monto: 0, porValorar: true, actaDev: true, detalle: `Daños al devolver la unidad (acta de la flota): ${x.estadoFisico || ''}${obs.length ? ' · observado: ' + obs.join(', ') : ''}${x.nota ? ' · ' + x.nota : ''}`, fecha: dia, plan: 'unico', flota: r.id, registrado: ahora(), por: 'Flota (automático)' }); log('Acta de devolución (flota)', `${r.placa}: daños por valorar`, u.id); });
   // Daños anotados al terminar el contrato → deuda extra del conductor (se une a la del acta si ya existe)
@@ -703,6 +707,7 @@ function sincronizarFlota() {
     if (m) { m.flota2 = 'td:' + u.id; m.detalle += ` · al terminar el contrato: ${D.detalle}`;
       if (D.modo === 'monto' && m.porValorar) { (m.hist = m.hist || []).push({ cuando: ahora(), por: 'Flota (automático)', tipo: 'Monto registrado', motivo: 'Monto anotado al terminar el contrato en la flota', antes: 'monto por definir', despues: S(D.monto) }); delete m.porValorar; m.monto = r2(D.monto); m.plan = 'unico'; }
       log('Daños (flota)', `${u.placa}: se unió a los daños del acta`, u.id); return; }
+    if (choqueSinResponder(u)) { delete st.flotaHechos['td:' + u.id]; return; }
     if (preguntaDup(u, 'td:' + u.id, `Daños al dejar la unidad (${T.motivo}): ${D.detalle}`, D.modo === 'monto' ? r2(D.monto) : null)) return;
     st.movs.push({ id: nuevoId(), uid: u.id, tipo: 'cargo', cat, monto: D.modo === 'monto' ? r2(D.monto) : 0, ...(D.modo === 'valorar' ? { porValorar: true } : {}), detalle: `Daños al dejar la unidad (contrato terminado: ${T.motivo}): ${D.detalle}`, fecha: T.fecha, plan: 'unico', flota: 'td:' + u.id, registrado: ahora(), por: 'Flota (automático)' });
     log('Daños (flota)', `${u.placa} ${u.conductor}: ${D.modo === 'monto' ? S(D.monto) : 'por valorar'}`, u.id); });
@@ -728,7 +733,7 @@ function sincronizarFlota() {
     if (x.responsable && x.responsable.tipo && x.responsable.tipo !== 'conductor') return; // responsable que no es el conductor: no es deuda suya
     FLOTA.choques.push({ id: r.id, uid: u.id, placa: r.placa, fecha: dia, t: `${x.tipoIncidente}${x.descripcion ? ' · ' + x.descripcion : ''}` }); });
   regs.filter(r => r.datos && r.datos.anulado && r.datos.anulado.reemplazo && st.flotaHechos['m:' + r.id]).forEach(r => st.flotaHechos['m:' + r.datos.anulado.reemplazo] = 1); // mantenimiento corregido: si ya se atendió el aviso, no vuelve a salir
-  regs.filter(r => r.tipo === 'mantenimiento' && !(r.datos && r.datos.anulado) && diff(HOY, diaDe(r.fecha)) <= 15).forEach(r => { const dia = diaDe(r.fecha), u = cuentaEn(r.placa, dia); if (!u || st.flotaHechos['m:' + r.id]) return;
+  regs.filter(r => r.tipo === 'mantenimiento' && !(r.datos && r.datos.anulado) && !(r.datos && r.datos.docKey) && !['pendiente', 'rechazado'].includes(r.datos && r.datos.estado) && diff(HOY, diaDe(r.fecha)) <= 15) /* 17 dic: renovaciones de documentos y presupuestos sin aprobar no dan aviso */.forEach(r => { const dia = diaDe(r.fecha), u = cuentaEn(r.placa, dia); if (!u || st.flotaHechos['m:' + r.id]) return;
     if (st.movs.some(m => m.uid === u.id && m.tipo === 'parada' && !m.anulado && m.desde <= dia && (!m.hasta || m.hasta >= dia))) return;
     FLOTA.mant.push({ id: r.id, uid: u.id, placa: r.placa, fecha: dia, t: `${(r.datos && r.datos.pieza) || 'Mantenimiento'}${r.datos && r.datos.taller ? ' · ' + r.datos.taller : ''}` }); });
   arreglarRentaIni();
