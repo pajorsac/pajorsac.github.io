@@ -2273,6 +2273,13 @@
                                 return;
                             }
                             setEstado('guardando');
+                            const cfgN = cambian.find(r => r.id === 'cfg');
+                            if (cfgN) {
+                                const { data: cs } = await sb.from('cobranzas').select('datos').eq('id', 'cfg').maybeSingle();
+                                const rs = cs && cs.datos && Number(cs.datos.recibo);
+                                if (rs > (Number(cfgN.datos.recibo) || 0))
+                                    cfgN.datos = { ...cfgN.datos, recibo: rs };
+                            } // 4e: el número de recibo nunca retrocede si otra persona registró pagos
                             for (let i = 0; i < cambian.length; i += 200) {
                                 const lote = cambian.slice(i, i + 200).map(r => ({ id: r.id, datos: r.datos, por: email, actualizado: ahora }));
                                 const { error } = await sb.from('cobranzas').upsert(lote);
