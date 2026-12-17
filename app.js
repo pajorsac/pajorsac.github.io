@@ -148,10 +148,40 @@
     const diasTxt = n => `${n} ${n === 1 ? 'día' : 'días'}`;
     /* Texto corto de lo que falta para un mantenimiento: por km o por tiempo, lo que ocurra primero */
     const compTxt = c => c.porTiempo ? (c.diasT < 0 ? `vencido hace ${diasTxt(-c.diasT)}` : c.diasT === 0 ? 'vence hoy' : `faltan ${diasTxt(c.diasT)}`) : c.restante == null ? 'sin control' : c.restante < 0 ? `vencido ${fmt(-c.restante)} km` : `faltan ${fmt(c.restante)} km`;
-    const RT_REGLA = { particular: { anios: 4, txt: 'cada año' }, servicio: { anios: 3, txt: 'cada 6 meses' } };
+    const RT_REGLA = { particular: { anios: 4, meses: 12, txt: 'cada año' }, servicio: { anios: 3, meses: 6, txt: 'cada 6 meses' } };
     const reglaRT = uso => RT_REGLA[uso === 'servicio' ? 'servicio' : 'particular'];
     const rtNoAplica = (anio, uso) => { const pr = primeraRT({ anio, uso }); return pr && new Date().getFullYear() < pr ? pr : null; };
     const primeraRT = v => { const a = Number(v && v.anio); return a > 1950 ? a + reglaRT(v.uso).anios : null; };
+    /* 17 dic 2026: la casilla "No aplica" de la revisión técnica se marca sola si aún no le toca, pero se puede desmarcar (unidad que ya la pasó antes).
+       Con la fecha en que pasó la revisión, el vencimiento se calcula según el uso: servicio +6 meses, particular +1 año (se puede cambiar a mano). */
+    const esFechaISO = x => /^\d{4}-\d{2}-\d{2}$/.test(x || '');
+    const venceRT = (paso, uso) => { if (!esFechaISO(paso))
+        return ''; const [y, m, d] = paso.split('-').map(Number); const ult = new Date(y, m - 1 + reglaRT(uso).meses + 1, 0).getDate(); return fechaISO(new Date(y, m - 1 + reglaRT(uso).meses, Math.min(d, ult))); };
+    const citvFinal = f => rtNoAplica(f.anio, f.uso) && !f.rtManual ? 'NA' : f.citv;
+    function CampoRT({ f, setF, etiqueta }) {
+        const pr = primeraRT({ anio: f.anio, uso: f.uso });
+        const auto = !!rtNoAplica(f.anio, f.uso);
+        const na = auto ? !f.rtManual : f.citv === 'NA';
+        const regla = reglaRT(f.uso);
+        useEffect(() => { if (f.rtPaso) {
+            const nv = venceRT(f.rtPaso, f.uso);
+            if (nv !== f.citv)
+                setF(x => ({ ...x, citv: nv }));
+        } }, [f.uso]); // eslint-disable-line
+        const marcar = on => setF(x => auto ? { ...x, rtManual: !on, citv: on ? '' : (x.citv === 'NA' ? '' : x.citv), rtPaso: on ? '' : x.rtPaso } : { ...x, citv: on ? 'NA' : '', rtPaso: '' });
+        return React.createElement("div", { className: "sm:col-span-2 rounded-xl border border-slate-200 p-3 space-y-2", "aria-label": "Revisi\u00F3n t\u00E9cnica" },
+            React.createElement("div", { className: "flex items-center justify-between gap-2 flex-wrap" },
+                React.createElement("span", { className: "text-sm font-semibold text-slate-700" }, etiqueta),
+                React.createElement("label", { className: "shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]" },
+                    React.createElement("input", { type: "checkbox", className: "w-5 h-5", checked: na, onChange: e => marcar(e.target.checked) }),
+                    "No aplica")),
+            pr && React.createElement("p", { className: "text-xs text-slate-600" }, auto ? (na ? `Se marcó sola: su primera revisión técnica es en ${pr}. Si ya la pasó, desmarque «No aplica» y registre la fecha.` : `Según el año, la primera sería en ${pr}, pero se registra porque ya la pasó.`) : `Primera revisión técnica: ${pr}; luego ${regla.txt}.`),
+            !na && React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Pas\u00F3 la revisi\u00F3n el (opcional)", hint: `Calcula el vencimiento: ${f.uso === 'servicio' ? '6 meses después (servicio)' : '1 año después (particular)'}.` },
+                    React.createElement("input", { type: "date", value: f.rtPaso || '', onChange: e => { const paso = e.target.value; setF(x => ({ ...x, rtPaso: paso, ...(paso ? { citv: venceRT(paso, x.uso) } : {}) })); }, className: inputCls })),
+                React.createElement(Field, { label: "Vence", hint: f.rtPaso ? 'Calculado. Si el certificado dice otra fecha, cámbiela.' : undefined },
+                    React.createElement("input", { type: "date", value: f.citv === 'NA' ? '' : (f.citv || ''), onChange: e => setF(x => ({ ...x, citv: e.target.value })), className: inputCls }))));
+    }
     const normPlaca = s => { let p = (s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (p.length === 6)
         p = p.slice(0, 3) + '-' + p.slice(3); return p; };
     const diasDesde = t => Math.round((startOfDay(Date.now()) - startOfDay(t)) / DAY);
@@ -550,7 +580,7 @@
         const docs = DOCS.map(([key, nombre, corto]) => {
             const f = v.docs && v.docs[key];
             const pr = key === 'citv' ? primeraRT(v) : null;
-            if (pr && new Date(now).getFullYear() < pr)
+            if (pr && new Date(now).getFullYear() < pr && !esFechaISO(f))
                 return { key, nombre, corto, fecha: null, dias: null, na: true, auto: true, primeraRT: pr, estado: 'verde' };
             if (pr && (!f || f === 'NA')) {
                 const anioHoy = new Date(now).getFullYear();
@@ -3223,15 +3253,15 @@
                                 React.createElement(FileText, { className: "w-5 h-5 text-[#a87a1c]" }),
                                 "Documentos del veh\u00EDculo"),
                             React.createElement("div", { className: "bg-white rounded-2xl border-2 border-slate-200 divide-y divide-slate-200" },
-                                a.docs.filter(d => !d.na).map(d => (React.createElement("div", { key: d.key, className: "flex items-center gap-3 p-3" },
+                                a.docs.filter(d => !d.na || d.auto).map(d => (React.createElement("div", { key: d.key, className: "flex items-center gap-3 p-3" },
                                     (() => { const I = DOC_ICON[d.key] || FileText; return React.createElement("span", { className: `w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[d.estado].card} ${COLORS[d.estado].icon} border` },
                                         React.createElement(I, { className: "w-5 h-5" })); })(),
                                     (() => {
-                                        const pill = React.createElement(Pill, { estado: d.estado }, d.pendienteRT ? (d.estado === 'ambar' ? 'Le toca este año' : 'Pendiente') : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`);
+                                        const pill = React.createElement(Pill, { estado: d.estado }, d.auto ? 'Aún no le toca' : d.pendienteRT ? (d.estado === 'ambar' ? 'Le toca este año' : 'Pendiente') : d.dias == null ? 'Sin dato' : d.dias < 0 ? `Vencido hace ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : `${d.dias} días`);
                                         return React.createElement(React.Fragment, null,
                                             React.createElement("div", { className: "flex-1 min-w-0" },
                                                 React.createElement("p", { className: "font-semibold leading-tight" }, d.nombre),
-                                                React.createElement("p", { className: "text-xs text-slate-600" }, d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT} (según el cronograma de su placa)` : d.fecha ? React.createElement(React.Fragment, null,
+                                                React.createElement("p", { className: "text-xs text-slate-600" }, d.auto ? `Primera revisión técnica: ${d.primeraRT}, según el año. Si ya la pasó, use «Registrar».` : d.pendienteRT ? `Primera revisión técnica: ${d.primeraRT} (según el cronograma de su placa)` : d.fecha ? React.createElement(React.Fragment, null,
                                                     "Vence ",
                                                     React.createElement("span", { className: "nowrap" }, fCorta(d.fecha))) : 'Sin fecha registrada'),
                                                 DOC_ARCHIVO[d.key] && d.fecha && (() => { const ar = archivoDoc(db.records, v.placa, d.key); return ar && ar.docArchivo.vence === (v.docs || {})[d.key] ? React.createElement("a", { href: ar.docArchivo.url, target: "_blank", rel: "noopener", className: "text-xs font-semibold text-emerald-700 underline inline-flex items-center gap-1" },
@@ -3245,9 +3275,9 @@
                                                 React.createElement("div", { className: "mt-1 sm:hidden" }, pill)),
                                             React.createElement("span", { className: "hidden sm:inline-flex" }, pill));
                                     })(),
-                                    React.createElement("button", { onClick: () => setRenovar(d), "aria-label": 'Actualizar ' + d.nombre, className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
+                                    React.createElement("button", { onClick: () => setRenovar(d), "aria-label": (d.auto ? 'Registrar ' : 'Actualizar ') + d.nombre, className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
                                         React.createElement(RefreshCw, { className: "w-4 h-4 text-[#a87a1c]" }),
-                                        "Actualizar")))),
+                                        d.auto ? 'Registrar' : 'Actualizar')))),
                                 a.docs.every(d => d.na) && React.createElement("p", { className: "p-3 text-sm text-slate-600" }, "Ning\u00FAn documento aplica todav\u00EDa a esta unidad."))),
                         a.alertaRend && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900" },
                             React.createElement("p", { className: "font-bold flex items-center gap-2" },
@@ -6542,6 +6572,7 @@
         const [err, setErr] = useState('');
         const [corr, setCorr] = useState(false);
         const [motivo, setMotivo] = useState('');
+        const [pasoRT, setPasoRT] = useState('');
         const pieza = (CATEGORIAS['Documentos/Carrocería/Auxilio'].find(x => x[0] === d.key) || [d.key, d.nombre])[1];
         const subirActual = async () => {
             if (paso)
@@ -6600,7 +6631,7 @@
                 }
                 setBusy(false);
             }
-            onSave({ ...(docArchivo ? { docArchivo, docEmision: emision } : {}), id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, descripcion: actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento', estado: 'registrado' });
+            onSave({ ...(docArchivo ? { docArchivo, docEmision: emision } : {}), id: uid(), tipo: 'mantenimiento', placa: v.placa, conductor: v.conductor, fecha: new Date().toISOString(), km: v.kmActual, categoria: 'Documentos/Carrocería/Auxilio', pieza, piezaKey: null, posicion: '', costo: Number(costo) || 0, taller: lugar.trim(), foto, frecuencia: null, docKey: d.key, docFecha: fecha, ...(d.key === 'citv' && pasoRT ? { docRevision: pasoRT } : {}), descripcion: (d.key === 'citv' && pasoRT ? `Pasó la revisión el ${fCorta(pasoRT + 'T12:00')} · ` : '') + (actual ? `Vencía el ${fCorta(actual + 'T12:00')}` : 'Primer registro de este documento'), estado: 'registrado' });
         };
         return (React.createElement(Sheet, { title: `${corr ? 'Corregir' : 'Actualizar'} ${d.nombre} · ${v.placa}`, onClose: onClose, icon: RefreshCw }, modo === 'subir' && !corr ? React.createElement(React.Fragment, null,
             React.createElement("p", { className: "text-sm text-slate-600" },
@@ -6640,6 +6671,9 @@
                     "Vencimiento actual: ",
                     React.createElement("b", null, fCorta(actual + 'T12:00')),
                     ".") : 'Aún no tiene fecha registrada.'),
+            d.key === 'citv' && React.createElement(Field, { label: "Pas\u00F3 la revisi\u00F3n el (opcional)", hint: `Calcula el vencimiento: ${v.uso === 'servicio' ? '6 meses después (servicio)' : '1 año después (particular)'}.` },
+                React.createElement("input", { type: "date", value: pasoRT, max: dayKey(Date.now()), onChange: e => { setPasoRT(e.target.value); if (e.target.value)
+                        setFecha(venceRT(e.target.value, v.uso)); setErr(''); }, className: inputCls })),
             React.createElement(Field, { label: "Nueva fecha de vencimiento", hint: d.key === 'citv' ? `Esta unidad es de uso ${v.uso === 'servicio' ? 'servicio: la revisión técnica es cada 6 meses' : 'particular: la revisión técnica es cada año'}.` : undefined },
                 React.createElement("input", { type: "date", value: fecha, onChange: e => setFecha(e.target.value), className: inputCls })),
             React.createElement("div", { className: "grid grid-cols-2 gap-3" },
@@ -6831,6 +6865,8 @@
     const docError = tipo => tipo === 'dni' ? 'El DNI debe tener 8 dígitos.' : `El número de ${DOC_CORTO[tipo] === 'Pasaporte' ? 'pasaporte' : DOC_CORTO[tipo]} debe tener de 6 a 12 letras o números.`;
     const docEtiqueta = c => `${DOC_CORTO[tipoDocDe(c)]} ${c.dni}`;
     const mismoDoc = (a, b) => String(a == null ? '' : a).toUpperCase().replace(/[^A-Z0-9]/g, '') === String(b == null ? '' : b).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (typeof window !== 'undefined')
+        window.__pruebaRT = { venceRT: (...a) => venceRT(...a) };
     if (typeof window !== 'undefined')
         window.__pruebaCorte = { corte: (...a) => corteParaInicio(...a), plazoTxt: (...a) => plazoCorteTxt(...a), fin: c => fechaISO(finDeContrato(c)), sexto: c => clausulasContrato(datosTexto({ u: {}, arr: { tipo: 'empresa', nombre: 'X', doc: '1' }, c, km: 1 })).find(x => x[0] === 'SEXTO')[1] };
     if (typeof window !== 'undefined')
@@ -9294,7 +9330,7 @@
         const [rNueva, setRNueva] = useState('');
         const [rDesde, setRDesde] = useState(fechaISO(new Date()));
         const [rMotivo, setRMotivo] = useState('');
-        const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])) });
+        const [f, setF] = useState({ marca: v.marca, modelo: v.modelo, anio: String(v.anio || ''), color: v.color || '', propietario: v.propietario || '', tarjeta: v.tarjeta || '', conductor: v.conductor, telefono: v.telefono || '', diaRevision: v.diaRevision == null ? '' : String(v.diaRevision), uso: v.uso || 'particular', km: String(v.kmActual), ...Object.fromEntries(DOC_KEYS.map(k => [k, (v.docs || {})[k] || ''])), rtManual: esFechaISO((v.docs || {}).citv), rtPaso: '' });
         const [comps, setComps] = useState(Object.entries(v.componentes || {}).map(([key, c]) => ({ key, nombre: c.nombre, frecuencia: c.frecuencia ? String(c.frecuencia) : '', tN: c.tiempo && c.tiempo.n ? String(c.tiempo.n) : '', tU: c.tiempo && c.tiempo.u ? c.tiempo.u : 'meses', ultimoKm: String(c.ultimoKm), ultimaFecha: c.ultimaFecha })));
         const [motivo, setMotivo] = useState('');
         const [err, setErr] = useState('');
@@ -9334,7 +9370,9 @@
             if (comps.some(c => (!(Number(c.frecuencia) > 0) && !(Number(c.tN) > 0)) || c.ultimoKm === ''))
                 return setErr('Cada componente necesita una frecuencia en km o en tiempo, y su último KM.');
             const componentes = Object.fromEntries(comps.map(c => { const o = v.componentes[c.key]; const cambioKm = Number(c.ultimoKm) !== o.ultimoKm; return [c.key, { nombre: c.nombre, frecuencia: Number(c.frecuencia) || 0, ...(Number(c.tN) > 0 ? { tiempo: { n: Number(c.tN), u: c.tU } } : {}), ultimoKm: Number(c.ultimoKm), ultimaFecha: cambioKm ? new Date().toISOString() : c.ultimaFecha }]; }));
-            const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]]));
+            if (rtNoAplica(f.anio, f.uso) && f.rtManual && !esFechaISO(f.citv))
+                return setErr('Revisión técnica: escriba cuándo vence (o cuándo la pasó), o marque «No aplica».');
+            const docs = Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' ? citvFinal(f) : f[k]]));
             const patch = { uso: f.uso, marca: f.marca.trim(), modelo: f.modelo.trim(), anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: f.conductor.trim(), telefono: f.telefono.trim(), diaRevision: f.diaRevision === '' ? '' : Number(f.diaRevision), kmActual: kmN, docs, componentes };
             const cambios = [];
             if (patch.conductor !== v.conductor)
@@ -9459,7 +9497,8 @@
                     [1, 2, 3, 4, 5, 6, 0].map(d => React.createElement("option", { key: d, value: d }, DIAS_SEM[d])))),
             React.createElement("div", null,
                 React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-2" }, "Vencimiento de documentos"),
-                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? primeraRT({ anio: f.anio, uso: f.uso }) : null; const auto = k === 'citv' && !!rtNoAplica(f.anio, f.uso); const na = auto || f[k] === 'NA'; return React.createElement(Field, { key: k, label: n, hint: k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego ${reglaRT(f.uso).txt}.`) : undefined },
+                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { if (k === 'citv')
+                    return React.createElement(CampoRT, { key: k, f: f, setF: setF, etiqueta: n }); const pr = null; const auto = k === 'citv' && !!rtNoAplica(f.anio, f.uso); const na = auto || f[k] === 'NA'; return React.createElement(Field, { key: k, label: n, hint: k === 'citv' && pr ? (auto ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : `Primera revisión técnica: ${pr}; luego ${reglaRT(f.uso).txt}.`) : undefined },
                     React.createElement("div", { className: "flex items-center gap-2" },
                         React.createElement("input", { type: "date", value: na ? '' : f[k], disabled: na, onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' }),
                         React.createElement("label", { className: "shrink-0 text-xs font-semibold text-slate-600 inline-flex items-center gap-1 min-h-[44px]" },
@@ -9674,9 +9713,11 @@
                 if (dup)
                     return setErr(dup);
             }
+            if (rtNoAplica(f.anio, f.uso) && f.rtManual && !esFechaISO(f.citv))
+                return setErr('Revisión técnica: escriba cuándo vence (o cuándo la pasó), o marque «No aplica».');
             const km = Number(f.km);
             const hoy = new Date().toISOString();
-            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' && rtNoAplica(f.anio, f.uso) ? 'NA' : f[k]])), uso: f.uso,
+            onSave({ placa, marca: f.marca, modelo: f.modelo, anio: Number(f.anio) || '', color: f.color.trim(), propietario: f.propietario.trim(), tarjeta: f.tarjeta.trim(), conductor: '', telefono: '', diaRevision: '', kmActual: km, ...(f.motor.trim() || f.serie.trim() ? { ficha: { motor: f.motor.trim().toUpperCase(), serie: f.serie.trim().toUpperCase() } } : {}), docs: Object.fromEntries(DOC_KEYS.map(k => [k, k === 'citv' ? citvFinal(f) : f[k]])), uso: f.uso,
                 // 15 dic 2026: sin controles de ejemplo (antes se creaban 5 como "recién cambiados" con datos falsos); se agregan con el primer mantenimiento o desde Editar
                 componentes: {} });
         };
@@ -9710,7 +9751,8 @@
                 React.createElement("select", { value: f.uso, onChange: set('uso'), className: inputCls },
                     React.createElement("option", { value: "particular" }, "Particular"),
                     React.createElement("option", { value: "servicio" }, "Servicio (taxi, carga, etc.)"))),
-            React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { const pr = k === 'citv' ? rtNoAplica(f.anio, f.uso) : null; return React.createElement(Field, { key: k, label: n + ' vence', hint: pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined },
+            React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, DOCS.map(([k, n]) => { if (k === 'citv')
+                return React.createElement(CampoRT, { key: k, f: f, setF: setF, etiqueta: n }); const pr = null; return React.createElement(Field, { key: k, label: n + ' vence', hint: pr ? `No aplica automáticamente: su primera revisión técnica es en ${pr}.` : undefined },
                 React.createElement("input", { type: "date", value: pr ? '' : f[k], disabled: !!pr, onChange: set(k), className: inputCls + ' disabled:bg-slate-100 disabled:text-slate-400' })); })),
             React.createElement("p", { className: "text-xs text-slate-500" }, "El alta cuenta como primera revisi\u00F3n. Los 5 componentes se crean con sus frecuencias est\u00E1ndar desde el KM actual; aj\u00FAstelos con Editar veh\u00EDculo."),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
