@@ -320,9 +320,9 @@ function lineaConductores(placa, periodos, records) {
       else segs.push(sg);
     });
   recs.filter(r => r.tipo === 'asignacion' && r.desde).forEach(r => {
-    const sg = { persona: 'n:' + norm(r.conductor), conductor: r.conductor, desde: iniDia(r.desde), hasta: r.hasta ? finDia(r.hasta) : null, contratos: [], fuente: 'manual', nota: r.nota, id: r.id };
+    const sg = { persona: 'n:' + norm(r.conductor), conductor: r.conductor, desde: iniDia(r.desde), hasta: r.hasta ? finDia(r.hasta) : null, contratos: [], fuente: 'manual', nota: r.nota, id: r.id, recIds: [r.id], ...(r.garantia != null ? { garantia: r.garantia } : {}) };
     const mismo = segs.find(x => norm(x.conductor) === norm(sg.conductor) && sg.desde <= x.hasta + DIA_MS + 1 && (sg.hasta == null || sg.hasta >= x.desde - DIA_MS - 1));
-    if (mismo) { mismo.desde = Math.min(mismo.desde, sg.desde); if (sg.hasta != null) mismo.hasta = Math.max(mismo.hasta, sg.hasta); mismo.manual = true; } else segs.push(sg);
+    if (mismo) { mismo.desde = Math.min(mismo.desde, sg.desde); if (sg.hasta != null) mismo.hasta = Math.max(mismo.hasta, sg.hasta); mismo.manual = true; mismo.recIds = [...(mismo.recIds || []), r.id]; if (r.garantia != null && mismo.garantia == null) mismo.garantia = r.garantia; } else segs.push(sg);
   });
   segs.sort((a, b) => a.desde - b.desde);
   // las actas fijan la hora exacta del cambio
@@ -354,6 +354,21 @@ function responsableEn(segs, t, records, placa) {
 }
 const segTxt = sg => `${fCorta(sg.desde)}${sg.horaIni ? ' ' + hhmm(sg.desde) : ''} → ${sg.hasta === Infinity ? 'a la fecha' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}`;
 const segBase = sg => sg.contratos.length ? 'contrato ' + sg.contratos.join(' + ') : 'periodo registrado a mano';
+// Vigencia de conductores (17 dic 2026): por periodo, días, garantía (del contrato o del periodo a mano) y papeletas, como el Excel de vigencia
+const segDias = sg => Math.max(1, Math.round((iniDia(diaLima(Math.min(sg.hasta, Date.now()))) - iniDia(diaLima(sg.desde))) / DIA_MS) + 1); // días manejados hasta hoy
+function vigenciaDe(placa, db, contratos) {
+  const segs = lineaConductores(placa, db.periodos, db.records);
+  const paps = db.records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'papeleta');
+  return segs.map(sg => {
+    const ct = (contratos || []).filter(c => c.placa === placa && sg.contratos.includes(c.codigo)).sort((x, y) => String(x.inicio).localeCompare(String(y.inicio))).pop() || null;
+    const c = ct && ct.datos && ct.datos.c;
+    const gar = c && c.garantia != null ? { acordada: Number(c.garantia) || 0, entregada: garImpresa(c), fuente: 'contrato ' + ct.codigo } : sg.garantia != null ? { acordada: Number(sg.garantia) || 0, entregada: Number(sg.garantia) || 0, fuente: 'periodo registrado a mano' } : null;
+    const pp = paps.filter(r => { const t = new Date(r.fecha).getTime(); return norm(r.conductor) === norm(sg.conductor) && t >= sg.desde && t <= sg.hasta; });
+    const pend = pp.filter(r => r.estadoPapeleta === 'Pendiente de pago');
+    return { sg, ct, gar, pp, pend, dias: segDias(sg) };
+  });
+}
+const garTxt = g => !g ? 'Sin dato de garantía' : g.entregada < g.acordada ? `${soles(g.acordada)} acordada · ${soles(g.entregada)} entregada` : soles(g.acordada);
 
 /* ---------- anular registros (solo Gerencia) ---------- */
 const mantAplicado = r => r.tipo === 'mantenimiento' && !r.anulado && r.estado !== 'pendiente' && r.estado !== 'rechazado';
@@ -548,7 +563,7 @@ function detalle(r) {
   if (r.tipo === 'incidente') return `${r.tipoIncidente} · ${r.descripcion}`;
   if (r.tipo === 'entrega') return `${r.modo === 'devolucion' ? `${r.conductor} devolvió la unidad` : `${r.conductorAnterior ? r.conductorAnterior + ' → ' : ''}${r.entregaA}`}${r.contrato ? ' · contrato ' + r.contrato : ''}${r.sinContrato ? ' · sin contrato en la app: ' + r.sinContrato : ''} · ${fmt(r.km)} km · Tanque ${r.combustibleNivel} · ${r.estadoFisico}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'alta') return `Alta con ${fmt(r.km)} km`;
-  if (r.tipo === 'asignacion') return `${r.conductor} · desde ${fCorta(r.desde + 'T12:00')}${r.hasta ? ' hasta ' + fCorta(r.hasta + 'T12:00') : ' (sin fecha de fin)'}${r.nota ? ' · ' + r.nota : ''}`;
+  if (r.tipo === 'asignacion') return `${r.conductor} · desde ${fCorta(r.desde + 'T12:00')}${r.hasta ? ' hasta ' + fCorta(r.hasta + 'T12:00') : ' (sin fecha de fin)'}${r.garantia != null ? ' · garantía ' + soles(r.garantia) : ''}${r.nota ? ' · ' + r.nota : ''}`;
   if (r.tipo === 'ajuste') return r.descripcion;
   return '';
 }
@@ -571,7 +586,7 @@ const XC = { negro: 'FF000000', oro: 'FFE3B54A', gris: 'FFF4F4F5', borde: 'FFD4D
 const F = { km: '#,##0" km"', num: '#,##0', sol: '"S/ "#,##0.00', fecha: 'dd/mm/yyyy', fh: 'dd/mm/yyyy hh:mm', pct: '0%' };
 const ESTADO_TXT = { verde: 'Al día', ambar: 'Atención', rojo: 'Crítico' };
 
-async function crearExcel(db, data) {
+async function crearExcel(db, data, contratos) {
   const ExcelJS = await cargarExcelJS();
   const wb = new ExcelJS.Workbook(); wb.creator = 'Pajor SAC'; wb.created = new Date();
   const png = await logoPNG(); const logoId = png ? wb.addImage({ base64: png.url, extension: 'png' }) : null;
@@ -631,13 +646,14 @@ async function crearExcel(db, data) {
     ['Revisión del conductor', 'Cada revisión presencial: nivel de gasolina y gas, monto de combustible (informativo), papeletas, limpieza interior y exterior y observaciones. Filtre por conductor, año o mes para evaluar en el tiempo. Debajo, los avisos de cada conductor (carro sucio, gasolina baja, exceso de KM o incidentes seguidos).'],
     ['Mantenimiento', 'Cada pieza de cada vehículo: frecuencia por km y/o por tiempo, último cambio, cuándo toca el próximo y cuánto falta. Ordenado de lo más urgente a lo menos urgente. Al final de cada placa salen también las piezas cambiadas que no tienen frecuencia (último cambio, sin aviso de próximo).'],
     ['Documentos', 'SOAT, revisión técnica, revisión anual de gas y certificación de cilindro de cada unidad, ordenados por fecha de vencimiento. No se listan los que no aplican.'],
+    ['Vigencia de conductores', 'Quién manejó cada unidad y cuándo: placa, conductor, desde, hasta, días, garantía (acordada y entregada) y papeletas de ese periodo. Sale de los contratos, los periodos registrados a mano y las actas de entrega y devolución.'],
     ['Gasto mensual', 'Lo gastado por placa y por mes: mantenimiento, combustible y papeletas. La última fila suma solo las filas visibles, así que puede filtrar por mes o por placa.'],
     ['Combustible', 'Cada carga de combustible con galones, monto, precio por galón y rendimiento (km por galón).'],
     ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
     ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
   ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
-  g.getCell(14, 1).font = { bold: true, size: 12 };
-  for (let r = 5; r <= 13; r++) g.getRow(r).height = 34;
+  g.getCell(15, 1).font = { bold: true, size: 12 };
+  for (let r = 5; r <= 14; r++) g.getRow(r).height = 34;
   // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
   const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
   hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST,
@@ -696,6 +712,14 @@ async function crearExcel(db, data) {
   hoja('Documentos', 'Vencimiento de documentos', 'Ámbar: vence en menos de 15 días · Rojo: vencido o sin fecha · No se listan los documentos que no aplican', [
     { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Documento', w: 26 }, { h: 'Vence', w: 13, fmt: F.fecha }, { h: 'Días restantes', w: 11, num: 1 }, { h: 'Estado', w: 14 },
   ], docs.sort((x, y) => (x.d.dias ?? -1e9) - (y.d.dias ?? -1e9)).map(({ v, d }) => ({ v: [v.placa, `${v.marca} ${v.modelo}`, d.nombre, d.na ? null : xdia(v.docs && v.docs[d.key]), d.dias, d.pendienteRT ? 'Primera RT ' + d.primeraRT : d.na ? 'No aplica' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.dias === 0 ? 'Vence hoy' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente'], p: { 4: d.estado, 5: d.estado } })));
+
+  // Vigencia de conductores (17 dic 2026): como el Excel de vigencia de antes de la app
+  const vig = [];
+  orden.forEach(({ v }) => vigenciaDe(v.placa, db, contratos).forEach(f => vig.push({ v, f })));
+  hoja('Vigencia de conductores', 'Vigencia de conductores', 'Una fila por periodo, por placa y fecha · garantía según el contrato (o el periodo registrado a mano) · vacío = sin dato', [
+    { h: 'Placa', w: 11, fija: 1 }, { h: 'Conductor', w: 30 }, { h: 'Desde', w: 13, fmt: F.fecha }, { h: 'Hasta', w: 13, fmt: F.fecha }, { h: 'Estado', w: 15 }, { h: 'Días', w: 8, num: 1 }, { h: 'Garantía acordada', w: 13, num: 1, fmt: F.sol }, { h: 'Garantía entregada', w: 13, num: 1, fmt: F.sol }, { h: 'Origen', w: 34, wrap: 1 }, { h: 'Papeletas', w: 10, num: 1 }, { h: 'Papeletas pendientes', w: 11, num: 1 }, { h: 'Monto pendiente', w: 13, num: 1, fmt: F.sol },
+  ], vig.map(({ v, f }) => { const { sg, gar, pp, pend } = f; const sigue = Date.now() >= sg.desde && Date.now() <= sg.hasta; return { v: [v.placa, sg.conductor, xd(startOfDay(sg.desde)), sg.hasta === Infinity ? null : xd(startOfDay(sg.hasta)), sigue ? 'Maneja ahora' : 'Terminó', f.dias, gar ? gar.acordada : null, gar ? gar.entregada : null, segBase(sg) + (sg.manual && sg.contratos.length ? ' + periodo a mano' : ''), pp.length, pend.length, pend.reduce((a, r) => a + (Number(r.monto) || 0), 0)],
+    p: { 4: sigue ? 'verde' : null, 7: gar && gar.entregada < gar.acordada ? 'ambar' : null, 10: pend.length ? 'rojo' : null } }; }), [11]);
 
   const gm = [];
   orden.forEach(({ v, a }) => Object.keys(a.meses).sort().forEach(k => gm.push({ v, k, m: a.meses[k] })));
@@ -1615,7 +1639,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
   const excel = async () => {
     if (busy) return; setBusy(true);
     try {
-      const buf = await crearExcel(db, data); const nombre = `Pajor_Reporte_Flota_${dayKey(Date.now())}.xlsx`;
+      const buf = await crearExcel(db, data, contratos); const nombre = `Pajor_Reporte_Flota_${dayKey(Date.now())}.xlsx`;
       if (downloadsNS) await downloadsNS.save({ filename: nombre, data: buf }); else guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       toast('Reporte Excel listo');
     } catch (e) {
@@ -2034,6 +2058,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const [pedirTerminar, setPedirTerminar] = useState(false); const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
   // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
   const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
+  const ctActual = useMemo(() => { if (!v) return null; const hoy = fechaISO(new Date()); return (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0] || null; }, [v, contratos]);
   const bajo = useBajo(190);
   if (!v) return null;
   const close = () => setModal(null);
@@ -2114,6 +2139,15 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
                 <button onClick={() => setRenovar(d)} aria-label={(d.auto ? 'Registrar ' : 'Actualizar ') + d.nombre} className="shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition"><RefreshCw className="w-4 h-4 text-[#a87a1c]" />{d.auto ? 'Registrar' : 'Actualizar'}</button>
               </div>
             ))}
+            {(() => { const ct = ctActual; if (!ct && !v.conductor) return null; // 17 dic 2026: vencimiento del contrato junto a los documentos
+              const dias = ct && esISO(ct.fin) ? Math.round((iniDia(ct.fin) - iniDia(fechaISO(new Date()))) / DIA_MS) : null; const est = !ct ? 'ambar' : dias == null ? 'ambar' : dias < 0 ? 'rojo' : dias <= 15 ? 'ambar' : 'verde';
+              const pill = <Pill estado={est}>{!ct ? 'Sin contrato' : dias == null ? 'Sin dato' : dias < 0 ? `Vencido hace ${-dias} d` : dias === 0 ? 'Vence hoy' : `${dias} días`}</Pill>;
+              return <div data-t="doc-contrato" className="flex items-center gap-3 p-3">
+                <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[est].card} ${COLORS[est].icon} border`}><PenLine className="w-5 h-5" /></span>
+                <div className="flex-1 min-w-0"><p className="font-semibold leading-tight">Contrato del conductor</p><p className="text-xs text-slate-600">{ct ? <>{ct.conductor || v.conductor} · {ct.codigo}{esISO(ct.fin) ? <> · vence <span className="nowrap">{fCorta(ct.fin + 'T12:00')}</span></> : ''}</> : `${v.conductor}: sin contrato firmado en la app`}</p><div className="mt-1 sm:hidden">{pill}</div></div>
+                <span className="hidden sm:inline-flex">{pill}</span>
+                {esGer && <button onClick={() => cambiarVtab('contrato')} aria-label="Ver contrato" className="shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition"><FileText className="w-4 h-4 text-[#a87a1c]" />{ct ? 'Ver' : 'Registrar'}</button>}
+              </div>; })()}
             {a.docs.every(d => d.na) && <p className="p-3 text-sm text-slate-600">Ningún documento aplica todavía a esta unidad.</p>}
           </div>
         </section>
@@ -2150,7 +2184,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </div>
         </div>}
         {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} onResponsable={r => setModal({ responsable: r })} onPagoEnt={(r, modo) => setModal({ pagoEnt: r, modo })} extra={r => r.tipo === 'entrega' && r.checklist && !r.anulado ? <EntregaExtras r={r} v={v} online={online} toast={toast} onVideo={() => setModal({ video: r })} /> : null} />}
-        {vtab === 'conductores' && <ConductoresTab v={v} db={db} esGer={esGer} onGuardar={rec => { api.addRecord(rec); toast('Periodo guardado'); }} />}
+        {vtab === 'conductores' && <ConductoresTab v={v} db={db} esGer={esGer} contratos={contratos} onGuardar={rec => { api.addRecord(rec); toast('Periodo guardado'); }} onPapeleta={sg => setModal({ papPeriodo: sg })} onCorregir={r => setModal({ corregir: r })} />}
         {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} records={db.records} onActa={ini => setModal({ entrega: ini })} abrirTerminar={pedirTerminar} onTerminarAbierto={() => setPedirTerminar(false)} abrirAnterior={pedirAnterior} onAnteriorAbierto={() => setPedirAnterior(false)} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <PeriodosChart periodos={a.periodos} />
@@ -2162,6 +2196,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
       {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
+      {modal && modal.papPeriodo && <CombForm v={v} a={a} db={db} tabInicial="pap" periodo={modal.papPeriodo} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} ctVigente={modal.entrega.terminar ? null : ctVigente}
         onIrTerminar={() => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }} onClose={close} onSave={(rec, patch) => {
         const T = modal.entrega.terminar;
@@ -2184,6 +2219,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {modal && modal.corregir && (() => { const rc = modal.corregir; const ok = (nuevo, motivo) => { api.corregirRegistro(rc, nuevo, motivo); if (nuevo.tipo === 'lectura' && nuevo.rv && nuevo.rv.papeletas === 'tiene' && !(rc.rv && rc.rv.papeletas === 'tiene')) { setModal('pap'); toast('Corrección guardada. Ahora registre la papeleta.'); } else { close(); toast('Corrección guardada'); } };
         return rc.tipo === 'lectura' ? <LecturaForm v={v} db={db} rec={rc} toast={toast} onClose={close} onSave={ok} />
           : rc.tipo === 'mantenimiento' ? <MantForm v={v} rec={rc} onClose={close} onSave={ok} />
+          : rc.tipo === 'asignacion' ? <PeriodoForm v={v} segs={lineaConductores(v.placa, db.periodos, db.records.filter(r => r.id !== rc.id))} rec={rc} onClose={close} onSave={ok} />
           : <CombForm v={v} a={a} db={db} rec={rc} onClose={close} onSave={ok} />; })()}
       {modal === 'editar' && <EditForm v={v} ctPlaca={(contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= fechaISO(new Date())).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0] || null} recargarContratos={recargarContratos} toast={toast} onClose={close} onSave={(patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }} onDelete={retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }} onCorregirPlaca={async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); }} />}
     </div>
@@ -2326,32 +2362,41 @@ function Historial({ a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, e
   );
 }
 
-function ConductoresTab({ v, db, esGer, onGuardar }) {
-  const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+function ConductoresTab({ v, db, esGer, contratos, onGuardar, onPapeleta, onCorregir }) {
+  const filas = useMemo(() => vigenciaDe(v.placa, db, contratos), [v.placa, db.periodos, db.records, contratos]);
+  const segs = filas.map(f => f.sg);
   const ahora = Date.now();
   const cubre = segs.find(s => ahora >= s.desde && ahora <= s.hasta);
   const sinPeriodo = v.conductor && !(cubre && norm(cubre.conductor) === norm(v.conductor));
   const [form, setForm] = useState(null);
-  const paps = db.records.filter(r => r.placa === v.placa && !r.anulado && r.tipo === 'papeleta');
-  const papsDe = sg => paps.filter(r => norm(r.conductor) === norm(sg.conductor) && new Date(r.fecha).getTime() >= sg.desde && new Date(r.fecha).getTime() <= sg.hasta);
+  const recDe = sg => (sg.recIds || []).map(id => db.records.find(r => r.id === id && !r.anulado)).filter(Boolean);
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display font-extrabold text-lg flex items-center gap-2"><Users className="w-5 h-5 text-[#a87a1c]" />Quién manejó esta unidad</h3>
         {esGer && <button onClick={() => setForm({})} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar periodo anterior</button>}
       </div>
-      <p className="text-sm text-slate-600">Se arma con los contratos (las renovaciones sin días de por medio cuentan como un solo periodo), los periodos registrados a mano y la hora de las actas de entrega y devolución. Con esto la app sabe a quién asignar cada papeleta.</p>
+      <p className="text-sm text-slate-600">Se arma con los contratos (las renovaciones sin días de por medio cuentan como un solo periodo), los periodos registrados a mano y la hora de las actas de entrega y devolución. Con esto la app sabe a quién asignar cada papeleta. La lista de todas las unidades está en el reporte Excel, hoja «Vigencia de conductores».</p>
       {sinPeriodo && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
         <p><b>{v.conductor}</b> figura como conductor actual, pero no tiene contrato en la app ni periodo registrado. Sus papeletas no se podrán asignar solas.</p>
         {esGer ? <button onClick={() => setForm({ conductor: v.conductor })} className="mt-2 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold">Indicar desde cuándo maneja</button> : <p className="mt-1">Gerencia debe registrar su contrato o desde cuándo maneja.</p>}
       </div>}
       {segs.length === 0 && !sinPeriodo && <p className="text-slate-500 text-center py-6">Sin conductores registrados para esta unidad.</p>}
-      <div className="space-y-2">{segs.slice().reverse().map((sg, i) => { const pp = papsDe(sg); const pend = pp.filter(r => r.estadoPapeleta === 'Pendiente de pago'); const vig = ahora >= sg.desde && ahora <= sg.hasta;
-        return <div key={i} className={`rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+      <div className="space-y-2">{filas.slice().reverse().map(({ sg, gar, pp, pend, dias }, i) => { const vig = ahora >= sg.desde && ahora <= sg.hasta; const recs = recDe(sg);
+        return <div key={i} data-t="periodo" className={`rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
           <div className="flex flex-wrap items-center gap-2"><p className="font-semibold flex-1 min-w-[160px]">{sg.conductor}</p>{vig && <Pill estado="verde">Maneja ahora</Pill>}</div>
-          <p className="text-sm text-slate-700">{segTxt(sg)}</p>
-          <p className="text-xs text-slate-500">{segBase(sg)}{sg.manual && sg.contratos.length ? ' + periodo anterior registrado a mano' : ''}{sg.actaIni ? ' · acta de entrega' : ''}{sg.actaFin ? ' · acta de devolución' : ''}{sg.nota ? ' · ' + sg.nota : ''}</p>
-          {pp.length > 0 && <p className="text-sm mt-1">{pp.length} papeleta{pp.length === 1 ? '' : 's'}{pend.length ? <> · <b className="text-red-700">{pend.length} pendiente{pend.length === 1 ? '' : 's'} ({soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</b></> : ' · todas pagadas o en descargo'}</p>}
+          <dl className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-sm">
+            <div><dt className="text-xs text-slate-500">Desde</dt><dd className="font-semibold">{fCorta(sg.desde)}{sg.horaIni ? ' ' + hhmm(sg.desde) : ''}</dd></div>
+            <div><dt className="text-xs text-slate-500">Hasta</dt><dd className="font-semibold">{sg.hasta === Infinity ? 'Sigue manejando' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}</dd></div>
+            <div><dt className="text-xs text-slate-500">Días</dt><dd className="font-semibold">{dias}</dd></div>
+            <div><dt className="text-xs text-slate-500">Garantía</dt><dd className={`font-semibold ${gar ? (gar.entregada < gar.acordada ? 'text-amber-800' : '') : 'text-slate-500'}`}>{garTxt(gar)}</dd></div>
+          </dl>
+          <p className="text-xs text-slate-500 mt-1">{segBase(sg)}{sg.manual && sg.contratos.length ? ' + periodo anterior registrado a mano' : ''}{sg.actaIni ? ' · acta de entrega' : ''}{sg.actaFin ? ' · acta de devolución' : ''}{sg.nota ? ' · ' + sg.nota : ''}{gar ? ' · garantía según ' + gar.fuente : ''}</p>
+          <p className="text-sm mt-1">{pp.length ? <>{pp.length} papeleta{pp.length === 1 ? '' : 's'}{pend.length ? <> · <b className="text-red-700">{pend.length} pendiente{pend.length === 1 ? '' : 's'} ({soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</b></> : ' · todas pagadas o en descargo'}</> : <span className="text-slate-500">Sin papeletas en este periodo</span>}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button onClick={() => onPapeleta(sg)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Receipt className="w-4 h-4 text-[#a87a1c]" />Registrar papeleta de este periodo</button>
+            {esGer && recs.length > 0 && <button onClick={() => onCorregir(recs[0])} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><PenLine className="w-4 h-4 text-[#a87a1c]" />Corregir periodo</button>}
+          </div>
         </div>; })}</div>
       {form && <PeriodoForm v={v} segs={segs} inicial={form} onClose={() => setForm(null)} onSave={rec => { onGuardar(rec); setForm(null); }} />}
     </section>
@@ -2629,32 +2674,42 @@ function ResponsableForm({ v, db, rec, onClose, onSave }) {
   );
 }
 
-function PeriodoForm({ v, segs, inicial, onClose, onSave }) {
-  const [conductor, setConductor] = useState(inicial.conductor || ''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState(''); const [nota, setNota] = useState(''); const [err, setErr] = useState('');
+// rec = periodo a mano que se corrige (17 dic 2026: todo dato se puede corregir, con motivo)
+function PeriodoForm({ v, segs, inicial, rec, onClose, onSave }) {
+  const R = rec || inicial || {};
+  const [conductor, setConductor] = useState(R.conductor || ''); const [desde, setDesde] = useState(R.desde || ''); const [hasta, setHasta] = useState(R.hasta || ''); const [nota, setNota] = useState(R.nota || ''); const [err, setErr] = useState('');
+  const [garantia, setGarantia] = useState(R.garantia != null ? String(R.garantia) : ''); const [motivo, setMotivo] = useState('');
   const hoy = dayKey(new Date());
   const submit = () => {
     if (!conductor.trim()) return setErr('Escriba el nombre del conductor.');
     if (!desde) return setErr('Indique desde cuándo manejó (aunque sea aproximado).');
     if (desde > hoy || (hasta && hasta > hoy)) return setErr('Las fechas no pueden ser futuras.');
     if (hasta && hasta < desde) return setErr('La fecha final no puede ser anterior a la inicial.');
+    if (garantia !== '' && !(Number(garantia) >= 0)) return setErr('La garantía debe ser un monto (o déjela vacía si no sabe).');
     if (nota.trim().length < 4) return setErr('Escriba de dónde sale el dato (ej.: contrato en papel, recuerdo de Gerencia).');
     const a0 = iniDia(desde), a1 = hasta ? finDia(hasta) : Date.now();
     const cruce = segs.find(sg => norm(sg.conductor) !== norm(conductor) && a0 <= sg.hasta && a1 >= sg.desde && !sg.abierto);
     if (cruce) return setErr(`Se cruza con ${cruce.conductor} (${segTxt(cruce)}). Ajuste las fechas.`);
-    onSave({ id: uid(), tipo: 'asignacion', placa: v.placa, conductor: conductor.trim(), fecha: new Date(a0).toISOString(), desde, hasta: hasta || null, nota: nota.trim() });
+    const nuevo = { id: uid(), tipo: 'asignacion', placa: v.placa, conductor: conductor.trim(), fecha: new Date(a0).toISOString(), desde, hasta: hasta || null, ...(garantia !== '' ? { garantia: Number(garantia) } : {}), nota: nota.trim(), ...(rec ? { corrigeA: rec.id } : {}) };
+    if (!rec) return onSave(nuevo);
+    if (['conductor', 'desde', 'hasta', 'garantia', 'nota'].every(k => (rec[k] ?? null) === (nuevo[k] ?? null))) return setErr('No cambió ningún dato.');
+    if (motivo.trim().length < 4) return setErr('Escriba el motivo de la corrección.');
+    onSave(nuevo, motivo.trim());
   };
   return (
-    <Sheet title={`Periodo de conductor · ${v.placa}`} onClose={onClose} icon={Users}>
-      <p className="text-sm text-slate-600">Para quien manejó antes de tener contrato en la app. Si no sabe la fecha exacta, ponga la más aproximada y explíquelo en la nota.</p>
+    <Sheet title={`${rec ? 'Corregir periodo' : 'Periodo de conductor'} · ${v.placa}`} onClose={onClose} icon={Users}>
+      {rec ? <CorrigeCabecera rec={rec} /> : <p className="text-sm text-slate-600">Para quien manejó antes de tener contrato en la app. Si no sabe la fecha exacta, ponga la más aproximada y explíquelo en la nota.</p>}
       <Field label="Conductor"><input value={conductor} onChange={e => setConductor(e.target.value)} className={inputCls} placeholder="Nombre completo" /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Desde"><input type="date" value={desde} max={hoy} onChange={e => { setDesde(e.target.value); setErr(''); }} className={inputCls} /></Field>
         <Field label="Hasta (vacío = sigue)"><input type="date" value={hasta} max={hoy} onChange={e => { setHasta(e.target.value); setErr(''); }} className={inputCls} /></Field>
       </div>
+      <Field label="Garantía (S/) · opcional" hint="Lo que dio de garantía según su contrato en papel o lo registrado. Vacío = no se sabe."><input inputMode="decimal" value={garantia} onChange={e => { setGarantia(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }} className={inputCls} placeholder="Ej.: 1000" /></Field>
       <Field label="Nota (obligatoria)" hint="De dónde sale el dato."><input value={nota} onChange={e => { setNota(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: contrato en papel de enero 2026" /></Field>
+      {rec && <Field label="Motivo de la corrección (obligatorio)"><input value={motivo} onChange={e => { setMotivo(e.target.value); setErr(''); }} className={inputCls} placeholder="Ej.: la fecha de inicio estaba mal" /></Field>}
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />Guardar periodo</Btn>
-      <p className="text-xs text-slate-500">Si se equivoca, anúlelo desde el Historial y regístrelo de nuevo.</p>
+      <Btn className="w-full text-lg" onClick={submit}><Check className="w-5 h-5" />{rec ? 'Guardar corrección' : 'Guardar periodo'}</Btn>
+      {!rec && <p className="text-xs text-slate-500">Si se equivoca, use «Corregir periodo» en esta misma pestaña.</p>}
     </Sheet>
   );
 }
@@ -2699,7 +2754,7 @@ function HistItem({ r, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, ex
 const MOTIVOS_ANULAR = ['Registrado por error', 'Duplicado', 'Vehículo equivocado', 'Dato incorrecto'];
 // Corregir (15 dic 2026): el registro original queda tachado como "Corregido" (anulado con reemplazo) y se guarda uno nuevo con los datos buenos.
 const MOTIVOS_CORREGIR = ['Monto mal escrito', 'Fecha equivocada', 'KM mal escrito', 'Dato incorrecto'];
-const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey));
+const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente', 'asignacion'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey));
 const CAMPOS_COMP = ['fecha', 'km', 'nota', 'foto', 'revision', 'rv', 'categoria', 'pieza', 'piezaKey', 'posicion', 'costo', 'costoTipo', 'costoProducto', 'costoServicio', 'taller', 'frecuencia', 'tiempo', 'descripcion', 'estado', 'galones', 'soles', 'grifo', 'entidad', 'numero', 'monto', 'estadoPapeleta', 'tipoIncidente', 'conductor', 'reparto'];
 const sinCambios = (rec, nuevo) => CAMPOS_COMP.every(k => JSON.stringify(rec[k] ?? null) === JSON.stringify(nuevo[k] ?? null) || ((rec[k] ?? '') === '' && (nuevo[k] ?? '') === '') || (k === 'fecha' && toLocalInput(rec.fecha) === toLocalInput(nuevo.fecha)));
 const corregidoTxt = r => r.anulado && r.anulado.reemplazo ? 'Corregido' : 'Anulado';
@@ -3237,9 +3292,11 @@ function MantForm({ v, onClose, onSave, rec }) {
   );
 }
 
-function CombForm({ v, a, db, onClose, onSave, tabInicial, rec }) {
+// periodo (17 dic 2026): papeleta descubierta después, de un periodo pasado (pestaña Conductores): la fecha empieza dentro de ese periodo
+const fechaEnPeriodo = sg => { const fin = Math.min(Date.now(), sg.hasta === Infinity ? Date.now() : sg.hasta); let t = iniDia(diaLima(fin)) + 12 * 3600000; if (t > fin) t = fin - 60000; return Math.max(t, sg.desde); };
+function CombForm({ v, a, db, onClose, onSave, tabInicial, rec, periodo }) {
   const R = rec || {}; const nt = x => x == null ? '' : String(x);
-  const [tab, setTab] = useState(rec ? { combustible: 'comb', papeleta: 'pap', incidente: 'inc' }[rec.tipo] : tabInicial || 'comb'); const [err, setErr] = useState(''); const fechaIni = toLocalInput(rec ? rec.fecha : Date.now()); const [fecha, setFecha] = useState(fechaIni);
+  const [tab, setTab] = useState(rec ? { combustible: 'comb', papeleta: 'pap', incidente: 'inc' }[rec.tipo] : tabInicial || 'comb'); const [err, setErr] = useState(''); const fechaIni = toLocalInput(rec ? rec.fecha : periodo ? fechaEnPeriodo(periodo) : Date.now()); const [fecha, setFecha] = useState(fechaIni);
   const [km, setKm] = useState(String(rec && rec.km != null ? rec.km : v.kmActual)); const [gal, setGal] = useState(nt(R.galones)); const [sol, setSol] = useState(nt(R.soles)); const [grifo, setGrifo] = useState(R.grifo || '');
   const [monto, setMonto] = useState(nt(R.monto)); const [desc, setDesc] = useState(R.descripcion || ''); const [estP, setEstP] = useState(R.estadoPapeleta || 'Pendiente de pago');
   const [repModo, setRepModo] = useState((R.reparto && R.reparto.modo) || 'conductor'); const [repCond, setRepCond] = useState(R.reparto && R.reparto.modo === 'compartida' ? String(R.reparto.conductor) : '');
@@ -3294,7 +3351,9 @@ function CombForm({ v, a, db, onClose, onSave, tabInicial, rec }) {
   return (
     <Sheet title={`${rec ? 'Corregir ' + TIPO_LABEL[rec.tipo].toLowerCase() : 'Combustible e incidencias'} · ${v.placa}`} onClose={onClose} icon={Fuel}>
       {rec && <CorrigeCabecera rec={rec} />}
-      {!rec && <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+      {periodo && <div data-t="pap-periodo" className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3 text-sm text-sky-950"><p>Papeleta del periodo de <b>{periodo.conductor}</b>: {segTxt(periodo)}.</p><p className="mt-1">Cambie la fecha y hora a las que figuran en la papeleta.</p>
+        {!isNaN(t) && (t < periodo.desde || t > periodo.hasta) && <p className="mt-1 font-semibold text-amber-800">Esa fecha está fuera de este periodo: el responsable se calcula según la fecha (revíselo abajo).</p>}</div>}
+      {!rec && !periodo && <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
         {[['comb', 'Combustible'], ['pap', 'Papeleta'], ['inc', 'Incidente']].map(([k, l]) => <button key={k} onClick={() => { setTab(k); setErr(''); setDesc(''); }} className={`min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}`}>{l}</button>)}
       </div>}
       {tab === 'comb' && <>
