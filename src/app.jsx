@@ -1527,6 +1527,7 @@ function CobranzasModulo({ toast }) {
             const cambian = T.filter(r => base[r.id] !== JSON.stringify(r.datos)); const quitar = Object.keys(base).filter(id => !T.some(r => r.id === id) && !/^(mov|uni):/.test(id)); // pagos, deudas y cuentas nunca se borran (la base tampoco lo permite)
             setN(cambian.length + quitar.length); if (!cambian.length && !quitar.length) { setEstado('ok'); return; }
             setEstado('guardando');
+            const cfgN = cambian.find(r => r.id === 'cfg'); if (cfgN) { const { data: cs } = await sb.from('cobranzas').select('datos').eq('id', 'cfg').maybeSingle(); const rs = cs && cs.datos && Number(cs.datos.recibo); if (rs > (Number(cfgN.datos.recibo) || 0)) cfgN.datos = { ...cfgN.datos, recibo: rs }; } // 4e: el número de recibo nunca retrocede si otra persona registró pagos
             for (let i = 0; i < cambian.length; i += 200) { const lote = cambian.slice(i, i + 200).map(r => ({ id: r.id, datos: r.datos, por: email, actualizado: ahora }));
               const { error } = await sb.from('cobranzas').upsert(lote); if (error) throw error; lote.forEach(r => { base[r.id] = JSON.stringify(r.datos); }); }
             for (const id of quitar) { const { error } = await sb.from('cobranzas').delete().eq('id', id); if (error) throw error; delete base[id]; }
