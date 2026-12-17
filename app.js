@@ -670,6 +670,16 @@
             window.claude.use('downloads').then(d => { downloadsNS = d; }).catch(() => { });
     }
     catch (e) { }
+    // Papeletas (17 dic 2026, paso 4b): reparto entre conductor y Pajor, y pago a la entidad (estado "Pagada" solo con su registro)
+    const r2p = x => Math.round(Number(x) * 100) / 100;
+    const papParteBase = r => { const m = Number(r.monto) || 0, rp = r.reparto; return rp && rp.modo === 'pajor' ? 0 : rp && rp.modo === 'compartida' ? Number(rp.conductor) || 0 : m; };
+    const papParte = r => { const p = papParteBase(r), pe = r.pagoEntidad, m = Number(r.monto) || 0; return pe && pe.ajustar && m > 0 ? r2p(p * Number(pe.monto) / m) : p; };
+    const papRepTxt = r => { const rp = r.reparto; if (!rp)
+        return ''; if (rp.modo === 'pajor')
+        return 'la asume Pajor'; if (rp.modo === 'compartida')
+        return `conductor ${soles(Number(rp.conductor))} · Pajor ${soles(r2p((Number(r.monto) || 0) - Number(rp.conductor)))}`; return ''; };
+    const papPagoTxt = r => { const pe = r.pagoEntidad; if (!pe)
+        return ''; return `pagada a la entidad el ${fCorta(pe.fecha + 'T12:00')}: ${soles(pe.monto)} por ${pe.quien === 'pajor' ? 'Pajor' : (r.conductor || 'el responsable') + ' (directo)'}${pe.op ? ' · op. ' + pe.op : ''}${pe.ajustar && papParteBase(r) > 0 ? ` · parte del conductor ajustada a ${soles(papParte(r))}` : ''}`; };
     function detalle(r) {
         if (r.tipo === 'lectura')
             return `${r.revision !== false ? 'Revisión' : 'Lectura'} · ${fmt(r.km)} km${r.rv && rvTexto(r.rv) ? ' · ' + rvTexto(r.rv) : ''}${r.nota ? ' · ' + r.nota : ''}`;
@@ -678,7 +688,7 @@
         if (r.tipo === 'combustible')
             return `${r.galones} gal · ${soles(r.soles)} · ${fmt(r.km)} km${r.grifo ? ' · ' + r.grifo : ''}`;
         if (r.tipo === 'papeleta')
-            return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}`;
+            return `${r.entidad ? r.entidad + ' · ' : ''}${r.numero ? 'N.º ' + r.numero + ' · ' : ''}${soles(r.monto)} · ${r.descripcion} · ${r.estadoPapeleta}${r.responsable ? ' · responsable: ' + r.responsable.nombre + (r.responsable.tipo === 'mecanico' ? ' (mecánico)' : '') : ''}${papRepTxt(r) ? ' · ' + papRepTxt(r) : ''}${papPagoTxt(r) ? ' · ' + papPagoTxt(r) : ''}`;
         if (r.tipo === 'incidente')
             return `${r.tipoIncidente} · ${r.descripcion}`;
         if (r.tipo === 'entrega')
@@ -2223,11 +2233,12 @@
             const cargar = async () => {
                 try {
                     const email = (await sb.auth.getUser()).data.user.email;
-                    const [cts, vs, cob] = await Promise.all([
+                    const [cts, vs, cob, paps] = await Promise.all([
                         leerTodo(() => sb.from('contratos').select('id,placa,codigo,estado,inicio,fin,renueva,created_at,datos,terminado,firma_fecha:firma_arrendatario->>fecha').in('estado', ['firmado', 'terminado']).order('created_at')),
                         leerTodo(() => sb.from('vehiculos').select('placa,conductor,telefono,activo').order('placa')),
-                        leerTodo(() => sb.from('cobranzas').select('id,datos').order('id'))
-                    ]);
+                        leerTodo(() => sb.from('cobranzas').select('id,datos').order('id')),
+                        leerTodo(() => sb.from('registros').select('id,placa,tipo,fecha,conductor,datos').eq('tipo', 'papeleta').order('fecha'))
+                    ]); // paso 4b (17 dic): papeletas → deuda de la parte del conductor
                     const ctr = {};
                     cob.filter(r => String(r.id).startsWith('ctr:')).forEach(r => { ctr[r.id.slice(4)] = r.datos || {}; });
                     const contratos = cts.map(c => {
@@ -2239,7 +2250,7 @@
                     const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
                     const base = {};
                     filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
-                    const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: false }, alCambiar: [] };
+                    const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: paps, cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: false }, alCambiar: [] };
                     // Guarda en la base solo lo que cambió (una fila por registro). Si falla (sin internet), avisa y reintenta solo.
                     const enviar = async () => {
                         if (corriendo) {
@@ -3260,7 +3271,7 @@
                                 }))),
                         React.createElement(OtrosTrabajos, { v: v, a: a, onVerTodos: () => cambiarVtab('historial') }),
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
-                vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
+                vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), onPagoEnt: (r, modo) => setModal({ pagoEnt: r, modo }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); } }),
                 vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
@@ -3297,6 +3308,9 @@
                     delete fotos[vista]; api.editVehicle(v.placa, { fotos, conductor: v.conductor }); if (viejo && sb)
                     sb.storage.from('vehiculos').remove([viejo.p, viejo.t].filter(Boolean)).catch(() => { }); toast(obj ? 'Foto guardada' : 'Foto quitada'); } }),
             modal && modal.responsable && React.createElement(ResponsableForm, { v: v, db: db, rec: modal.responsable, onClose: close, onSave: (resp, motivo) => { api.setResponsable(modal.responsable, resp, motivo); close(); toast('Responsable: ' + resp.nombre); } }),
+            modal && modal.pagoEnt && (modal.modo === 'anular'
+                ? React.createElement(AnularPagoForm, { rec: modal.pagoEnt, onClose: close, onSave: motivo => { api.setPagoEntidad(modal.pagoEnt, null, motivo); close(); toast('Pago anulado: la papeleta vuelve a «Pendiente de pago»'); } })
+                : React.createElement(PagoEntidadForm, { rec: modal.pagoEnt, modo: modal.modo, onClose: close, onSave: (pago, motivo) => { api.setPagoEntidad(modal.pagoEnt, pago, motivo); close(); toast(modal.modo === 'corregir' ? 'Pago corregido' : 'Pago a la entidad registrado'); } })),
             modal && modal.anular && React.createElement(AnularForm, { v: v, db: db, rec: modal.anular, onClose: close, onSave: (motivo, elec) => { api.anularRegistro(modal.anular, motivo, elec); close(); toast('Registro anulado'); } }),
             modal && modal.corregir && (() => {
                 const rc = modal.corregir;
@@ -3510,7 +3524,7 @@
                                 React.createElement("td", { className: "text-right pl-2 font-bold nowrap" }, soles(m.total))));
                         }))))))));
     }
-    function Historial({ a, esGer, onAnular, onCorregir, onResponsable, extra }) {
+    function Historial({ a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra }) {
         const [tipo, setTipo] = useState('todo');
         const [pieza, setPieza] = useState('');
         const [desde, setDesde] = useState('');
@@ -3559,7 +3573,7 @@
                 hayFiltro && React.createElement("button", { onClick: () => { setTipo('todo'); setPieza(''); setDesde(''); setHasta(''); }, className: "text-[#a87a1c] font-semibold min-h-[44px] px-2" }, "Limpiar filtros")),
             React.createElement("div", { className: "space-y-2" },
                 lista.length === 0 && React.createElement("p", { className: "text-slate-500 text-center py-6" }, "Sin registros con estos filtros."),
-                lista.slice(0, n).map(r => React.createElement(HistItem, { key: r.id, r: r, esGer: esGer, onAnular: onAnular, onCorregir: onCorregir, onResponsable: onResponsable, extra: extra ? extra(r) : null })),
+                lista.slice(0, n).map(r => React.createElement(HistItem, { key: r.id, r: r, esGer: esGer, onAnular: onAnular, onCorregir: onCorregir, onResponsable: onResponsable, onPagoEnt: onPagoEnt, extra: extra ? extra(r) : null })),
                 lista.length > n && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setN(n + 40) },
                     "Ver ",
                     Math.min(40, lista.length - n),
@@ -4215,7 +4229,7 @@
                 "Guardar periodo"),
             React.createElement("p", { className: "text-xs text-slate-500" }, "Si se equivoca, an\u00FAlelo desde el Historial y reg\u00EDstrelo de nuevo.")));
     }
-    function HistItem({ r, esGer, onAnular, onCorregir, onResponsable, extra: extraUI }) {
+    function HistItem({ r, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra: extraUI }) {
         const [open, setOpen] = useState(false);
         const icons = { lectura: Gauge, mantenimiento: Wrench, combustible: Fuel, papeleta: Receipt, incidente: AlertTriangle, entrega: ArrowLeftRight, alta: Car, ajuste: Settings2 };
         const I = r.anulado ? Ban : icons[r.tipo] || FileText;
@@ -4260,6 +4274,16 @@
                     (r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onResponsable(r) },
                         React.createElement(Users, { className: "w-5 h-5" }),
                         "Cambiar responsable"),
+                    r.tipo === 'papeleta' && onPagoEnt && (!r.pagoEntidad ? React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onPagoEnt(r, 'nuevo') },
+                        React.createElement(Banknote, { className: "w-5 h-5" }),
+                        "Registrar pago a la entidad")
+                        : React.createElement(React.Fragment, null,
+                            React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onPagoEnt(r, 'corregir') },
+                                React.createElement(PenLine, { className: "w-5 h-5" }),
+                                "Corregir pago"),
+                            React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px] text-red-700", onClick: () => onPagoEnt(r, 'anular') },
+                                React.createElement(Ban, { className: "w-5 h-5" }),
+                                "Anular pago"))),
                     React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px] text-red-700", onClick: () => onAnular(r) },
                         React.createElement(Ban, { className: "w-5 h-5" }),
                         "Anular registro"))))));
@@ -4268,7 +4292,7 @@
     // Corregir (15 dic 2026): el registro original queda tachado como "Corregido" (anulado con reemplazo) y se guarda uno nuevo con los datos buenos.
     const MOTIVOS_CORREGIR = ['Monto mal escrito', 'Fecha equivocada', 'KM mal escrito', 'Dato incorrecto'];
     const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey));
-    const CAMPOS_COMP = ['fecha', 'km', 'nota', 'foto', 'revision', 'rv', 'categoria', 'pieza', 'piezaKey', 'posicion', 'costo', 'costoTipo', 'costoProducto', 'costoServicio', 'taller', 'frecuencia', 'tiempo', 'descripcion', 'estado', 'galones', 'soles', 'grifo', 'entidad', 'numero', 'monto', 'estadoPapeleta', 'tipoIncidente', 'conductor'];
+    const CAMPOS_COMP = ['fecha', 'km', 'nota', 'foto', 'revision', 'rv', 'categoria', 'pieza', 'piezaKey', 'posicion', 'costo', 'costoTipo', 'costoProducto', 'costoServicio', 'taller', 'frecuencia', 'tiempo', 'descripcion', 'estado', 'galones', 'soles', 'grifo', 'entidad', 'numero', 'monto', 'estadoPapeleta', 'tipoIncidente', 'conductor', 'reparto'];
     const sinCambios = (rec, nuevo) => CAMPOS_COMP.every(k => { var _a, _b, _c, _d; return JSON.stringify((_a = rec[k]) !== null && _a !== void 0 ? _a : null) === JSON.stringify((_b = nuevo[k]) !== null && _b !== void 0 ? _b : null) || (((_c = rec[k]) !== null && _c !== void 0 ? _c : '') === '' && ((_d = nuevo[k]) !== null && _d !== void 0 ? _d : '') === '') || (k === 'fecha' && toLocalInput(rec.fecha) === toLocalInput(nuevo.fecha)); });
     const corregidoTxt = r => r.anulado && r.anulado.reemplazo ? 'Corregido' : 'Anulado';
     function CorrigeCabecera({ rec }) {
@@ -4294,6 +4318,99 @@
         titulo,
         sub && React.createElement("span", { className: `block text-xs font-normal ${activo ? 'text-zinc-300' : 'text-slate-500'}` }, sub)));
     const compUlt = c => c ? `último cambio ${fCorta(c.ultimaFecha)} · ${fmt(c.ultimoKm)} km` : 'sin dato';
+    // Pago de la papeleta a la entidad (17 dic 2026): marca "Pagada", dice quién pagó y se puede corregir o anular con motivo.
+    function PagoEntidadForm({ rec, modo, onClose, onSave }) {
+        var _a;
+        const P = (modo === 'corregir' && rec.pagoEntidad) || {};
+        const hoy = dayKey(new Date()), minF = dayKey(rec.fecha);
+        const [fecha, setFecha] = useState(P.fecha || hoy);
+        const [monto, setMonto] = useState(P.monto != null ? String(P.monto) : String((_a = rec.monto) !== null && _a !== void 0 ? _a : ''));
+        const [quien, setQuien] = useState(P.quien || '');
+        const [op, setOp] = useState(P.op || '');
+        const [foto, setFoto] = useState(P.foto || null);
+        const [ajustar, setAjustar] = useState(P.ajustar === true ? 'si' : P.ajustar === false ? 'no' : '');
+        const [motivo, setMotivo] = useState('');
+        const [err, setErr] = useState('');
+        const esCond = !!(rec.responsable && rec.responsable.tipo === 'conductor');
+        const base = papParteBase(rec);
+        const m = Number(rec.monto) || 0, mp = Number(monto);
+        const preguntaAjuste = esCond && base > 0 && mp > 0 && m > 0 && Math.abs(mp - m) > 0.004;
+        const nuevaParte = preguntaAjuste ? r2p(base * mp / m) : base;
+        const submit = () => {
+            setErr('');
+            if (!fecha || fecha < minF || fecha > hoy)
+                return setErr(`La fecha del pago debe estar entre el ${fCorta(minF + 'T12:00')} (día de la papeleta) y hoy.`);
+            if (!(mp > 0))
+                return setErr('Escriba el monto pagado.');
+            if (!quien)
+                return setErr('Elija quién pagó.');
+            if (preguntaAjuste && !ajustar)
+                return setErr('Responda si la parte del conductor cambia en la misma proporción.');
+            const pago = { fecha, monto: r2p(mp), quien, ...(op.trim() ? { op: op.trim() } : {}), ...(foto ? { foto } : {}), ...(preguntaAjuste ? { ajustar: ajustar === 'si' } : {}) };
+            if (modo === 'corregir') {
+                const a = rec.pagoEntidad || {};
+                if (['fecha', 'monto', 'quien', 'op', 'foto', 'ajustar'].every(k => { var _a, _b; return JSON.stringify((_a = a[k]) !== null && _a !== void 0 ? _a : null) === JSON.stringify((_b = pago[k]) !== null && _b !== void 0 ? _b : null); }))
+                    return setErr('No cambió ningún dato.');
+                if (motivo.trim().length < 4)
+                    return setErr('Escriba el motivo de la corrección.');
+            }
+            onSave(pago, motivo.trim());
+        };
+        return (React.createElement(Sheet, { title: `${modo === 'corregir' ? 'Corregir pago' : 'Pago a la entidad'} · ${rec.placa}`, onClose: onClose, icon: Banknote },
+            React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 text-sm" },
+                React.createElement("p", { className: "font-semibold" },
+                    "Papeleta del ",
+                    fLarga(rec.fecha)),
+                React.createElement("p", { className: "text-slate-700" },
+                    rec.entidad ? rec.entidad + ' · ' : '',
+                    rec.numero ? 'N.º ' + rec.numero + ' · ' : '',
+                    soles(rec.monto),
+                    " \u00B7 ",
+                    rec.descripcion),
+                React.createElement("p", { className: "text-slate-600 mt-1" },
+                    "Responsable: ",
+                    React.createElement("b", null, rec.conductor || '—'),
+                    esCond ? ` · parte del conductor: ${soles(base)}` : '')),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Fecha del pago" },
+                    React.createElement("input", { type: "date", value: fecha, min: minF, max: hoy, onChange: e => { setFecha(e.target.value); setErr(''); }, className: inputCls })),
+                React.createElement(Field, { label: "Monto pagado (S/)" },
+                    React.createElement("input", { inputMode: "decimal", value: monto, onChange: e => { setMonto(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }, className: inputCls }))),
+            React.createElement("div", { className: "space-y-2" },
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "\u00BFQui\u00E9n pag\u00F3 a la entidad?"),
+                React.createElement(Opcion, { activo: quien === 'pajor', onClick: () => { setQuien('pajor'); setErr(''); }, titulo: "Pajor", sub: esCond && base > 0 ? `El conductor sigue debiendo su parte en Cobranzas` : 'La empresa pagó' }),
+                React.createElement(Opcion, { activo: quien === 'responsable', onClick: () => { setQuien('responsable'); setErr(''); }, titulo: `${rec.conductor || 'El responsable'} (responsable)`, sub: esCond ? 'Pagó directo a la entidad: su deuda de esta papeleta se cierra; si pagó más de su parte, la diferencia queda a su favor' : 'Pagó directo a la entidad' })),
+            preguntaAjuste && React.createElement("div", { className: "space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-3" },
+                React.createElement("span", { className: "block text-sm font-semibold text-amber-900" },
+                    "Se pag\u00F3 ",
+                    soles(mp),
+                    " y la papeleta era de ",
+                    soles(m),
+                    ". \u00BFLa parte del conductor cambia en la misma proporci\u00F3n?"),
+                React.createElement(Opcion, { activo: ajustar === 'si', onClick: () => { setAjustar('si'); setErr(''); }, titulo: `Sí: su parte pasa de ${soles(base)} a ${soles(nuevaParte)}` }),
+                React.createElement(Opcion, { activo: ajustar === 'no', onClick: () => { setAjustar('no'); setErr(''); }, titulo: `No: su parte sigue en ${soles(base)}` })),
+            React.createElement(Field, { label: "N.\u00BA de operaci\u00F3n (opcional)" },
+                React.createElement("input", { value: op, onChange: e => setOp(e.target.value), className: inputCls })),
+            React.createElement(PhotoInput, { label: "Foto del comprobante (opcional)", value: foto, onChange: setFoto }),
+            modo === 'corregir' && React.createElement(MotivoField, { value: motivo, onChange: x => { setMotivo(x); setErr(''); }, opciones: ['Monto mal escrito', 'Fecha equivocada', 'Pagó otra persona', 'Dato incorrecto'] }),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: submit },
+                React.createElement(Check, { className: "w-5 h-5" }),
+                modo === 'corregir' ? 'Guardar corrección' : 'Guardar pago')));
+    }
+    function AnularPagoForm({ rec, onClose, onSave }) {
+        const [motivo, setMotivo] = useState('');
+        const [err, setErr] = useState('');
+        return (React.createElement(Sheet, { title: `Anular pago · ${rec.placa}`, onClose: onClose, icon: Ban },
+            React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 text-sm" },
+                React.createElement("p", { className: "font-semibold" }, papPagoTxt(rec)),
+                React.createElement("p", { className: "text-slate-600 mt-1" }, "La papeleta vuelve a \u00ABPendiente de pago\u00BB. El pago anulado queda guardado en el registro.")),
+            React.createElement(MotivoField, { value: motivo, onChange: x => { setMotivo(x); setErr(''); }, opciones: ['Registrado por error', 'Papeleta equivocada', 'El pago no se hizo'] }),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", variant: "red", onClick: () => motivo.trim().length < 4 ? setErr('Escriba el motivo.') : onSave(motivo.trim()) },
+                React.createElement(Ban, { className: "w-5 h-5" }),
+                "Anular pago")));
+    }
     function AnularForm({ v, db, rec, onClose, onSave }) {
         const plan = useMemo(() => planAnular(v, db.records, rec), [v, db.records, rec]);
         const [motivo, setMotivo] = useState('');
@@ -5056,6 +5173,8 @@
         const [monto, setMonto] = useState(nt(R.monto));
         const [desc, setDesc] = useState(R.descripcion || '');
         const [estP, setEstP] = useState(R.estadoPapeleta || 'Pendiente de pago');
+        const [repModo, setRepModo] = useState((R.reparto && R.reparto.modo) || 'conductor');
+        const [repCond, setRepCond] = useState(R.reparto && R.reparto.modo === 'compartida' ? String(R.reparto.conductor) : '');
         const [tipoInc, setTipoInc] = useState(R.tipoIncidente || 'Choque leve');
         const [foto, setFoto] = useState(R.foto || null);
         const [motivo, setMotivo] = useState('');
@@ -5116,7 +5235,19 @@
                     return setErr('Elija la entidad que puso la papeleta.');
                 if (monto === '' || !desc.trim())
                     return setErr('Ingrese monto y descripción de la papeleta.');
-                return guardar({ ...base(), ...rsp, tipo: 'papeleta', entidad, ...(numero.trim() ? { numero: numero.trim().toUpperCase() } : {}), monto: Number(monto), descripcion: desc, estadoPapeleta: estP, foto });
+                const esCond = respFijo ? !!(rec.responsable && rec.responsable.tipo === 'conductor') : !!(elegido && elegido.tipo === 'conductor');
+                let reparto;
+                if (esCond && repModo === 'compartida') {
+                    const pc = r2p(repCond);
+                    if (!(pc > 0) || pc >= Number(monto))
+                        return setErr('En «Se comparte», la parte del conductor debe ser mayor que 0 y menor que el monto de la papeleta.');
+                    reparto = { modo: 'compartida', conductor: pc };
+                }
+                else if (esCond && repModo === 'pajor')
+                    reparto = { modo: 'pajor' };
+                const pagado = R.pagoEntidad ? { pagoEntidad: R.pagoEntidad } : {};
+                const anulados = R.pagosAnulados ? { pagosAnulados: R.pagosAnulados } : {};
+                return guardar({ ...base(), ...rsp, tipo: 'papeleta', entidad, ...(numero.trim() ? { numero: numero.trim().toUpperCase() } : {}), monto: Number(monto), descripcion: desc, estadoPapeleta: R.pagoEntidad ? 'Pagada' : estP, ...(reparto ? { reparto } : {}), ...pagado, ...anulados, foto });
             }
             if (!desc.trim())
                 return setErr('Describa el incidente.');
@@ -5159,8 +5290,14 @@
                     React.createElement("input", { inputMode: "decimal", value: monto, onChange: e => setMonto(e.target.value.replace(/[^\d.]/g, '')), className: inputCls })),
                 React.createElement(Field, { label: "Infracci\u00F3n / lugar" },
                     React.createElement("textarea", { value: desc, onChange: e => setDesc(e.target.value), rows: 2, className: inputCls + ' py-2', placeholder: "Ej. Exceso de velocidad \u2013 V\u00EDa Expresa" })),
-                React.createElement(Field, { label: "Estado" },
-                    React.createElement("select", { value: estP, onChange: e => setEstP(e.target.value), className: inputCls }, ['Pendiente de pago', 'Pagada', 'En descargo'].map(s => React.createElement("option", { key: s }, s))))),
+                R.pagoEntidad ? React.createElement("div", { className: "rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm" },
+                    React.createElement("span", { className: "block font-semibold text-slate-700" }, "Estado"),
+                    React.createElement("p", { className: "font-bold" }, "Pagada"),
+                    React.createElement("p", { className: "text-xs text-slate-600" },
+                        papPagoTxt(R),
+                        ". Para cambiar el pago use \u00ABCorregir pago\u00BB en el historial."))
+                    : React.createElement(Field, { label: "Estado", hint: "\u00ABPagada\u00BB se marca sola al usar \u00ABRegistrar pago a la entidad\u00BB en el historial." },
+                        React.createElement("select", { "data-t": "estado-pap", value: estP, onChange: e => setEstP(e.target.value), className: inputCls }, ['Pendiente de pago', 'En descargo', ...(R.estadoPapeleta === 'Pagada' ? ['Pagada'] : [])].map(s => React.createElement("option", { key: s }, s))))),
             tab === 'inc' && React.createElement(React.Fragment, null,
                 React.createElement(Field, { label: "Tipo de incidente" },
                     React.createElement("select", { value: tipoInc, onChange: e => setTipoInc(e.target.value), className: inputCls }, ['Choque leve', 'Pinchazo', 'Falla mecánica en ruta', 'Robo / asalto', 'Intervención policial', 'Otro'].map(s => React.createElement("option", { key: s }, s)))),
@@ -5201,6 +5338,11 @@
                 React.createElement("span", { className: "block font-semibold text-slate-700" }, "Responsable"),
                 React.createElement("p", { className: "font-display font-extrabold text-lg" }, rec.conductor || '—'),
                 React.createElement("p", { className: "text-xs text-slate-500" }, "Se conserva. Si cambia la fecha, se vuelve a calcular qui\u00E9n manejaba. Para cambiar solo el responsable use \u00ABCambiar responsable\u00BB.")),
+            tab === 'pap' && (respFijo ? rec.responsable && rec.responsable.tipo === 'conductor' : elegido && elegido.tipo === 'conductor') && React.createElement("div", { className: "space-y-2", "data-t": "reparto-pap" },
+                React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "\u00BFC\u00F3mo se reparte el pago?"),
+                [['conductor', 'Todo el conductor', 'Toda la papeleta pasa a su deuda en Cobranzas'], ['compartida', 'Se comparte', 'Escriba cuánto asume el conductor; el resto lo asume Pajor'], ['pajor', 'Todo Pajor', 'El conductor no debe nada por esta papeleta']].map(([k, t, sub]) => React.createElement(Opcion, { key: k, activo: repModo === k, onClick: () => { setRepModo(k); setErr(''); }, titulo: t, sub: sub })),
+                repModo === 'compartida' && React.createElement(Field, { label: "Parte del conductor (S/)", hint: Number(monto) > 0 && Number(repCond) > 0 && Number(repCond) < Number(monto) ? `Pajor asume ${soles(r2p(Number(monto) - Number(repCond)))}` : 'Menor que el monto de la papeleta' },
+                    React.createElement("input", { inputMode: "decimal", value: repCond, onChange: e => { setRepCond(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }, className: inputCls }))),
             React.createElement(PhotoInput, { label: tab === 'comb' ? 'Foto del voucher (opcional)' : 'Foto (opcional)', value: foto, onChange: setFoto }),
             rec && React.createElement(MotivoField, { value: motivo, onChange: m => { setMotivo(m); setErr(''); }, opciones: MOTIVOS_CORREGIR }),
             err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
@@ -9516,6 +9658,16 @@
             addRecord: (rec, patch) => commit(d => { const vs = patch ? patchVehicle(d.vehicles, rec.placa, patch) : d.vehicles; return { ...d, records: [...d.records, firma(rec)], vehicles: bumpKm(vs, [rec]) }; }),
             addMant: rec => commit(d => { const v = d.vehicles.find(x => x.placa === rec.placa); const aplica = rec.estado !== 'pendiente'; const r2 = aplica && v ? { ...rec, previo: fotoPrevia(v, rec) } : rec; return { ...d, records: [...d.records, firma(r2)], vehicles: aplica ? applyMant(d.vehicles, rec) : d.vehicles }; }),
             setResponsable: (rec, resp, motivo) => commit(d => ({ ...d, records: d.records.map(r => r.id === rec.id ? { ...r, conductor: resp.nombre, responsable: resp, cambiosResponsable: [...(r.cambiosResponsable || []), { antes: r.conductor || '', despues: resp.nombre, motivo, por: yo, en: new Date().toISOString() }] } : r) })),
+            // Pago de papeleta a la entidad (17 dic 2026). Anular deja pagoEntidad en null (no se borra la llave: el servidor une los datos) y guarda el pago en pagosAnulados.
+            setPagoEntidad: (rec, pago, motivo) => commit(d => ({ ...d, records: d.records.map(r => {
+                    if (r.id !== rec.id)
+                        return r;
+                    const en = new Date().toISOString(), prev = r.pagoEntidad;
+                    const sinFoto = x => { const { foto, hist, ...y } = x || {}; return { ...y, ...(foto ? { conFoto: true } : {}) }; };
+                    if (!pago)
+                        return prev ? { ...r, pagoEntidad: null, estadoPapeleta: 'Pendiente de pago', pagosAnulados: [...(r.pagosAnulados || []), { ...sinFoto(prev), anulado: { motivo, por: yo, en } }] } : r;
+                    return { ...r, estadoPapeleta: 'Pagada', pagoEntidad: { ...pago, por: prev ? prev.por : yo, en: prev ? prev.en : en, ...(prev ? { corregidoPor: yo, corregidoEn: en } : {}), hist: prev ? [...(prev.hist || []), { ...sinFoto(prev), corregido: { motivo, por: yo, en } }] : [] } };
+                }) })),
             anularRegistro: (rec, motivo, elec = {}) => commit(d => {
                 const actual = d.records.find(r => r.id === rec.id);
                 if (!actual || actual.anulado)
