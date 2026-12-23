@@ -4718,7 +4718,7 @@ async function cerrarContrato(ct, t, quitarCond, v, api, alFinal) {
   const sinCond = quitarCond && (!v.conductor || norm(ct.conductor || (ct.datos && ct.datos.c && ct.datos.c.nombre)) === norm(v.conductor)); // si la unidad ya la maneja otra persona, no se le quita
   const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id); if (error) throw error;
   const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; }
-  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.sinChecklist ? `. Sin checklist de devolución: ${t.sinChecklist}` : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
   subirDrive('termino', { id: ct.id }).catch(() => {}).finally(() => alFinal && alFinal());
 }
 
@@ -4737,8 +4737,12 @@ function paradaDe(placa, contratos) {
 }
 const addDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
-function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
+// 23 dic: cierre de emergencia (Jefferson): si el conductor deja la unidad un día no laborable, se puede terminar sin checklist; queda anotado por qué
+const MOTIVOS_SIN_CHECK = ['Fue un día no laborable', 'El conductor dejó la unidad sin esperar la revisión', 'La unidad se recuperó sin el conductor', 'Otro'];
+function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
   const hoy = fechaISO(new Date());
+  const [emerg, setEmergRaw] = useState(false); const [porQue, setPorQue] = useState(''); const [porQueOtro, setPorQueOtro] = useState(''); const conChecklist = puedeChecklist && !emerg;
+  const kmFicha = String(v.kmActual || ''); const setEmerg = x => { setEmergRaw(x); setErr(''); setKm(k => x && k === kmFicha ? '' : !x && k === '' ? kmFicha : k); }; // sin checklist no se da por bueno el KM de la ficha
   const [fecha, setFecha] = useState(hoy); const [motivo, setMotivo] = useState(MOTIVOS_FIN[0]); const [otro, setOtro] = useState(''); const [km, setKm] = useState(String(v.kmActual || ''));
   const [nota, setNota] = useState(''); const [sinCond, setSinCond] = useState(true); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [danos, setDanos] = useState('no'); const [dMonto, setDMonto] = useState(''); const [dDet, setDDet] = useState('');
@@ -4746,7 +4750,9 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
   const guardar = async () => {
     if (!fecha || fecha < ct.inicio || fecha > hoy) return setErr(`La fecha debe estar entre el ${fCorta(ct.inicio + 'T12:00')} y hoy.`);
     if (motivo === 'Otro' && !otro.trim()) return setErr('Describa el motivo.');
-    if (km === '' || !(Number(km) >= 0)) return setErr('Indique el KM con que devolvió la unidad.');
+    if (emerg && !porQue) return setErr('Elija por qué no se hizo la checklist.');
+    if (emerg && porQue === 'Otro' && !porQueOtro.trim()) return setErr('Escriba por qué no se hizo la checklist.');
+    if (!emerg && (km === '' || !(Number(km) >= 0))) return setErr('Indique el KM con que devolvió la unidad.');
     if (danos !== 'no' && !dDet.trim()) return setErr('Describa los daños o la reparación a cargo del conductor.');
     if (danos === 'monto' && !(Number(dMonto) > 0)) return setErr('Escriba el monto de los daños, o elija "por valorar".');
     const pd = pDesde || fecha;
@@ -4755,18 +4761,25 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
     setErr(''); setBusy(true);
     try {
       const email = (await sb.auth.getUser()).data.user.email;
-      const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+      const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: km === '' ? null : Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+      if (emerg) t.sinChecklist = porQue === 'Otro' ? porQueOtro.trim() : porQue;
       if (danos !== 'no') t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
       if (parada) t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
-      await onDone(t, sinCond);
+      await onDone(t, sinCond, emerg);
     } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); setBusy(false); }
   };
   return (
     <Sheet title={`Terminar contrato · ${v.placa}`} onClose={onClose} icon={FileText}>
       <p className="text-sm text-slate-700">{ct.fin < hoy ? <>El contrato de <b>{ct.conductor}</b> venció el {fCorta(ct.fin + 'T12:00')} sin renovarse. Use esto cuando entrega la unidad.</> : <>Use esto cuando <b>{ct.conductor}</b> deja la unidad antes del {fCorta(ct.fin + 'T12:00')}.</>} El contrato <b>no se borra</b>: queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo.</p>
+      {puedeChecklist && <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="modo-cierre">
+        <p className="font-semibold">¿Cómo se cierra?</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{[[false, 'Con checklist', 'Lo normal: se revisa la unidad'], [true, 'Sin checklist', 'Solo en caso de emergencia']].map(([k, t, d]) => <button key={t} type="button" aria-pressed={emerg === k} onClick={() => setEmerg(k)} className={`min-h-[56px] px-3 py-2 rounded-lg border-2 text-left text-sm ${emerg === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}><b className="block">{t}</b><span className="text-slate-600">{d}</span></button>)}</div>
+        {emerg && <Field label="¿Por qué no se hizo la checklist?"><select value={porQue} onChange={e => setPorQue(e.target.value)} className={inputCls}><option value="">Elija…</option>{MOTIVOS_SIN_CHECK.map(m => <option key={m}>{m}</option>)}</select></Field>}
+        {emerg && porQue === 'Otro' && <Field label="Explique por qué"><input value={porQueOtro} onChange={e => setPorQueOtro(e.target.value)} className={inputCls} /></Field>}
+      </div>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Fecha en que dejó la unidad"><input type="date" value={fecha} max={hoy} min={ct.inicio} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
-        <Field label="KM al devolverla"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
+        <Field label={emerg ? 'KM al devolverla (si lo sabe)' : 'KM al devolverla'}><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
       </div>
       <Field label="Motivo"><select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls}>{MOTIVOS_FIN.map(m => <option key={m}>{m}</option>)}</select></Field>
       {motivo === 'Otro' && <Field label="¿Cuál?"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
@@ -4791,8 +4804,9 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
       <Field label="Observaciones (garantía, deudas, estado de la unidad…)"><textarea value={nota} onChange={e => setNota(e.target.value)} rows={3} className={inputCls + ' py-2 h-auto'} placeholder="Ej.: se retiene la garantía por papeleta pendiente" /></Field>
       <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={sinCond} onChange={e => setSinCond(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>Dejar la unidad <b>sin conductor</b> hasta el próximo contrato</span></label>
       {conChecklist && <p className="text-sm rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sky-950">Sigue la <b>checklist de devolución</b> (comparada con la de entrega). <b>El contrato se termina recién al guardarla.</b> Si la cierra sin guardar, el contrato sigue vigente.</p>}
+      {emerg && <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-amber-950">El contrato se termina <b>al instante</b> y queda anotado que fue <b>sin checklist</b>. No habrá fotos ni firma del estado en que devolvió la unidad.</p>}
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : conChecklist ? 'Continuar a la checklist de devolución' : 'Terminar contrato'}</Btn>
+      <Btn className="w-full text-lg" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : conChecklist ? 'Continuar a la checklist de devolución' : emerg ? 'Terminar sin checklist' : 'Terminar contrato'}</Btn>
     </Sheet>
   );
 }
@@ -5102,18 +5116,18 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
           <details className="rounded-xl border border-slate-200 px-3"><summary className="min-h-[44px] flex items-center text-sm font-semibold text-slate-500 cursor-pointer">Pruebas de Google Drive</summary><div className="flex flex-wrap gap-x-4 pb-2"><button onClick={probarDrive} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline">Probar conexión con Google Drive</button><button onClick={pruebaDrive} disabled={probando} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline disabled:opacity-50">{probando ? 'Enviando prueba…' : `Enviar PDF de prueba a la carpeta de ${v.placa}`}</button></div></details>
           {borradores.length > 0 && <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{borradores.map(c => <div key={c.id} className="p-3 flex flex-wrap items-center gap-2"><div className="flex-1 min-w-[160px]"><p className="font-semibold">{c.conductor || 'Sin nombre'} <span className="text-xs font-normal text-slate-500">· borrador sin firmar</span></p><p className="text-xs text-slate-500">{c.codigo}</p></div><button onClick={() => setFlujo({ id: c.id })} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Continuar</button><button onClick={() => borrar(c)} className="min-h-[44px] px-3 rounded-lg text-red-700 font-semibold text-sm">Borrar</button></div>)}</div>}
-          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{esSubido(c) ? (papelDe(c) ? <button onClick={() => verArchivoContrato(papelDe(c).p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : <span className="text-xs font-semibold text-amber-800">Falta el papel</span>) : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
+          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}{c.terminado.sinChecklist ? ` · Sin checklist: ${c.terminado.sinChecklist}` : ''}</p>}</div>{esSubido(c) ? (papelDe(c) ? <button onClick={() => verArchivoContrato(papelDe(c).p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : <span className="text-xs font-semibold text-amber-800">Falta el papel</span>) : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
         </section>
       </div>
       {ocupada && abierto && <Sheet title="Primero cierre el contrato anterior" icon={AlertTriangle} onClose={() => setOcupada(false)}>
         <p>La unidad {v.placa} todavía tiene abierto el contrato de <b>{abierto.conductor || abierto.datos.c.nombre}</b> ({abierto.codigo}, hasta el {fCorta(abierto.fin + 'T12:00')}).</p>
-        <p className="text-sm text-slate-600">Si esa persona ya no maneja la unidad, ciérrelo con su motivo y la checklist de devolución. Si sigue la misma persona, renuévelo.</p>
+        <p className="text-sm text-slate-600">Si esa persona ya no maneja la unidad, ciérrelo con su motivo y la checklist de devolución (o sin checklist, si fue una emergencia). Si sigue la misma persona, renuévelo.</p>
         <Btn className="w-full" onClick={() => { setOcupada(false); setTerminar(abierto); }}>El conductor deja la unidad</Btn>
         <Btn variant="ghost" className="w-full" onClick={() => { setOcupada(false); nuevo(abierto); }}><RefreshCw className="w-5 h-5" />Es la misma persona: renovar</Btn>
       </Sheet>}
-      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond) => {
+      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond, sinCheck) => {
         const ctT = terminar;
-        if (onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
+        if (!sinCheck && onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
         await cerrarContrato(ctT, t, sinCond, v, api, recargar); setTerminar(null); toast('Contrato terminado'); }} />}
       {anterior && <ContratoAnteriorForm v={v} todos={contratos} api={api} toast={toast} onClose={() => setAnterior(false)} onDone={ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); }} />}
       {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
