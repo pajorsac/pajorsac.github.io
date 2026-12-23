@@ -49,12 +49,13 @@
       return { n: [r.entidad, r.descripcion].filter(Boolean).join(' · '), d: fecha(r.fecha) + (r.numero ? ' · N.º ' + r.numero : ''), e, monto: e === 'rojo' ? P.papParte(r) : 0,
         pill: pajor ? 'La asume Pajor' : pagada ? 'Pagada' : e === 'ambar' ? 'En descargo' : 'Pendiente ' + P.soles(P.papParte(r)) };
     });
-    const hist = recs.filter(r => r.tipo === 'mantenimiento').sort((x, y) => new Date(y.fecha) - new Date(x.fecha)).map(r => ({ f: r.fecha, km: r.km, n: r.pieza || r.descripcion || 'Trabajo en la unidad', d: [r.posicion, r.pieza ? r.descripcion : ''].filter(Boolean).join(' · '), c: CAT[r.categoria] || 'Otros' }));
-    return { v, a, toca, docs, revs, paps, hist };
+    const hist = recs.filter(r => r.tipo === 'mantenimiento').sort((x, y) => new Date(y.fecha) - new Date(x.fecha)).map(r => ({ f: r.fecha, km: r.km, n: r.pieza || r.descripcion || 'Trabajo en la unidad', d: [r.posicion, r.pieza && P.norm(r.descripcion) !== P.norm(r.pieza) ? r.descripcion : ''].filter(Boolean).join(' · '), c: CAT[r.categoria] || 'Otros', suelto: !r.piezaKey }));
+    return { v, a, toca, docs, revs, paps, hist, otros: hist.filter(h => h.suelto) };
   }
 
   function cardMant(x, i) { return `<div class="card mant anim" style="--i:${i}">${anillo(x.p, x.e, x.p + '%')}<div class="t"><b>${esc(x.n)}</b><small>${esc(x.d)}</small>${pill(x.e, x.falta)}</div></div>`; }
   const vacio = x => `<p class="nota">${x}</p>`;
+  const cardTrabajo = (h, i) => { const d = new Date(h.f); return `<div class="card hist anim" style="--i:${i}"><div class="dia"><b>${d.getDate()}</b><small>${d.toLocaleDateString('es-PE', { month: 'short' }).replace('.', '')}</small></div><div class="t"><b>${esc(h.n)}</b><small>${esc([d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() : '', h.km != null ? fmt(h.km) + ' km' : '', h.c, h.d].filter(Boolean).join(' · '))}</small></div></div>`; };
   const R = {
     resumen: () => {
       const u = D.toca[0], d = D.docs[0], rv = D.revs[0], pp = D.paps.filter(p => p.e === 'rojo'), tot = pp.reduce((s, p) => s + p.monto, 0);
@@ -65,9 +66,11 @@
         ['paps', 'Papeletas', pp.length ? pp.length + (pp.length > 1 ? ' pendientes' : ' pendiente') : 'Sin pendientes', pill(pp.length ? 'rojo' : 'verde', pp.length ? P.soles(tot) : 'Al día')],
       ];
       return `<h2>Lo importante de hoy</h2><p class="nota">Toca una tarjeta para ver el detalle.</p><div class="grid g2">${tarjetas.map(([k, s, b, p], i) => `<button class="card mini anim" style="--i:${i}" data-ir="${k}"><small>${s}</small><b>${esc(b)}</b>${p}</button>`).join('')}</div>
-        ${D.toca.length ? `<h2>Mantenimiento en un vistazo</h2><div class="grid">${D.toca.slice(0, 3).map((x, i) => cardMant(x, i + 4)).join('')}</div>` : ''}`;
+        ${D.toca.length ? `<h2>Mantenimiento en un vistazo</h2><div class="grid">${D.toca.slice(0, 3).map((x, i) => cardMant(x, i + 4)).join('')}</div>` : ''}
+        ${D.otros.length ? `<h2>Último trabajo sin fecha de próximo cambio</h2><div class="grid">${cardTrabajo(D.otros[0], 7)}</div>` : ''}`;
     },
-    mant: () => `<h2>Lo que le toca a tu unidad</h2><p class="nota">Lo que pase primero: los kilómetros o la fecha. El anillo muestra cuánto se ha usado desde el último cambio.</p><div class="grid">${D.toca.map(cardMant).join('') || vacio('Aún no hay controles registrados.')}</div>`,
+    mant: () => `<h2>Lo que le toca a tu unidad</h2><p class="nota">Lo que pase primero: los kilómetros o la fecha. El anillo muestra cuánto se ha usado desde el último cambio.</p><div class="grid">${D.toca.map(cardMant).join('') || vacio('Aún no hay controles registrados.')}</div>
+      ${D.otros.length ? `<h2>Otros trabajos</h2><p class="nota">No tienen fecha de próximo cambio. Los más nuevos primero.</p><div class="grid">${D.otros.slice(0, 5).map(cardTrabajo).join('')}</div>${D.otros.length > 5 ? '<button class="mas" data-ir="hist">Ver todo en Historial</button>' : ''}` : ''}`,
     docs: () => `<h2>Documentos y contrato</h2><p class="nota">Ordenados por el que vence primero.</p><div class="grid">${D.docs.map((x, i) => `<div class="card fila anim" style="--i:${i}"><span class="ico ${x.e}">${x.ic}</span><div class="t"><b>${esc(x.n)}</b><small>${esc(x.d)}</small></div>${pill(x.e, x.pill)}</div>`).join('') || vacio('Sin documentos registrados.')}</div>`,
     revs: () => {
       const max = Math.max(1, ...D.revs.map(r => Math.max(r.rec, r.lim)));
