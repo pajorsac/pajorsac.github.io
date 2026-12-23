@@ -2055,6 +2055,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; if (foco === 'anterior') return 'contrato'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
   const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
+  const [avisoCond, setAvisoCond] = useState(null); // «Avisar al conductor» tras registrar un mantenimiento
   const [pedirTerminar, setPedirTerminar] = useState(false); const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
   // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
   const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
@@ -2094,6 +2095,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
       <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5">
         <ParadaBanner v={v} contratos={contratos} recargar={recargarContratos} toast={toast} />
+        {avisoCond && v.conductor && <div role="status" className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-3 flex flex-wrap items-center gap-3"><MessageCircle className="w-6 h-6 text-emerald-700 shrink-0" /><p className="flex-1 min-w-[180px] text-sm font-semibold">Mantenimiento guardado. ¿Avisar a {nombreCorto(v.conductor)}?</p>
+          <div className="flex gap-2"><Btn variant="green" onClick={async () => { if (await enviarHistorial(v, celConductor(v, ctVigente || ctActual), url => txtAviso(v, url, avisoCond.pieza), toast)) setAvisoCond(null); }}>Avisar por WhatsApp</Btn><Btn variant="ghost" onClick={() => setAvisoCond(null)}>No</Btn></div></div>}
         {pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" /><div className="flex-1 min-w-[200px] text-amber-950 text-sm"><p>Entrega a <b>{pendActa.conductor}</b> (contrato {pendActa.contrato})</p><p className="flex flex-wrap gap-x-3 mt-1 font-semibold"><span className="text-emerald-700">✓ Verificación</span><span className="text-emerald-700">✓ Contrato</span><span>○ Checklist</span><span>○ Video</span></p></div><button onClick={() => setModal({ entrega: { modo: 'entrega' } })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Hacer checklist de entrega</button></div>}
         {pendVideo && !pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><Camera className="w-6 h-6 text-amber-600 shrink-0" /><p className="flex-1 min-w-[200px] text-amber-950 text-sm">{pendVideo.videoPendiente ? <>El video de la {pendVideo.modo === 'devolucion' ? 'devolución' : 'entrega'} quedó guardado en la página pero <b>no llegó a Google Drive</b>.</> : <>{pendVideo.modo === 'devolucion' ? 'Devolución' : 'Entrega'} de {pendVideo.modo === 'devolucion' ? pendVideo.conductor : pendVideo.entregaA} ({fCorta(pendVideo.fecha)}): <span className="font-semibold">{pendVideo.modo !== 'devolucion' && <span className="text-emerald-700">✓ Contrato · </span>}<span className="text-emerald-700">✓ Checklist</span> · ○ Video</span></>}</p>
           {pendVideo.videoPendiente ? <button onClick={async () => { try { toast('Enviando el video a Drive…'); await reintentarVideo(pendVideo); toast('Video guardado en Google Drive'); } catch (e) { toast(e.message); } }} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Reintentar envío</button> : <button onClick={() => setModal({ video: pendVideo })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Grabar video</button>}</div>}
@@ -2104,10 +2107,11 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
           <ActionBtn icon={ArrowLeftRight} title="Entrega o devolución" sub="Acta de la unidad" onClick={() => setModal({ entrega: {} })} hot={!!pendActa} />
         </section>
         <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3">
-          <div className="grid grid-flow-col auto-cols-fr sm:flex sm:flex-wrap gap-2">
+          <div className={`grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2`}>
             {esGer && <button onClick={() => setModal('editar')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:bg-zinc-900"><Settings2 className="w-4 h-4 shrink-0" /><span className="sm:hidden">Editar</span><span className="hidden sm:inline">Editar vehículo</span></button>}
             {v.telefono && <a href={waLink(v.telefono, `Hola ${(v.conductor || '').split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" />Conductor</a>}
             <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><Copy className="w-4 h-4 shrink-0" /><span className="sm:hidden">Copiar</span><span className="hidden sm:inline nowrap">Copiar placa</span></button>
+            {v.conductor && <button onClick={() => setModal('histcond')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><History className="w-4 h-4 shrink-0 text-[#a87a1c]" /><span className="sm:hidden">Historial</span><span className="hidden sm:inline nowrap">Enviar historial</span></button>}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Consultar papeletas <span className="font-normal text-slate-500 text-xs">(la placa se copia sola)</span></p>
@@ -2194,7 +2198,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       </main>
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
-      {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); }} />}
+      {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); if (rec.estado !== 'pendiente' && !rec.docKey && v.conductor && online && sb && celConductor(v, ctVigente || ctActual)) setAvisoCond({ pieza: rec.pieza || '' }); }} />}
+      {modal === 'histcond' && <HistorialConductorSheet v={v} cel={celConductor(v, ctVigente || ctActual)} online={online} toast={toast} onClose={close} />}
       {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.papPeriodo && <CombForm v={v} a={a} db={db} tabInicial="pap" periodo={modal.papPeriodo} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} ctVigente={modal.entrega.terminar ? null : ctVigente}
@@ -4389,6 +4394,63 @@ async function enviarCopiaConductor(ct, toast) {
     const txt = `Hola ${c.nombre.split(' ')[0]}, le saludamos de PAJOR SAC. Aquí puede ver y descargar su contrato firmado de la unidad ${ct.placa} (${ct.codigo}):\n${e.url}\n\nDescargue el PDF y guárdelo en su celular: el enlace funciona 7 días. Si lo necesita después, pídalo en la oficina.`;
     if (ventana) ventana.location.href = waLink(c.cel, txt); else window.open(waLink(c.cel, txt), '_blank');
   } catch (err) { if (ventana) ventana.close(); toast('No se pudo crear el enlace: ' + (err.message || err)); }
+}
+
+/* ---------- Historial de la unidad para el conductor (página pública unidad.html, solo lectura) ---------- */
+const urlUnidad = token => `${location.origin}/unidad.html?t=${token}${BASE.sfx ? '&b=' + BASE_ID : ''}`;
+const nombreCorto = n => String(n || '').trim().split(/\s+/)[0] || '';
+const mismoNombre = (x, y) => norm(x).replace(/\s+/g, ' ').trim() === norm(y).replace(/\s+/g, ' ').trim();
+// celular del contrato del conductor (el actualizado si lo hay); si no, el de la unidad
+const celConductor = (v, ct) => (ct && ((ct.cob && ct.cob.celActual && ct.cob.celActual.cel) || (ct.datos && ct.datos.c && ct.datos.c.cel))) || v.telefono || '';
+async function enlacesUnidad(v) {
+  const { data, error } = await sb.from('unidad_enlaces').select('token, conductor, abierto, anulado, creado').eq('placa', v.placa).order('creado', { ascending: false });
+  if (error) throw error;
+  return (data || []).filter(e => !e.anulado && mismoNombre(e.conductor, v.conductor));
+}
+// reutiliza el enlace vigente del conductor o crea uno
+async function enlaceUnidad(v) {
+  const ya = await enlacesUnidad(v); if (ya[0]) return urlUnidad(ya[0].token);
+  const token = nuevoToken(); const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+  const { error } = await sb.from('unidad_enlaces').insert({ token, placa: v.placa, conductor: v.conductor, creado_por: email });
+  if (error) throw error;
+  return urlUnidad(token);
+}
+const txtHistorial = (v, url) => `Hola ${nombreCorto(v.conductor)}, te saludamos de PAJOR SAC. En este enlace puedes ver cómo está tu unidad ${v.placa}: qué se le hizo, qué le toca y cuándo vencen sus documentos:\n${url}\n\nEs personal, no lo compartas.`;
+const txtAviso = (v, url, pieza) => `Hola ${nombreCorto(v.conductor)}, registramos un trabajo en tu unidad ${v.placa}${pieza ? ': ' + pieza : ''}. Míralo aquí, junto con lo que viene:\n${url}`;
+async function enviarHistorial(v, cel, texto, toast) {
+  const ventana = window.open('', '_blank'); // se abre antes de esperar al servidor para que el celular no la bloquee
+  try {
+    const url = await enlaceUnidad(v);
+    if (ventana) ventana.location.href = waLink(cel, texto(url)); else window.open(waLink(cel, texto(url)), '_blank');
+    return true;
+  } catch (err) { if (ventana) ventana.close(); toast('No se pudo crear el enlace: ' + (err.message || err)); return false; }
+}
+function HistorialConductorSheet({ v, cel, online, toast, onClose }) {
+  const [enlaces, setEnlaces] = useState(null); const [ocupado, setOcupado] = useState(false); const [confirmar, setConfirmar] = useState(false); const [fallo, setFallo] = useState('');
+  const cargar = () => enlacesUnidad(v).then(setEnlaces, e => setFallo(e.message || String(e)));
+  useEffect(() => { if (online && sb) cargar(); }, [online]);
+  const actual = enlaces && enlaces[0];
+  const hacer = async fn => { setOcupado(true); try { await fn(); await cargar(); } finally { setOcupado(false); } };
+  const anular = () => hacer(async () => {
+    const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+    const { error } = await sb.from('unidad_enlaces').update({ anulado: new Date().toISOString(), anulado_por: email }).eq('placa', v.placa).is('anulado', null);
+    if (error) return toast('No se pudo anular: ' + error.message);
+    setConfirmar(false); toast('Enlace anulado: ya no se puede abrir');
+  });
+  return (
+    <Sheet title="Historial para el conductor" icon={History} onClose={onClose}>
+      <p className="text-sm text-slate-600"><b>{v.conductor}</b> podrá ver en su celular el estado de la unidad <b>{v.placa}</b>: mantenimientos, lo que le toca, documentos, vencimiento de contrato, sus revisiones y sus papeletas. <b>Solo lectura, sin costos.</b> El enlace deja de funcionar si cambia el conductor.</p>
+      <p className="text-xs text-slate-500">Lo que se escribe en el detalle de un mantenimiento también lo verá: no ponga ahí precios ni nombres.</p>
+      {!online || !sb ? <p className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold">Necesita internet para crear o anular el enlace.</p> : <>
+        {fallo && <p className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm">No se pudo consultar: {fallo}</p>}
+        {actual && <p className="text-sm text-slate-700" data-estado-enlace="">{actual.abierto ? `El conductor ya lo abrió (primera vez: ${fCorta(actual.abierto)}).` : 'Enlace creado; todavía no lo ha abierto.'}</p>}
+        {cel ? <Btn variant="green" className="w-full" disabled={ocupado} onClick={() => hacer(() => enviarHistorial(v, cel, url => txtHistorial(v, url), toast))}><MessageCircle className="w-5 h-5" />Enviar por WhatsApp</Btn> : <p className="text-sm font-semibold text-amber-800">No hay celular registrado: copie el enlace y envíelo usted.</p>}
+        <Btn variant="ghost" className="w-full" disabled={ocupado} onClick={() => hacer(async () => { try { const url = await enlaceUnidad(v); toast((await copiar(url)) ? 'Enlace copiado' : 'No se pudo copiar'); } catch (e) { toast('No se pudo crear el enlace: ' + (e.message || e)); } })}><Copy className="w-5 h-5" />Copiar enlace</Btn>
+        {actual && (confirmar ? <div className="rounded-xl border-2 border-red-300 bg-red-50 p-3 space-y-2"><p className="text-sm font-semibold">El conductor ya no podrá abrirlo. ¿Anular?</p><div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={() => setConfirmar(false)}>No</Btn><Btn variant="red" disabled={ocupado} onClick={anular}>Sí, anular</Btn></div></div>
+          : <button onClick={() => setConfirmar(true)} className="w-full min-h-[44px] text-red-700 font-semibold text-sm">Anular enlace</button>)}
+      </>}
+    </Sheet>
+  );
 }
 
 const TextoContrato = ({ texto, alto = '55vh' }) => (
