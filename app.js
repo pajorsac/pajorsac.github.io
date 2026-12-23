@@ -1171,6 +1171,9 @@
         const v = { primary: 'bg-[#e3b54a] text-black hover:bg-[#ecc35e]', ghost: 'bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-50', green: 'bg-emerald-600 text-white hover:bg-emerald-700', dark: 'bg-black text-[#ecc35e] hover:bg-zinc-900', red: 'bg-red-700 text-white hover:bg-red-800' }[variant];
         return React.createElement("button", { ...p, className: `min-h-[52px] px-4 rounded-xl font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[.98] transition ${v} ${className}` });
     };
+    // Lápiz = "se puede editar" (23 dic 2026). El nombre sale al pasar el mouse y lo leen los lectores de pantalla.
+    const BtnLapiz = ({ nombre, oscuro, className = '', ...p }) => React.createElement("button", { type: "button", ...p, title: nombre, "aria-label": nombre, className: `min-h-[44px] min-w-[44px] shrink-0 rounded-lg inline-flex items-center justify-center active:scale-[.98] transition ${oscuro ? 'bg-black text-[#ecc35e] hover:bg-zinc-900' : 'bg-white border-2 border-slate-300 text-[#a87a1c] hover:border-slate-500'} ${className}` },
+        React.createElement(PenLine, { className: "w-5 h-5" }));
     const Field = ({ label, children, hint }) => (React.createElement("label", { className: "block" },
         React.createElement("span", { className: "block text-sm font-semibold text-slate-700 mb-1" }, label),
         children,
@@ -2312,7 +2315,7 @@
                         const x = ctr[c.id] || {};
                         const d = c.datos || {};
                         const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
-                        return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}) } };
+                        return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}), ...(x.fuera ? { fueraCob: x.fuera } : {}) } };
                     });
                     const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
                     const base = {};
@@ -3261,10 +3264,7 @@
                     React.createElement(ActionBtn, { icon: ArrowLeftRight, title: "Entrega o devoluci\u00F3n", sub: "Acta de la unidad", onClick: () => setModal({ entrega: {} }), hot: !!pendActa })),
                 React.createElement("section", { className: "flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3" },
                     React.createElement("div", { className: `grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2` },
-                        esGer && React.createElement("button", { onClick: () => setModal('editar'), className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:bg-zinc-900" },
-                            React.createElement(Settings2, { className: "w-4 h-4 shrink-0" }),
-                            React.createElement("span", { className: "sm:hidden" }, "Editar"),
-                            React.createElement("span", { className: "hidden sm:inline" }, "Editar veh\u00EDculo")),
+                        esGer && React.createElement(BtnLapiz, { nombre: "Editar veh\u00EDculo", oscuro: true, onClick: () => setModal('editar') }),
                         v.telefono && React.createElement("a", { href: waLink(v.telefono, `Hola ${(v.conductor || '').split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`), target: "_blank", rel: "noopener", className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500" },
                             React.createElement(MessageCircle, { className: "w-4 h-4 shrink-0 text-[#1fa855]" }),
                             "Conductor"),
@@ -3731,8 +3731,9 @@
         const filas = useMemo(() => vigenciaDe(v.placa, db, contratos), [v.placa, db.periodos, db.records, contratos]);
         const segs = filas.map(f => f.sg);
         const ahora = Date.now();
-        const cubre = segs.find(s => ahora >= s.desde && ahora <= s.hasta);
-        const sinPeriodo = v.conductor && !(cubre && norm(cubre.conductor) === norm(v.conductor));
+        const esActual = s => ahora >= s.desde && ahora <= s.hasta && norm(s.conductor) === norm(v.conductor);
+        const hayActual = !!v.conductor && segs.some(esActual);
+        const sinPeriodo = v.conductor && !hayActual;
         const [form, setForm] = useState(null);
         const recDe = sg => (sg.recIds || []).map(id => db.records.find(r => r.id === id && !r.anulado)).filter(Boolean);
         return (React.createElement("section", { className: "space-y-3" },
@@ -3753,10 +3754,10 @@
             React.createElement("div", { className: "space-y-2" }, filas.slice().reverse().map(({ sg, gar, pp, pend, dias }, i) => {
                 const vig = ahora >= sg.desde && ahora <= sg.hasta;
                 const recs = recDe(sg);
-                return React.createElement("div", { key: i, "data-t": "periodo", className: `rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}` },
+                return React.createElement("div", { key: i, "data-t": "periodo", className: `rounded-xl border-2 p-3 ${vig && !(hayActual && !esActual(sg)) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}` },
                     React.createElement("div", { className: "flex flex-wrap items-center gap-2" },
                         React.createElement("p", { className: "font-semibold flex-1 min-w-[160px]" }, sg.conductor),
-                        vig && React.createElement(Pill, { estado: "verde" }, "Maneja ahora")),
+                        vig && (hayActual && !esActual(sg) ? React.createElement(Pill, { estado: "rojo" }, "Contrato sin cerrar") : React.createElement(Pill, { estado: "verde" }, "Maneja ahora"))),
                     React.createElement("dl", { className: "mt-1 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-sm" },
                         React.createElement("div", null,
                             React.createElement("dt", { className: "text-xs text-slate-500" }, "Desde"),
@@ -3796,9 +3797,7 @@
                         React.createElement("button", { onClick: () => onPapeleta(sg), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                             React.createElement(Receipt, { className: "w-4 h-4 text-[#a87a1c]" }),
                             "Registrar papeleta de este periodo"),
-                        esGer && recs.length > 0 && React.createElement("button", { onClick: () => onCorregir(recs[0]), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
-                            React.createElement(PenLine, { className: "w-4 h-4 text-[#a87a1c]" }),
-                            "Corregir periodo")));
+                        esGer && recs.length > 0 && React.createElement(BtnLapiz, { nombre: "Corregir periodo", onClick: () => onCorregir(recs[0]) })));
             })),
             form && React.createElement(PeriodoForm, { v: v, segs: segs, inicial: form, onClose: () => setForm(null), onSave: rec => { onGuardar(rec); setForm(null); } })));
     }
@@ -4454,9 +4453,7 @@
                     r.foto && React.createElement("img", { src: r.foto, alt: "Foto", className: "w-28 h-28 object-cover rounded-lg border" }),
                     r.firma && React.createElement("img", { src: r.firma, alt: "Firma", className: "h-28 rounded-lg border bg-white" })),
                 puedeGer && React.createElement("div", { className: "flex flex-wrap gap-2 pt-1 border-t border-slate-100" },
-                    sePuedeCorregir(r) && onCorregir && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onCorregir(r) },
-                        React.createElement(PenLine, { className: "w-5 h-5" }),
-                        "Corregir"),
+                    sePuedeCorregir(r) && onCorregir && React.createElement(BtnLapiz, { nombre: "Corregir", className: "min-h-[52px] min-w-[52px] rounded-xl", onClick: () => onCorregir(r) }),
                     (r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && React.createElement(Btn, { variant: "ghost", className: "flex-1 min-w-[150px]", onClick: () => onResponsable(r) },
                         React.createElement(Users, { className: "w-5 h-5" }),
                         "Cambiar responsable"),
@@ -7711,7 +7708,8 @@
     const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo (decisión del conductor)', 'Terminó el plazo del contrato y no renovó', 'Cambio de unidad', 'Falla mecánica / unidad a taller', 'Choque, accidente o robo', 'Problema de salud, familiar o personal del conductor', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato (decisión de la empresa)', 'Acuerdo entre las partes', 'Otro'];
     // Termina el contrato en la base (no se borra: queda 'terminado' con fecha/motivo/KM), anota el ajuste en el historial y avisa a Drive.
     // Desde el 15 dic, cuando corresponde checklist de devolución, esto se llama recién AL GUARDAR esa checklist.
-    async function cerrarContrato(ct, t, sinCond, v, api, alFinal) {
+    async function cerrarContrato(ct, t, quitarCond, v, api, alFinal) {
+        const sinCond = quitarCond && (!v.conductor || norm(ct.conductor || (ct.datos && ct.datos.c && ct.datos.c.nombre)) === norm(v.conductor)); // si la unidad ya la maneja otra persona, no se le quita
         const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id);
         if (error)
             throw error;
@@ -8311,7 +8309,8 @@
                         l.anulado.motivo),
                     l.corregidoEn && !l.anulado && React.createElement("p", { className: "text-xs text-amber-800" }, "Corregida")),
                 !l.anulado && React.createElement(React.Fragment, null,
-                    React.createElement("button", { onClick: () => abrir({ modo: 'corregir', id: l.id, concepto: l.concepto, monto: String(l.monto), nota: l.nota || '', motivo: '' }), className: "min-h-[40px] px-2 underline font-semibold" }, "Corregir"),
+                    React.createElement("button", { onClick: () => abrir({ modo: 'corregir', id: l.id, concepto: l.concepto, monto: String(l.monto), nota: l.nota || '', motivo: '' }), title: "Corregir", "aria-label": "Corregir", className: "min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#a87a1c]" },
+                        React.createElement(PenLine, { className: "w-5 h-5" })),
                     React.createElement("button", { onClick: () => abrir({ modo: 'anular', id: l.id, concepto: l.concepto, motivo: '' }), className: "min-h-[40px] px-2 underline text-red-800 font-semibold" }, "Anular"))))),
             React.createElement("button", { onClick: () => abrir({ modo: 'nueva', concepto: 'renta', monto: '', nota: '', motivo: '' }), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                 React.createElement(Plus, { className: "w-4 h-4" }),
@@ -8373,8 +8372,11 @@
         const yaDevolvioDe = ct => (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ct.conductor) && dayKey(r.fecha) >= ct.inicio);
         const borradores = mios.filter(c => c.estado === 'borrador');
         const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
+        const abierto = ctsAbiertos(mios)[0] || null;
+        const [ocupada, setOcupada] = useState(false);
         const nuevo = renov => { if (!online)
-            return toast('Necesita conexión a internet para trabajar con contratos.'); if (faltan.length)
+            return toast('Necesita conexión a internet para trabajar con contratos.'); if (!renov && abierto)
+            return setOcupada(true); if (faltan.length)
             return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
         const borrar = async (c) => { if (!window.confirm(`¿Borrar el borrador ${c.codigo}? Esta acción no se puede deshacer.`))
             return; const { error } = await sb.from('contratos').delete().eq('id', c.id); if (error)
@@ -8450,7 +8452,7 @@
                         React.createElement("h3", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
                             React.createElement(FileText, { className: "w-5 h-5 text-[#a87a1c]" }),
                             "Ficha contractual"),
-                        React.createElement("button", { onClick: () => setFicha(true), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, faltan.length ? 'Completar' : 'Editar')),
+                        faltan.length ? React.createElement("button", { onClick: () => setFicha(true), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm" }, "Completar") : React.createElement(BtnLapiz, { nombre: "Editar ficha contractual", oscuro: true, onClick: () => setFicha(true) })),
                     faltan.length > 0 && React.createElement("p", { className: "text-sm rounded-lg bg-red-50 border border-red-200 text-red-800 p-2" },
                         "Falta: ",
                         faltan.join(', '),
@@ -8547,6 +8549,22 @@
                             esSubido(c) ? (papelDe(c) ? React.createElement("button", { onClick: () => verArchivoContrato(papelDe(c).p, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "En papel") : React.createElement("span", { className: "text-xs font-semibold text-amber-800" }, "Falta el papel")) : c.pdf_path ? React.createElement(React.Fragment, null,
                                 React.createElement("button", { onClick: () => verArchivoContrato(c.pdf_path, toast), className: "min-h-[40px] px-2 underline font-semibold" }, "PDF"),
                                 React.createElement(DriveEstado, { c: c, onSubir: () => aDrive(c) })) : React.createElement("button", { onClick: () => regenerar(c), className: "min-h-[40px] px-2 underline" }, "Generar PDF"))))))),
+            ocupada && abierto && React.createElement(Sheet, { title: "Primero cierre el contrato anterior", icon: AlertTriangle, onClose: () => setOcupada(false) },
+                React.createElement("p", null,
+                    "La unidad ",
+                    v.placa,
+                    " todav\u00EDa tiene abierto el contrato de ",
+                    React.createElement("b", null, abierto.conductor || abierto.datos.c.nombre),
+                    " (",
+                    abierto.codigo,
+                    ", hasta el ",
+                    fCorta(abierto.fin + 'T12:00'),
+                    ")."),
+                React.createElement("p", { className: "text-sm text-slate-600" }, "Si esa persona ya no maneja la unidad, ci\u00E9rrelo con su motivo y la checklist de devoluci\u00F3n. Si sigue la misma persona, renu\u00E9velo."),
+                React.createElement(Btn, { className: "w-full", onClick: () => { setOcupada(false); setTerminar(abierto); } }, "El conductor deja la unidad"),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setOcupada(false); nuevo(abierto); } },
+                    React.createElement(RefreshCw, { className: "w-5 h-5" }),
+                    "Es la misma persona: renovar")),
             terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, conChecklist: !!onActa && !yaDevolvioDe(terminar), onClose: () => setTerminar(null), onDone: async (t, sinCond) => {
                     const ctT = terminar;
                     if (onActa && !yaDevolvioDe(ctT)) {
@@ -8705,7 +8723,13 @@
             path && React.createElement("button", { type: "button", onClick: () => verArchivoContrato(path, toast), className: "text-xs underline text-[#a87a1c] min-h-[32px]" }, "Ver")));
     }
     // 23 dic 2026 (Jefferson): un conductor no puede tener contrato sin terminar en dos unidades a la vez. Si cambia de unidad, primero se termina el anterior.
-    const ctEnOtraUnidad = (lista, placa, doc) => String(doc || '').trim() ? (lista || []).find(x => x.estado === 'firmado' && x.placa !== placa && x.datos && x.datos.c && mismoDoc(x.datos.c.dni, doc)) || null : null;
+    // Un contrato firmado cuenta como abierto hasta que se termina, salvo que la misma persona lo haya renovado en esa unidad (manda el último).
+    const docCt = x => (x.datos && x.datos.c && x.datos.c.dni) || '';
+    const ctsAbiertos = lista => (lista || []).filter(x => x.estado === 'firmado' && !lista.some(y => y !== x && y.placa === x.placa && (y.estado === 'firmado' || y.estado === 'terminado') && mismoDoc(docCt(y), docCt(x)) && String(y.inicio) > String(x.inicio)));
+    const ctEnOtraUnidad = (lista, placa, doc) => String(doc || '').trim() ? ctsAbiertos(lista).find(x => x.placa !== placa && mismoDoc(docCt(x), doc)) || null : null;
+    // Y una unidad no puede tener dos conductores con contrato abierto (BPF-642)
+    const ctDeOtroConductor = (lista, placa, doc) => ctsAbiertos(lista).find(x => x.placa === placa && !mismoDoc(docCt(x), doc)) || null;
+    const otroConductorTxt = ct => `La unidad ${ct.placa} todavía tiene abierto el contrato de ${ct.datos.c.nombre} (${ct.codigo}). Primero termínelo en Contrato → «El conductor deja la unidad».`;
     const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
     function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
         const [tipo, setTipo] = useState(tipoIni || 'dni');
@@ -9058,6 +9082,9 @@
             const otra = ctEnOtraUnidad(todos, v.placa, c.dni);
             if (otra)
                 return otraUnidadTxt(otra, tipoDocDe(c));
+            const ocupa = ctDeOtroConductor(todos, v.placa, c.dni);
+            if (ocupa)
+                return otroConductorTxt(ocupa);
             if (!c.domicilio.trim())
                 return 'Falta el domicilio.';
             if (!c.cel || telError(c.cel))
@@ -9215,12 +9242,15 @@
             setBusy('Firmando…');
             try {
                 // se vuelve a mirar en la base: el borrador pudo quedar abierto mientras firmaba en otra unidad
-                const vig = await sb.from('contratos').select('placa, codigo, estado, datos').eq('estado', 'firmado');
+                const vig = await sb.from('contratos').select('placa, codigo, estado, inicio, datos').in('estado', ['firmado', 'terminado']);
                 if (vig.error)
                     throw vig.error;
                 const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni);
                 if (otra)
                     return setErr(otraUnidadTxt(otra, tipoDocDe(row.datos.c)));
+                const ocupa = ctDeOtroConductor(vig.data, v.placa, row.datos.c.dni);
+                if (ocupa)
+                    return setErr(otroConductorTxt(ocupa));
                 const h = await sha256Hex(row.texto);
                 if (h !== row.hash)
                     throw new Error('hash');
