@@ -181,6 +181,25 @@ const KM_TIPOS = ['lectura', 'entrega', 'alta', 'ajuste'];
 const ENTIDADES = ['SAT', 'SUTRAN', 'ATU', 'Callao', 'Otra'];
 /* Páginas para consultar papeletas por placa (atajo en la ficha del vehículo) */
 const CONSULTA_PAPELETAS = [['SAT', 'https://www.sat.gob.pe/VirtualSAT/principal.aspx?mysession=sSIlC1iasJ47y0awAXIpIRepxwL4%2b4E3ZhcUtjZWe8w%3d'], ['ATU', 'https://pasarela.atu.gob.pe/#'], ['SUTRAN', 'https://www.sutran.gob.pe/consultas/record-de-infracciones/record-de-infracciones/'], ['Callao', 'https://pagopapeletascallao.pe/']];
+// Copia en el mismo instante del clic: al pasar a otra pestaña, la copia normal (que tarda un momento) podría quedar a medias
+function copiarYa(texto) {
+  const antes = document.activeElement; const t = document.createElement('textarea'); t.value = texto; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; let ok = false;
+  try { document.body.appendChild(t); t.select(); t.setSelectionRange(0, texto.length); ok = document.execCommand('copy'); } catch (e) { /* se intenta de la otra forma */ }
+  t.remove(); try { if (antes && antes.focus) antes.focus({ preventScroll: true }); } catch (e) { /* nada */ }
+  return ok ? Promise.resolve(true) : copiar(texto);
+}
+// 23 dic: si la página de esa entidad ya se abrió desde aquí, se muestra esa misma pestaña (sin recargarla) en vez de abrir otra.
+// El navegador solo deja reconocer las pestañas que abrió esta página, no las que la persona abrió a mano.
+const VENTANAS_CONSULTA = {};
+function abrirConsulta(e, n, url) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return; // quien pide pestaña nueva a propósito, la obtiene
+  let w = VENTANAS_CONSULTA[n];
+  try {
+    if (!w || w.closed) { w = window.open('', 'pajor_consulta_' + n); if (!w) return; // bloqueado: sigue el enlace normal
+      let nueva = false; try { nueva = w.location.href === 'about:blank'; } catch (x) { /* ya está en la página de la entidad */ } if (nueva) w.location.href = url; VENTANAS_CONSULTA[n] = w; }
+    w.focus(); e.preventDefault();
+  } catch (x) { /* sigue el enlace normal */ }
+}
 const ENTIDAD_INFO = { SAT: 'Lima (municipal)', SUTRAN: 'Carreteras', ATU: 'Transporte urbano', Callao: 'Municipalidad del Callao', Otra: 'Otra entidad' };
 const papPendiente = r => r.tipo === 'papeleta' && !r.anulado && (r.estadoPapeleta === 'Pendiente de pago' || r.estadoPapeleta === 'En descargo');
 const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
@@ -2117,7 +2136,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Consultar papeletas <span className="font-normal text-slate-500 text-xs">(la placa se copia sola)</span></p>
-            <div className="grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center gap-1 hover:border-slate-500">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+            <div className="grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={e => { copiarYa(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }} className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center gap-1 hover:border-slate-500">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
           </div>
         </section>
 
@@ -2935,7 +2954,7 @@ function DetallesRevision({ v, records, rv, setRv, nota, setNota, toast, sinNota
       </Field>
       <div className="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3"><p className="font-display font-extrabold flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Papeletas</p><p className="text-xs text-slate-500">Al tocar, la placa se copia sola para pegarla.</p></div>
-        <div className="grid grid-cols-4 gap-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={() => { copiar(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+        <div className="grid grid-cols-4 gap-2">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={e => { copiarYa(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }} className="min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
         {pend.length > 0 && <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-900"><p className="font-bold">Ya registradas y pendientes ({pend.length}):</p>{pend.map(r => <p key={r.id}>{r.entidad || 'Sin entidad'} · {soles(r.monto)} · {fCorta(r.fecha)}{r.responsable ? ' · ' + r.responsable.nombre : ''}</p>)}</div>}
         <Opciones label="Resultado de la consulta" cols="grid-cols-2" ops={[['sin', 'Sin papeletas nuevas', 'verde'], ['tiene', 'Tiene papeletas nuevas', 'rojo']]} value={rv.papeletas || null} onChange={set('papeletas')} aria="Papeletas" />
         {rv.papeletas === 'tiene' && <p className="text-sm text-red-800 font-semibold">Al guardar la revisión se abrirá el registro de la papeleta (entidad, monto y responsable).</p>}

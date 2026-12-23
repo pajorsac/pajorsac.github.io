@@ -215,6 +215,55 @@
     const ENTIDADES = ['SAT', 'SUTRAN', 'ATU', 'Callao', 'Otra'];
     /* Páginas para consultar papeletas por placa (atajo en la ficha del vehículo) */
     const CONSULTA_PAPELETAS = [['SAT', 'https://www.sat.gob.pe/VirtualSAT/principal.aspx?mysession=sSIlC1iasJ47y0awAXIpIRepxwL4%2b4E3ZhcUtjZWe8w%3d'], ['ATU', 'https://pasarela.atu.gob.pe/#'], ['SUTRAN', 'https://www.sutran.gob.pe/consultas/record-de-infracciones/record-de-infracciones/'], ['Callao', 'https://pagopapeletascallao.pe/']];
+    // Copia en el mismo instante del clic: al pasar a otra pestaña, la copia normal (que tarda un momento) podría quedar a medias
+    function copiarYa(texto) {
+        const antes = document.activeElement;
+        const t = document.createElement('textarea');
+        t.value = texto;
+        t.setAttribute('readonly', '');
+        t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+        let ok = false;
+        try {
+            document.body.appendChild(t);
+            t.select();
+            t.setSelectionRange(0, texto.length);
+            ok = document.execCommand('copy');
+        }
+        catch (e) { /* se intenta de la otra forma */ }
+        t.remove();
+        try {
+            if (antes && antes.focus)
+                antes.focus({ preventScroll: true });
+        }
+        catch (e) { /* nada */ }
+        return ok ? Promise.resolve(true) : copiar(texto);
+    }
+    // 23 dic: si la página de esa entidad ya se abrió desde aquí, se muestra esa misma pestaña (sin recargarla) en vez de abrir otra.
+    // El navegador solo deja reconocer las pestañas que abrió esta página, no las que la persona abrió a mano.
+    const VENTANAS_CONSULTA = {};
+    function abrirConsulta(e, n, url) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey)
+            return; // quien pide pestaña nueva a propósito, la obtiene
+        let w = VENTANAS_CONSULTA[n];
+        try {
+            if (!w || w.closed) {
+                w = window.open('', 'pajor_consulta_' + n);
+                if (!w)
+                    return; // bloqueado: sigue el enlace normal
+                let nueva = false;
+                try {
+                    nueva = w.location.href === 'about:blank';
+                }
+                catch (x) { /* ya está en la página de la entidad */ }
+                if (nueva)
+                    w.location.href = url;
+                VENTANAS_CONSULTA[n] = w;
+            }
+            w.focus();
+            e.preventDefault();
+        }
+        catch (x) { /* sigue el enlace normal */ }
+    }
     const ENTIDAD_INFO = { SAT: 'Lima (municipal)', SUTRAN: 'Carreteras', ATU: 'Transporte urbano', Callao: 'Municipalidad del Callao', Otra: 'Otra entidad' };
     const papPendiente = r => r.tipo === 'papeleta' && !r.anulado && (r.estadoPapeleta === 'Pendiente de pago' || r.estadoPapeleta === 'En descargo');
     const TIPO_LABEL = { lectura: 'Revisión / lectura de KM', mantenimiento: 'Mantenimiento', combustible: 'Combustible', papeleta: 'Papeleta', incidente: 'Incidente', entrega: 'Entrega de la unidad', alta: 'Alta de vehículo', ajuste: 'Ajuste de datos', asignacion: 'Periodo de conductor' };
@@ -3281,7 +3330,7 @@
                             React.createElement(Receipt, { className: "w-4 h-4 text-[#a87a1c]" }),
                             "Consultar papeletas ",
                             React.createElement("span", { className: "font-normal text-slate-500 text-xs" }, "(la placa se copia sola)")),
-                        React.createElement("div", { className: "grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto" }, CONSULTA_PAPELETAS.map(([n, url]) => React.createElement("a", { key: n, href: url, target: "_blank", rel: "noopener", onClick: () => { copiar(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }, className: "min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center gap-1 hover:border-slate-500" },
+                        React.createElement("div", { className: "grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto" }, CONSULTA_PAPELETAS.map(([n, url]) => React.createElement("a", { key: n, href: url, target: "_blank", rel: "noopener", onClick: e => { copiarYa(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }, className: "min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center gap-1 hover:border-slate-500" },
                             n,
                             React.createElement(ExternalLink, { className: "hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" })))))),
                 React.createElement("div", { className: "pt-1" },
@@ -4738,7 +4787,7 @@
                         React.createElement(Receipt, { className: "w-4 h-4 text-[#a87a1c]" }),
                         "Papeletas"),
                     React.createElement("p", { className: "text-xs text-slate-500" }, "Al tocar, la placa se copia sola para pegarla.")),
-                React.createElement("div", { className: "grid grid-cols-4 gap-2" }, CONSULTA_PAPELETAS.map(([n, url]) => React.createElement("a", { key: n, href: url, target: "_blank", rel: "noopener", onClick: () => { copiar(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); }, className: "min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]" },
+                React.createElement("div", { className: "grid grid-cols-4 gap-2" }, CONSULTA_PAPELETAS.map(([n, url]) => React.createElement("a", { key: n, href: url, target: "_blank", rel: "noopener", onClick: e => { copiarYa(v.placa).then(ok => ok && toast && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }, className: "min-h-[48px] px-1 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm inline-flex items-center justify-center gap-1 hover:border-[#c9962b]" },
                     n,
                     React.createElement(ExternalLink, { className: "hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" })))),
                 pend.length > 0 && React.createElement("div", { className: "rounded-lg bg-red-50 border border-red-200 p-2 text-sm text-red-900" },
