@@ -3132,6 +3132,7 @@
             sessionStorage.setItem('pajor_vtab', k);
         }
         catch (e) { } };
+        const [avisoCond, setAvisoCond] = useState(null); // «Avisar al conductor» tras registrar un mantenimiento
         const [pedirTerminar, setPedirTerminar] = useState(false);
         const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
         // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
@@ -3202,6 +3203,16 @@
                             React.createElement("p", { className: "font-display font-extrabold text-2xl nowrap" }, fmt(v.kmActual)))))),
             React.createElement("main", { className: "max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-5" },
                 React.createElement(ParadaBanner, { v: v, contratos: contratos, recargar: recargarContratos, toast: toast }),
+                avisoCond && v.conductor && React.createElement("div", { role: "status", className: "rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-3 flex flex-wrap items-center gap-3" },
+                    React.createElement(MessageCircle, { className: "w-6 h-6 text-emerald-700 shrink-0" }),
+                    React.createElement("p", { className: "flex-1 min-w-[180px] text-sm font-semibold" },
+                        "Mantenimiento guardado. \u00BFAvisar a ",
+                        nombreCorto(v.conductor),
+                        "?"),
+                    React.createElement("div", { className: "flex gap-2" },
+                        React.createElement(Btn, { variant: "green", onClick: async () => { if (await enviarHistorial(v, celConductor(v, ctVigente || ctActual), url => txtAviso(v, url, avisoCond.pieza), toast))
+                                setAvisoCond(null); } }, "Avisar por WhatsApp"),
+                        React.createElement(Btn, { variant: "ghost", onClick: () => setAvisoCond(null) }, "No"))),
                 pendActa && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3" },
                     React.createElement(AlertTriangle, { className: "w-6 h-6 text-amber-600 shrink-0" }),
                     React.createElement("div", { className: "flex-1 min-w-[200px] text-amber-950 text-sm" },
@@ -3249,7 +3260,7 @@
                     React.createElement(ActionBtn, { icon: Fuel, title: "Combustible / Papeletas", sub: "Incidencias", onClick: () => setModal('comb') }),
                     React.createElement(ActionBtn, { icon: ArrowLeftRight, title: "Entrega o devoluci\u00F3n", sub: "Acta de la unidad", onClick: () => setModal({ entrega: {} }), hot: !!pendActa })),
                 React.createElement("section", { className: "flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3" },
-                    React.createElement("div", { className: "grid grid-flow-col auto-cols-fr sm:flex sm:flex-wrap gap-2" },
+                    React.createElement("div", { className: `grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2` },
                         esGer && React.createElement("button", { onClick: () => setModal('editar'), className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:bg-zinc-900" },
                             React.createElement(Settings2, { className: "w-4 h-4 shrink-0" }),
                             React.createElement("span", { className: "sm:hidden" }, "Editar"),
@@ -3260,7 +3271,11 @@
                         React.createElement("button", { onClick: async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar'), className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500" },
                             React.createElement(Copy, { className: "w-4 h-4 shrink-0" }),
                             React.createElement("span", { className: "sm:hidden" }, "Copiar"),
-                            React.createElement("span", { className: "hidden sm:inline nowrap" }, "Copiar placa"))),
+                            React.createElement("span", { className: "hidden sm:inline nowrap" }, "Copiar placa")),
+                        v.conductor && React.createElement("button", { onClick: () => setModal('histcond'), className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500" },
+                            React.createElement(History, { className: "w-4 h-4 shrink-0 text-[#a87a1c]" }),
+                            React.createElement("span", { className: "sm:hidden" }, "Historial"),
+                            React.createElement("span", { className: "hidden sm:inline nowrap" }, "Enviar historial"))),
                     React.createElement("div", { className: "flex flex-wrap items-center gap-x-3 gap-y-2" },
                         React.createElement("p", { className: "text-sm font-semibold text-slate-700 flex items-center gap-1.5" },
                             React.createElement(Receipt, { className: "w-4 h-4 text-[#a87a1c]" }),
@@ -3415,7 +3430,9 @@
                     close();
                     toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada');
                 } } }),
-            modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); } }),
+            modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); if (rec.estado !== 'pendiente' && !rec.docKey && v.conductor && online && sb && celConductor(v, ctVigente || ctActual))
+                    setAvisoCond({ pieza: rec.pieza || '' }); } }),
+            modal === 'histcond' && React.createElement(HistorialConductorSheet, { v: v, cel: celConductor(v, ctVigente || ctActual), online: online, toast: toast, onClose: close }),
             (modal === 'comb' || modal === 'pap') && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: modal === 'pap' ? 'pap' : 'comb', onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
             modal && modal.papPeriodo && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: "pap", periodo: modal.papPeriodo, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); } }),
             modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, ctVigente: modal.entrega.terminar ? null : ctVigente, onIrTerminar: () => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }, onClose: close, onSave: (rec, patch) => {
@@ -7177,6 +7194,106 @@
                 ventana.close();
             toast('No se pudo crear el enlace: ' + (err.message || err));
         }
+    }
+    /* ---------- Historial de la unidad para el conductor (página pública unidad.html, solo lectura) ---------- */
+    const urlUnidad = token => `${location.origin}/unidad.html?t=${token}${BASE.sfx ? '&b=' + BASE_ID : ''}`;
+    const nombreCorto = n => String(n || '').trim().split(/\s+/)[0] || '';
+    const mismoNombre = (x, y) => norm(x).replace(/\s+/g, ' ').trim() === norm(y).replace(/\s+/g, ' ').trim();
+    // celular del contrato del conductor (el actualizado si lo hay); si no, el de la unidad
+    const celConductor = (v, ct) => (ct && ((ct.cob && ct.cob.celActual && ct.cob.celActual.cel) || (ct.datos && ct.datos.c && ct.datos.c.cel))) || v.telefono || '';
+    async function enlacesUnidad(v) {
+        const { data, error } = await sb.from('unidad_enlaces').select('token, conductor, abierto, anulado, creado').eq('placa', v.placa).order('creado', { ascending: false });
+        if (error)
+            throw error;
+        return (data || []).filter(e => !e.anulado && mismoNombre(e.conductor, v.conductor));
+    }
+    // reutiliza el enlace vigente del conductor o crea uno
+    async function enlaceUnidad(v) {
+        const ya = await enlacesUnidad(v);
+        if (ya[0])
+            return urlUnidad(ya[0].token);
+        const token = nuevoToken();
+        const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+        const { error } = await sb.from('unidad_enlaces').insert({ token, placa: v.placa, conductor: v.conductor, creado_por: email });
+        if (error)
+            throw error;
+        return urlUnidad(token);
+    }
+    const txtHistorial = (v, url) => `Hola ${nombreCorto(v.conductor)}, te saludamos de PAJOR SAC. En este enlace puedes ver cómo está tu unidad ${v.placa}: qué se le hizo, qué le toca y cuándo vencen sus documentos:\n${url}\n\nEs personal, no lo compartas.`;
+    const txtAviso = (v, url, pieza) => `Hola ${nombreCorto(v.conductor)}, registramos un trabajo en tu unidad ${v.placa}${pieza ? ': ' + pieza : ''}. Míralo aquí, junto con lo que viene:\n${url}`;
+    async function enviarHistorial(v, cel, texto, toast) {
+        const ventana = window.open('', '_blank'); // se abre antes de esperar al servidor para que el celular no la bloquee
+        try {
+            const url = await enlaceUnidad(v);
+            if (ventana)
+                ventana.location.href = waLink(cel, texto(url));
+            else
+                window.open(waLink(cel, texto(url)), '_blank');
+            return true;
+        }
+        catch (err) {
+            if (ventana)
+                ventana.close();
+            toast('No se pudo crear el enlace: ' + (err.message || err));
+            return false;
+        }
+    }
+    function HistorialConductorSheet({ v, cel, online, toast, onClose }) {
+        const [enlaces, setEnlaces] = useState(null);
+        const [ocupado, setOcupado] = useState(false);
+        const [confirmar, setConfirmar] = useState(false);
+        const [fallo, setFallo] = useState('');
+        const cargar = () => enlacesUnidad(v).then(setEnlaces, e => setFallo(e.message || String(e)));
+        useEffect(() => { if (online && sb)
+            cargar(); }, [online]);
+        const actual = enlaces && enlaces[0];
+        const hacer = async (fn) => { setOcupado(true); try {
+            await fn();
+            await cargar();
+        }
+        finally {
+            setOcupado(false);
+        } };
+        const anular = () => hacer(async () => {
+            const email = ((await sb.auth.getUser()).data.user || {}).email || '';
+            const { error } = await sb.from('unidad_enlaces').update({ anulado: new Date().toISOString(), anulado_por: email }).eq('placa', v.placa).is('anulado', null);
+            if (error)
+                return toast('No se pudo anular: ' + error.message);
+            setConfirmar(false);
+            toast('Enlace anulado: ya no se puede abrir');
+        });
+        return (React.createElement(Sheet, { title: "Historial para el conductor", icon: History, onClose: onClose },
+            React.createElement("p", { className: "text-sm text-slate-600" },
+                React.createElement("b", null, v.conductor),
+                " podr\u00E1 ver en su celular el estado de la unidad ",
+                React.createElement("b", null, v.placa),
+                ": mantenimientos, lo que le toca, documentos, vencimiento de contrato, sus revisiones y sus papeletas. ",
+                React.createElement("b", null, "Solo lectura, sin costos."),
+                " El enlace deja de funcionar si cambia el conductor."),
+            React.createElement("p", { className: "text-xs text-slate-500" }, "Lo que se escribe en el detalle de un mantenimiento tambi\u00E9n lo ver\u00E1: no ponga ah\u00ED precios ni nombres."),
+            !online || !sb ? React.createElement("p", { className: "rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold" }, "Necesita internet para crear o anular el enlace.") : React.createElement(React.Fragment, null,
+                fallo && React.createElement("p", { className: "rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm" },
+                    "No se pudo consultar: ",
+                    fallo),
+                actual && React.createElement("p", { className: "text-sm text-slate-700", "data-estado-enlace": "" }, actual.abierto ? `El conductor ya lo abrió (primera vez: ${fCorta(actual.abierto)}).` : 'Enlace creado; todavía no lo ha abierto.'),
+                cel ? React.createElement(Btn, { variant: "green", className: "w-full", disabled: ocupado, onClick: () => hacer(() => enviarHistorial(v, cel, url => txtHistorial(v, url), toast)) },
+                    React.createElement(MessageCircle, { className: "w-5 h-5" }),
+                    "Enviar por WhatsApp") : React.createElement("p", { className: "text-sm font-semibold text-amber-800" }, "No hay celular registrado: copie el enlace y env\u00EDelo usted."),
+                React.createElement(Btn, { variant: "ghost", className: "w-full", disabled: ocupado, onClick: () => hacer(async () => { try {
+                        const url = await enlaceUnidad(v);
+                        toast((await copiar(url)) ? 'Enlace copiado' : 'No se pudo copiar');
+                    }
+                    catch (e) {
+                        toast('No se pudo crear el enlace: ' + (e.message || e));
+                    } }) },
+                    React.createElement(Copy, { className: "w-5 h-5" }),
+                    "Copiar enlace"),
+                actual && (confirmar ? React.createElement("div", { className: "rounded-xl border-2 border-red-300 bg-red-50 p-3 space-y-2" },
+                    React.createElement("p", { className: "text-sm font-semibold" }, "El conductor ya no podr\u00E1 abrirlo. \u00BFAnular?"),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                        React.createElement(Btn, { variant: "ghost", onClick: () => setConfirmar(false) }, "No"),
+                        React.createElement(Btn, { variant: "red", disabled: ocupado, onClick: anular }, "S\u00ED, anular")))
+                    : React.createElement("button", { onClick: () => setConfirmar(true), className: "w-full min-h-[44px] text-red-700 font-semibold text-sm" }, "Anular enlace")))));
     }
     const TextoContrato = ({ texto, alto = '55vh' }) => (React.createElement("div", { className: "bg-white rounded-xl border-2 border-slate-200 p-4 overflow-y-auto", style: { maxHeight: alto, fontFamily: 'Georgia, "Times New Roman", serif' } }, texto.split('\n\n').map((p, i) => i === 0 ? React.createElement("p", { key: i, className: "text-center font-bold underline mb-3" }, p) : React.createElement("p", { key: i, className: "text-[15px] leading-relaxed text-justify mb-2 whitespace-pre-line" }, /^[A-ZÉÍÓÚ ]+\n/.test(p) ? React.createElement(React.Fragment, null,
         React.createElement("b", null, p.split('\n')[0]),
