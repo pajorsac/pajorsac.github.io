@@ -5212,18 +5212,22 @@ function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
   );
 }
 
-function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
+// 23 dic 2026 (Jefferson): un conductor no puede tener contrato sin terminar en dos unidades a la vez. Si cambia de unidad, primero se termina el anterior.
+const ctEnOtraUnidad = (lista, placa, doc) => String(doc || '').trim() ? (lista || []).find(x => x.estado === 'firmado' && x.placa !== placa && x.datos && x.datos.c && mismoDoc(x.datos.c.dni, doc)) || null : null;
+const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
+function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
   const [tipo, setTipo] = useState(tipoIni || 'dni'); const [dni, setDni] = useState(dniIni || ''); const ok = docValido(tipo, dni);
   const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
   const [err, setErr] = useState(''); const [confirmar, setConfirmar] = useState(false);
   const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && mismoDoc(x.datos.c.dni, dni) && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
-  const nombre = cts[0] ? cts[0].datos.c.nombre : '';
+  const nombre = cts[0] ? cts[0].datos.c.nombre : ''; const otra = ok ? ctEnOtraUnidad(todos, placa, dni) : null;
   const paps = nombre ? (records || []).filter(r => r.tipo === 'papeleta' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
   const papPend = paps.filter(papPendiente);
   const devs = nombre ? (records || []).filter(r => r.tipo === 'entrega' && r.modo === 'devolucion' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
   const abrir = async url => { const c = await copiar(dni); toast(c ? `${DOC_CORTO[tipo]} ${dni} copiado: péguelo en la página del MTC (elija allá el tipo de documento)` : 'Abra la página y escriba el número de documento'); window.open(url, '_blank', 'noopener'); };
   const seguir = forzar => {
     if (!ok) return setErr(docError(tipo));
+    if (otra) return setErr(otraUnidadTxt(otra, tipo));
     if (!f.licencia) return setErr('Indique el estado de la licencia según el MTC.');
     if (!f.papeletas) return setErr('Indique si tiene papeletas impagas.');
     if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50)) return setConfirmar(true);
@@ -5242,6 +5246,7 @@ function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, val
         <h3 className="font-display font-extrabold text-lg">2. Su historial en Pajor</h3>
         {!cts.length ? <p className="text-slate-600">Sin contratos anteriores con este documento en la app.</p> : <>
           <p className="font-semibold">{nombre}</p>
+          {otra && <p role="alert" className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900">{otraUnidadTxt(otra, tipo)} Si ya lo terminaron desde otro equipo, actualice la página.</p>}
           {cts.map(x => <p key={x.id} className="text-sm">{x.placa} · {fCorta(x.inicio + 'T12:00')} → {x.terminado ? `terminó el ${fCorta(x.terminado.fecha + 'T12:00')} (${x.terminado.motivo})${x.terminado.nota ? ' · ' + x.terminado.nota : ''}` : `${fCorta(x.fin + 'T12:00')}${x.estado === 'firmado' ? ' · vigente' : ''}`}</p>)}
           <p className="text-sm">Papeletas asignadas: <b>{paps.length}</b>{papPend.length ? <span className="text-red-700 font-semibold"> · {papPend.length} pendiente{papPend.length === 1 ? '' : 's'} ({soles(papPend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</span> : ''}</p>
           {devs.map(d => <p key={d.id} className="text-sm">Devolución {d.placa} {fCorta(d.fecha)}: {d.checklist && d.checklist.diferencias && d.checklist.diferencias.length ? <span className="text-red-700">{d.checklist.diferencias.map(x => x.l).join(', ')}</span> : 'sin diferencias registradas'}</p>)}
@@ -5391,6 +5396,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const validar = () => {
     if (c.nombre.trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
     if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
+    const otra = ctEnOtraUnidad(todos, v.placa, c.dni); if (otra) return otraUnidadTxt(otra, tipoDocDe(c));
     if (!c.domicilio.trim()) return 'Falta el domicilio.';
     if (!c.cel || telError(c.cel)) return telError(c.cel) || 'Falta el celular.';
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
@@ -5460,6 +5466,9 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (!remoto && !acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!remoto && !autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (remoto && rem.hash && rem.hash !== row.hash) return setErr('El texto del contrato cambió después de que el conductor lo aceptó. Envíele un enlace nuevo.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
+      // se vuelve a mirar en la base: el borrador pudo quedar abierto mientras firmaba en otra unidad
+      const vig = await sb.from('contratos').select('placa, codigo, estado, datos').eq('estado', 'firmado'); if (vig.error) throw vig.error;
+      const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni); if (otra) return setErr(otraUnidadTxt(otra, tipoDocDe(row.datos.c)));
       const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
       const subidaPor = !firmaEnCel && firmaCEsc ? { por: ((await sb.auth.getUser()).data.user || {}).email || '', fecha: new Date().toISOString() } : null;
       const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), ...(subidaPor ? { firma_subida: subidaPor } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
@@ -5492,7 +5501,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       pie={busy ? <p className="text-center font-semibold py-3">{busy}</p> : err ? <p className="text-red-700 font-semibold text-center py-2">{err}</p> : null}>
       <ol className="flex gap-1">{PASOS_F.map(([k, l], i) => <li key={k} className={`flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>{i + 1}. {l}</li>)}</ol>
       {paso === 'cargando' && <p className="text-center text-slate-600 py-10">Cargando borrador…</p>}
-      {paso === 'verificar' && <VerificarConductor dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
+      {paso === 'verificar' && <VerificarConductor placa={v.placa} dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
         onSeguir={(vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c)) setC(x => ({ ...x, dni, tipoDoc: tipo })); setPaso('datos'); }} />}
       {paso === 'datos' && <>
         {verif && <div className={`rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>Verificación: licencia <b>{verif.licencia}</b>{verif.categoria ? ' · ' + verif.categoria : ''}{verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : ''} · papeletas impagas: <b>{verif.papeletas}</b> <button onClick={() => setPaso('verificar')} className="underline text-[#a87a1c] font-semibold ml-1">cambiar</button></div>}

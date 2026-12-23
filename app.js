@@ -8704,7 +8704,10 @@
                 React.createElement("input", { type: "file", accept: hoja ? 'image/*,application/pdf' : 'image/*', ...(hoja ? {} : { capture: 'environment' }), className: "sr-only", onChange: e => elegir(e.target.files && e.target.files[0]) })),
             path && React.createElement("button", { type: "button", onClick: () => verArchivoContrato(path, toast), className: "text-xs underline text-[#a87a1c] min-h-[32px]" }, "Ver")));
     }
-    function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
+    // 23 dic 2026 (Jefferson): un conductor no puede tener contrato sin terminar en dos unidades a la vez. Si cambia de unidad, primero se termina el anterior.
+    const ctEnOtraUnidad = (lista, placa, doc) => String(doc || '').trim() ? (lista || []).find(x => x.estado === 'firmado' && x.placa !== placa && x.datos && x.datos.c && mismoDoc(x.datos.c.dni, doc)) || null : null;
+    const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
+    function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
         const [tipo, setTipo] = useState(tipoIni || 'dni');
         const [dni, setDni] = useState(dniIni || '');
         const ok = docValido(tipo, dni);
@@ -8713,6 +8716,7 @@
         const [confirmar, setConfirmar] = useState(false);
         const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && mismoDoc(x.datos.c.dni, dni) && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
         const nombre = cts[0] ? cts[0].datos.c.nombre : '';
+        const otra = ok ? ctEnOtraUnidad(todos, placa, dni) : null;
         const paps = nombre ? (records || []).filter(r => r.tipo === 'papeleta' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
         const papPend = paps.filter(papPendiente);
         const devs = nombre ? (records || []).filter(r => r.tipo === 'entrega' && r.modo === 'devolucion' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
@@ -8720,6 +8724,8 @@
         const seguir = forzar => {
             if (!ok)
                 return setErr(docError(tipo));
+            if (otra)
+                return setErr(otraUnidadTxt(otra, tipo));
             if (!f.licencia)
                 return setErr('Indique el estado de la licencia según el MTC.');
             if (!f.papeletas)
@@ -8739,6 +8745,9 @@
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "2. Su historial en Pajor"),
                 !cts.length ? React.createElement("p", { className: "text-slate-600" }, "Sin contratos anteriores con este documento en la app.") : React.createElement(React.Fragment, null,
                     React.createElement("p", { className: "font-semibold" }, nombre),
+                    otra && React.createElement("p", { role: "alert", className: "rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900" },
+                        otraUnidadTxt(otra, tipo),
+                        " Si ya lo terminaron desde otro equipo, actualice la p\u00E1gina."),
                     cts.map(x => React.createElement("p", { key: x.id, className: "text-sm" },
                         x.placa,
                         " \u00B7 ",
@@ -9046,6 +9055,9 @@
                 return 'Escriba el nombre completo del conductor.';
             if (!docValido(tipoDocDe(c), c.dni))
                 return docError(tipoDocDe(c));
+            const otra = ctEnOtraUnidad(todos, v.placa, c.dni);
+            if (otra)
+                return otraUnidadTxt(otra, tipoDocDe(c));
             if (!c.domicilio.trim())
                 return 'Falta el domicilio.';
             if (!c.cel || telError(c.cel))
@@ -9202,6 +9214,13 @@
             setErr('');
             setBusy('Firmando…');
             try {
+                // se vuelve a mirar en la base: el borrador pudo quedar abierto mientras firmaba en otra unidad
+                const vig = await sb.from('contratos').select('placa, codigo, estado, datos').eq('estado', 'firmado');
+                if (vig.error)
+                    throw vig.error;
+                const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni);
+                if (otra)
+                    return setErr(otraUnidadTxt(otra, tipoDocDe(row.datos.c)));
                 const h = await sha256Hex(row.texto);
                 if (h !== row.hash)
                     throw new Error('hash');
@@ -9288,7 +9307,7 @@
                 ". ",
                 l))),
             paso === 'cargando' && React.createElement("p", { className: "text-center text-slate-600 py-10" }, "Cargando borrador\u2026"),
-            paso === 'verificar' && React.createElement(VerificarConductor, { dniIni: c.dni, tipoIni: tipoDocDe(c), renov: renov, todos: todos, records: records, toast: toast, valor: verif, onSeguir: (vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c))
+            paso === 'verificar' && React.createElement(VerificarConductor, { placa: v.placa, dniIni: c.dni, tipoIni: tipoDocDe(c), renov: renov, todos: todos, records: records, toast: toast, valor: verif, onSeguir: (vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c))
                     setC(x => ({ ...x, dni, tipoDoc: tipo })); setPaso('datos'); } }),
             paso === 'datos' && React.createElement(React.Fragment, null,
                 verif && React.createElement("div", { className: `rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}` },
