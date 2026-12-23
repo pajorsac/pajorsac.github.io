@@ -857,6 +857,8 @@ const Btn = ({ className = '', variant = 'primary', ...p }) => {
   const v = { primary: 'bg-[#e3b54a] text-black hover:bg-[#ecc35e]', ghost: 'bg-white text-slate-900 border-2 border-slate-300 hover:bg-slate-50', green: 'bg-emerald-600 text-white hover:bg-emerald-700', dark: 'bg-black text-[#ecc35e] hover:bg-zinc-900', red: 'bg-red-700 text-white hover:bg-red-800' }[variant];
   return <button {...p} className={`min-h-[52px] px-4 rounded-xl font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[.98] transition ${v} ${className}`} />;
 };
+// Lápiz = "se puede editar" (23 dic 2026). El nombre sale al pasar el mouse y lo leen los lectores de pantalla.
+const BtnLapiz = ({ nombre, oscuro, className = '', ...p }) => <button type="button" {...p} title={nombre} aria-label={nombre} className={`min-h-[44px] min-w-[44px] shrink-0 rounded-lg inline-flex items-center justify-center active:scale-[.98] transition ${oscuro ? 'bg-black text-[#ecc35e] hover:bg-zinc-900' : 'bg-white border-2 border-slate-300 text-[#a87a1c] hover:border-slate-500'} ${className}`}><PenLine className="w-5 h-5" /></button>;
 const Field = ({ label, children, hint }) => (
   <label className="block"><span className="block text-sm font-semibold text-slate-700 mb-1">{label}</span>{children}{hint && <span className="block text-xs text-slate-500 mt-1">{hint}</span>}</label>
 );
@@ -1563,7 +1565,7 @@ function CobranzasModulo({ toast }) {
         const avisos = flotaRegs.map(r => r.datos ? r : { id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, conductor: r.conductor, datos: Object.fromEntries(Object.entries({ modo: r.modo, anulado: r.anulado, checklist: r.items ? { items: r.items } : null, estadoFisico: r.estadoFisico, nota: r.nota, tipoIncidente: r.tipoIncidente, descripcion: r.descripcion, responsable: r.responsable, pieza: r.pieza, taller: r.taller, docKey: r.docKey, estado: r.estado }).filter(([, v]) => v != null)) });
         const ctr = {}; cob.filter(r => String(r.id).startsWith('ctr:')).forEach(r => { ctr[r.id.slice(4)] = r.datos || {}; });
         const contratos = cts.map(c => { const x = ctr[c.id] || {}; const d = c.datos || {}; const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
-          return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}) } }; });
+          return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}), ...(x.fuera ? { fueraCob: x.fuera } : {}) } }; });
         const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
         const base = {}; filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
         const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [] };
@@ -2108,7 +2110,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         </section>
         <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3">
           <div className={`grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2`}>
-            {esGer && <button onClick={() => setModal('editar')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:bg-zinc-900"><Settings2 className="w-4 h-4 shrink-0" /><span className="sm:hidden">Editar</span><span className="hidden sm:inline">Editar vehículo</span></button>}
+            {esGer && <BtnLapiz nombre="Editar vehículo" oscuro onClick={() => setModal('editar')} />}
             {v.telefono && <a href={waLink(v.telefono, `Hola ${(v.conductor || '').split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" />Conductor</a>}
             <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><Copy className="w-4 h-4 shrink-0" /><span className="sm:hidden">Copiar</span><span className="hidden sm:inline nowrap">Copiar placa</span></button>
             {v.conductor && <button onClick={() => setModal('histcond')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><History className="w-4 h-4 shrink-0 text-[#a87a1c]" /><span className="sm:hidden">Historial</span><span className="hidden sm:inline nowrap">Enviar historial</span></button>}
@@ -2371,8 +2373,8 @@ function ConductoresTab({ v, db, esGer, contratos, onGuardar, onPapeleta, onCorr
   const filas = useMemo(() => vigenciaDe(v.placa, db, contratos), [v.placa, db.periodos, db.records, contratos]);
   const segs = filas.map(f => f.sg);
   const ahora = Date.now();
-  const cubre = segs.find(s => ahora >= s.desde && ahora <= s.hasta);
-  const sinPeriodo = v.conductor && !(cubre && norm(cubre.conductor) === norm(v.conductor));
+  const esActual = s => ahora >= s.desde && ahora <= s.hasta && norm(s.conductor) === norm(v.conductor);
+  const hayActual = !!v.conductor && segs.some(esActual); const sinPeriodo = v.conductor && !hayActual;
   const [form, setForm] = useState(null);
   const recDe = sg => (sg.recIds || []).map(id => db.records.find(r => r.id === id && !r.anulado)).filter(Boolean);
   return (
@@ -2388,8 +2390,8 @@ function ConductoresTab({ v, db, esGer, contratos, onGuardar, onPapeleta, onCorr
       </div>}
       {segs.length === 0 && !sinPeriodo && <p className="text-slate-500 text-center py-6">Sin conductores registrados para esta unidad.</p>}
       <div className="space-y-2">{filas.slice().reverse().map(({ sg, gar, pp, pend, dias }, i) => { const vig = ahora >= sg.desde && ahora <= sg.hasta; const recs = recDe(sg);
-        return <div key={i} data-t="periodo" className={`rounded-xl border-2 p-3 ${vig ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
-          <div className="flex flex-wrap items-center gap-2"><p className="font-semibold flex-1 min-w-[160px]">{sg.conductor}</p>{vig && <Pill estado="verde">Maneja ahora</Pill>}</div>
+        return <div key={i} data-t="periodo" className={`rounded-xl border-2 p-3 ${vig && !(hayActual && !esActual(sg)) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+          <div className="flex flex-wrap items-center gap-2"><p className="font-semibold flex-1 min-w-[160px]">{sg.conductor}</p>{vig && (hayActual && !esActual(sg) ? <Pill estado="rojo">Contrato sin cerrar</Pill> : <Pill estado="verde">Maneja ahora</Pill>)}</div>
           <dl className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-sm">
             <div><dt className="text-xs text-slate-500">Desde</dt><dd className="font-semibold">{fCorta(sg.desde)}{sg.horaIni ? ' ' + hhmm(sg.desde) : ''}</dd></div>
             <div><dt className="text-xs text-slate-500">Hasta</dt><dd className="font-semibold">{sg.hasta === Infinity ? 'Sigue manejando' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}</dd></div>
@@ -2400,7 +2402,7 @@ function ConductoresTab({ v, db, esGer, contratos, onGuardar, onPapeleta, onCorr
           <p className="text-sm mt-1">{pp.length ? <>{pp.length} papeleta{pp.length === 1 ? '' : 's'}{pend.length ? <> · <b className="text-red-700">{pend.length} pendiente{pend.length === 1 ? '' : 's'} ({soles(pend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</b></> : ' · todas pagadas o en descargo'}</> : <span className="text-slate-500">Sin papeletas en este periodo</span>}</p>
           <div className="flex flex-wrap gap-2 mt-2">
             <button onClick={() => onPapeleta(sg)} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Receipt className="w-4 h-4 text-[#a87a1c]" />Registrar papeleta de este periodo</button>
-            {esGer && recs.length > 0 && <button onClick={() => onCorregir(recs[0])} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><PenLine className="w-4 h-4 text-[#a87a1c]" />Corregir periodo</button>}
+            {esGer && recs.length > 0 && <BtnLapiz nombre="Corregir periodo" onClick={() => onCorregir(recs[0])} />}
           </div>
         </div>; })}</div>
       {form && <PeriodoForm v={v} segs={segs} inicial={form} onClose={() => setForm(null)} onSave={rec => { onGuardar(rec); setForm(null); }} />}
@@ -2744,7 +2746,7 @@ function HistItem({ r, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, ex
           {extraUI}
           {(r.foto || r.firma) && <div className="flex gap-2">{r.foto && <img src={r.foto} alt="Foto" className="w-28 h-28 object-cover rounded-lg border" />}{r.firma && <img src={r.firma} alt="Firma" className="h-28 rounded-lg border bg-white" />}</div>}
           {puedeGer && <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
-            {sePuedeCorregir(r) && onCorregir && <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onCorregir(r)}><PenLine className="w-5 h-5" />Corregir</Btn>}
+            {sePuedeCorregir(r) && onCorregir && <BtnLapiz nombre="Corregir" className="min-h-[52px] min-w-[52px] rounded-xl" onClick={() => onCorregir(r)} />}
             {(r.tipo === 'papeleta' || r.tipo === 'incidente') && onResponsable && <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onResponsable(r)}><Users className="w-5 h-5" />Cambiar responsable</Btn>}
             {r.tipo === 'papeleta' && onPagoEnt && (!r.pagoEntidad ? <Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onPagoEnt(r, 'nuevo')}><Banknote className="w-5 h-5" />Registrar pago a la entidad</Btn>
               : <><Btn variant="ghost" className="flex-1 min-w-[150px]" onClick={() => onPagoEnt(r, 'corregir')}><PenLine className="w-5 h-5" />Corregir pago</Btn><Btn variant="ghost" className="flex-1 min-w-[150px] text-red-700" onClick={() => onPagoEnt(r, 'anular')}><Ban className="w-5 h-5" />Anular pago</Btn></>)}
@@ -4712,10 +4714,11 @@ function FichaForm({ v, onClose, onSave, toast, online }) {
 const MOTIVOS_FIN = ['Devolvió la unidad antes del plazo (decisión del conductor)', 'Terminó el plazo del contrato y no renovó', 'Cambio de unidad', 'Falla mecánica / unidad a taller', 'Choque, accidente o robo', 'Problema de salud, familiar o personal del conductor', 'Abandonó la unidad', 'Resolución por incumplimiento del contrato (decisión de la empresa)', 'Acuerdo entre las partes', 'Otro'];
 // Termina el contrato en la base (no se borra: queda 'terminado' con fecha/motivo/KM), anota el ajuste en el historial y avisa a Drive.
 // Desde el 15 dic, cuando corresponde checklist de devolución, esto se llama recién AL GUARDAR esa checklist.
-async function cerrarContrato(ct, t, sinCond, v, api, alFinal) {
+async function cerrarContrato(ct, t, quitarCond, v, api, alFinal) {
+  const sinCond = quitarCond && (!v.conductor || norm(ct.conductor || (ct.datos && ct.datos.c && ct.datos.c.nombre)) === norm(v.conductor)); // si la unidad ya la maneja otra persona, no se le quita
   const { error } = await sb.from('contratos').update({ estado: 'terminado', terminado: t }).eq('id', ct.id); if (error) throw error;
   const patch = {}; if (t.km > v.kmActual) patch.kmActual = t.km; if (sinCond) { patch.conductor = ''; patch.telefono = ''; }
-  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
+  api.editVehicle(v.placa, { conductor: sinCond ? '' : v.conductor, ...patch }, `Contrato ${ct.codigo} terminado el ${fCorta(t.fecha + 'T12:00')}: ${t.motivo}${t.nota ? '. ' + t.nota : ''}${t.sinChecklist ? `. Sin checklist de devolución: ${t.sinChecklist}` : ''}${t.danos ? `. Daños a cargo del conductor: ${t.danos.detalle} (${t.danos.modo === 'monto' ? 'S/ ' + t.danos.monto : 'monto por valorar'})` : ''}${t.parada ? `. Unidad parada desde el ${fCorta(t.parada.desde + 'T12:00')}${t.parada.hasta ? ' hasta el ' + fCorta(t.parada.hasta + 'T12:00') : ''} (${t.parada.motivo})` : ''}${sinCond ? '. Unidad sin conductor.' : ''}`, t.km > v.kmActual ? t.km : undefined);
   subirDrive('termino', { id: ct.id }).catch(() => {}).finally(() => alFinal && alFinal());
 }
 
@@ -4734,8 +4737,12 @@ function paradaDe(placa, contratos) {
 }
 const addDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
-function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
+// 23 dic: cierre de emergencia (Jefferson): si el conductor deja la unidad un día no laborable, se puede terminar sin checklist; queda anotado por qué
+const MOTIVOS_SIN_CHECK = ['Fue un día no laborable', 'El conductor dejó la unidad sin esperar la revisión', 'La unidad se recuperó sin el conductor', 'Otro'];
+function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
   const hoy = fechaISO(new Date());
+  const [emerg, setEmergRaw] = useState(false); const [porQue, setPorQue] = useState(''); const [porQueOtro, setPorQueOtro] = useState(''); const conChecklist = puedeChecklist && !emerg;
+  const kmFicha = String(v.kmActual || ''); const setEmerg = x => { setEmergRaw(x); setErr(''); setKm(k => x && k === kmFicha ? '' : !x && k === '' ? kmFicha : k); }; // sin checklist no se da por bueno el KM de la ficha
   const [fecha, setFecha] = useState(hoy); const [motivo, setMotivo] = useState(MOTIVOS_FIN[0]); const [otro, setOtro] = useState(''); const [km, setKm] = useState(String(v.kmActual || ''));
   const [nota, setNota] = useState(''); const [sinCond, setSinCond] = useState(true); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [danos, setDanos] = useState('no'); const [dMonto, setDMonto] = useState(''); const [dDet, setDDet] = useState('');
@@ -4743,7 +4750,9 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
   const guardar = async () => {
     if (!fecha || fecha < ct.inicio || fecha > hoy) return setErr(`La fecha debe estar entre el ${fCorta(ct.inicio + 'T12:00')} y hoy.`);
     if (motivo === 'Otro' && !otro.trim()) return setErr('Describa el motivo.');
-    if (km === '' || !(Number(km) >= 0)) return setErr('Indique el KM con que devolvió la unidad.');
+    if (emerg && !porQue) return setErr('Elija por qué no se hizo la checklist.');
+    if (emerg && porQue === 'Otro' && !porQueOtro.trim()) return setErr('Escriba por qué no se hizo la checklist.');
+    if (!emerg && (km === '' || !(Number(km) >= 0))) return setErr('Indique el KM con que devolvió la unidad.');
     if (danos !== 'no' && !dDet.trim()) return setErr('Describa los daños o la reparación a cargo del conductor.');
     if (danos === 'monto' && !(Number(dMonto) > 0)) return setErr('Escriba el monto de los daños, o elija "por valorar".');
     const pd = pDesde || fecha;
@@ -4752,18 +4761,25 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
     setErr(''); setBusy(true);
     try {
       const email = (await sb.auth.getUser()).data.user.email;
-      const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+      const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: km === '' ? null : Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
+      if (emerg) t.sinChecklist = porQue === 'Otro' ? porQueOtro.trim() : porQue;
       if (danos !== 'no') t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
       if (parada) t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
-      await onDone(t, sinCond);
+      await onDone(t, sinCond, emerg);
     } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); setBusy(false); }
   };
   return (
     <Sheet title={`Terminar contrato · ${v.placa}`} onClose={onClose} icon={FileText}>
       <p className="text-sm text-slate-700">{ct.fin < hoy ? <>El contrato de <b>{ct.conductor}</b> venció el {fCorta(ct.fin + 'T12:00')} sin renovarse. Use esto cuando entrega la unidad.</> : <>Use esto cuando <b>{ct.conductor}</b> deja la unidad antes del {fCorta(ct.fin + 'T12:00')}.</>} El contrato <b>no se borra</b>: queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo.</p>
+      {puedeChecklist && <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="modo-cierre">
+        <p className="font-semibold">¿Cómo se cierra?</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{[[false, 'Con checklist', 'Lo normal: se revisa la unidad'], [true, 'Sin checklist', 'Solo en caso de emergencia']].map(([k, t, d]) => <button key={t} type="button" aria-pressed={emerg === k} onClick={() => setEmerg(k)} className={`min-h-[56px] px-3 py-2 rounded-lg border-2 text-left text-sm ${emerg === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}><b className="block">{t}</b><span className="text-slate-600">{d}</span></button>)}</div>
+        {emerg && <Field label="¿Por qué no se hizo la checklist?"><select value={porQue} onChange={e => setPorQue(e.target.value)} className={inputCls}><option value="">Elija…</option>{MOTIVOS_SIN_CHECK.map(m => <option key={m}>{m}</option>)}</select></Field>}
+        {emerg && porQue === 'Otro' && <Field label="Explique por qué"><input value={porQueOtro} onChange={e => setPorQueOtro(e.target.value)} className={inputCls} /></Field>}
+      </div>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Fecha en que dejó la unidad"><input type="date" value={fecha} max={hoy} min={ct.inicio} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field>
-        <Field label="KM al devolverla"><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
+        <Field label={emerg ? 'KM al devolverla (si lo sabe)' : 'KM al devolverla'}><input inputMode="numeric" value={km} onChange={e => setKm(e.target.value.replace(/\D/g, ''))} className={inputCls} /></Field>
       </div>
       <Field label="Motivo"><select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls}>{MOTIVOS_FIN.map(m => <option key={m}>{m}</option>)}</select></Field>
       {motivo === 'Otro' && <Field label="¿Cuál?"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
@@ -4788,8 +4804,9 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist }) {
       <Field label="Observaciones (garantía, deudas, estado de la unidad…)"><textarea value={nota} onChange={e => setNota(e.target.value)} rows={3} className={inputCls + ' py-2 h-auto'} placeholder="Ej.: se retiene la garantía por papeleta pendiente" /></Field>
       <label className="flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer"><input type="checkbox" checked={sinCond} onChange={e => setSinCond(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span>Dejar la unidad <b>sin conductor</b> hasta el próximo contrato</span></label>
       {conChecklist && <p className="text-sm rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sky-950">Sigue la <b>checklist de devolución</b> (comparada con la de entrega). <b>El contrato se termina recién al guardarla.</b> Si la cierra sin guardar, el contrato sigue vigente.</p>}
+      {emerg && <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-amber-950">El contrato se termina <b>al instante</b> y queda anotado que fue <b>sin checklist</b>. No habrá fotos ni firma del estado en que devolvió la unidad.</p>}
       {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full text-lg" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : conChecklist ? 'Continuar a la checklist de devolución' : 'Terminar contrato'}</Btn>
+      <Btn className="w-full text-lg" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : conChecklist ? 'Continuar a la checklist de devolución' : emerg ? 'Terminar sin checklist' : 'Terminar contrato'}</Btn>
     </Sheet>
   );
 }
@@ -5024,7 +5041,7 @@ function DeudaArranque({ ct, toast, online, onListo }) {
       <p className="text-sm text-slate-600">Cobranzas cobra la renta diaria desde el <b>{fCorta(desde0 + 'T12:00')}</b>. <button onClick={() => abrir({ modo: 'desde', desde: desde0, motivo: '' })} className="underline font-semibold min-h-[40px]">Cambiar</button></p>
       {lineas.length > 0 && <div className="divide-y border rounded-xl">{lineas.map(l => <div key={l.id} className={`p-2 flex flex-wrap items-center gap-2 text-sm ${l.anulado ? 'opacity-60' : ''}`} data-linea={l.concepto}>
         <div className="flex-1 min-w-[150px]"><p className={l.anulado ? 'line-through' : ''}><b>{arrNombre(l.concepto)}</b> · {soles(l.monto)}{l.nota ? ` · ${l.nota}` : ''}</p>{l.anulado && <p className="text-xs text-red-800">Anulada: {l.anulado.motivo}</p>}{l.corregidoEn && !l.anulado && <p className="text-xs text-amber-800">Corregida</p>}</div>
-        {!l.anulado && <><button onClick={() => abrir({ modo: 'corregir', id: l.id, concepto: l.concepto, monto: String(l.monto), nota: l.nota || '', motivo: '' })} className="min-h-[40px] px-2 underline font-semibold">Corregir</button><button onClick={() => abrir({ modo: 'anular', id: l.id, concepto: l.concepto, motivo: '' })} className="min-h-[40px] px-2 underline text-red-800 font-semibold">Anular</button></>}
+        {!l.anulado && <><button onClick={() => abrir({ modo: 'corregir', id: l.id, concepto: l.concepto, monto: String(l.monto), nota: l.nota || '', motivo: '' })} title="Corregir" aria-label="Corregir" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#a87a1c]"><PenLine className="w-5 h-5" /></button><button onClick={() => abrir({ modo: 'anular', id: l.id, concepto: l.concepto, motivo: '' })} className="min-h-[40px] px-2 underline text-red-800 font-semibold">Anular</button></>}
       </div>)}</div>}
       <button onClick={() => abrir({ modo: 'nueva', concepto: 'renta', monto: '', nota: '', motivo: '' })} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar línea</button>
       {A && (A.hist || []).length > 0 && <div><button onClick={() => setVerHist(!verHist)} className="text-sm underline min-h-[40px]">{verHist ? 'Ocultar historial' : `Ver historial (${A.hist.length})`}</button>
@@ -5052,7 +5069,8 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
   const yaDevolvioDe = ct => (hist || []).some(r => !r.anulado && r.tipo === 'entrega' && r.modo === 'devolucion' && norm(r.conductor) === norm(ct.conductor) && dayKey(r.fecha) >= ct.inicio);
   const borradores = mios.filter(c => c.estado === 'borrador');
   const diasFin = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoy + 'T12:00')) / DAY);
-  const nuevo = renov => { if (!online) return toast('Necesita conexión a internet para trabajar con contratos.'); if (faltan.length) return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
+  const abierto = ctsAbiertos(mios)[0] || null; const [ocupada, setOcupada] = useState(false);
+  const nuevo = renov => { if (!online) return toast('Necesita conexión a internet para trabajar con contratos.'); if (!renov && abierto) return setOcupada(true); if (faltan.length) return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
   const borrar = async c => { if (!window.confirm(`¿Borrar el borrador ${c.codigo}? Esta acción no se puede deshacer.`)) return; const { error } = await sb.from('contratos').delete().eq('id', c.id); if (error) toast('No se pudo borrar'); else { toast('Borrador borrado'); recargar(); } };
   const regenerar = async c => { try { toast('Generando PDF…'); const { data } = await sb.from('contratos').select('*').eq('id', c.id).single(); const blob = await pdfContrato(data); const path = `${c.placa}/${c.codigo}.pdf`; const up = await sb.storage.from('contratos').upload(path, blob, { contentType: 'application/pdf', upsert: false }); if (up.error && !/exists/i.test(up.error.message || '')) throw up.error; await sb.from('contratos').update({ pdf_path: path }).eq('id', c.id); toast('PDF listo. Guardando en Drive…'); await aDrive(c); } catch (e) { toast('No se pudo generar el PDF'); } };
   const aDrive = async c => { try { await subirDrive('contrato', { id: c.id }); toast('Guardado en Google Drive'); } catch (e) { toast(e.message); } recargar(); };
@@ -5069,7 +5087,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
       <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 text-sm flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" /><p><b>Módulo en prueba.</b> Ya puede cargar la ficha y el contrato de cada unidad. Antes de firmar contratos reales con conductores, falta la revisión del abogado de la cláusula de firma electrónica y de la autorización para usar la huella.</p></div>
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2"><h3 className="font-display font-extrabold text-lg flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Ficha contractual</h3><button onClick={() => setFicha(true)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">{faltan.length ? 'Completar' : 'Editar'}</button></div>
+          <div className="flex items-center justify-between gap-2"><h3 className="font-display font-extrabold text-lg flex items-center gap-2"><FileText className="w-5 h-5 text-[#a87a1c]" />Ficha contractual</h3>{faltan.length ? <button onClick={() => setFicha(true)} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Completar</button> : <BtnLapiz nombre="Editar ficha contractual" oscuro onClick={() => setFicha(true)} />}</div>
           {faltan.length > 0 && <p className="text-sm rounded-lg bg-red-50 border border-red-200 text-red-800 p-2">Falta: {faltan.join(', ')}.</p>}
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
             {[['Vehículo', `${v.marca} ${v.modelo} ${v.anio || ''}`], ['Color', v.color], ['N.º de motor', f.motor], ['N.º de serie', f.serie], ['Arrendador', f.arr.nombre], [f.arr.tipo === 'persona' ? 'DNI' : 'RUC', f.arr.doc], ['Domicilio', f.arr.domicilio], ['Firma por', f.arr.tipo === 'persona' ? f.arr.nombre : [f.arr.rep, f.arr.cargo].filter(Boolean).join(' · ')], ['Inspección', `${DIAS_SEM[v.diaRevision] || '—'} · ${f.horario}`]].map(([k, val]) => <React.Fragment key={k}><dt className="text-slate-500">{k}</dt><dd className="font-semibold break-words">{val || '—'}</dd></React.Fragment>)}
@@ -5098,12 +5116,18 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
           {!online && <p className="text-sm text-slate-600">Sin conexión: los contratos necesitan internet.</p>}
           <details className="rounded-xl border border-slate-200 px-3"><summary className="min-h-[44px] flex items-center text-sm font-semibold text-slate-500 cursor-pointer">Pruebas de Google Drive</summary><div className="flex flex-wrap gap-x-4 pb-2"><button onClick={probarDrive} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline">Probar conexión con Google Drive</button><button onClick={pruebaDrive} disabled={probando} className="min-h-[40px] text-sm font-semibold text-[#a87a1c] underline disabled:opacity-50">{probando ? 'Enviando prueba…' : `Enviar PDF de prueba a la carpeta de ${v.placa}`}</button></div></details>
           {borradores.length > 0 && <div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{borradores.map(c => <div key={c.id} className="p-3 flex flex-wrap items-center gap-2"><div className="flex-1 min-w-[160px]"><p className="font-semibold">{c.conductor || 'Sin nombre'} <span className="text-xs font-normal text-slate-500">· borrador sin firmar</span></p><p className="text-xs text-slate-500">{c.codigo}</p></div><button onClick={() => setFlujo({ id: c.id })} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Continuar</button><button onClick={() => borrar(c)} className="min-h-[44px] px-3 rounded-lg text-red-700 font-semibold text-sm">Borrar</button></div>)}</div>}
-          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}</p>}</div>{esSubido(c) ? (papelDe(c) ? <button onClick={() => verArchivoContrato(papelDe(c).p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : <span className="text-xs font-semibold text-amber-800">Falta el papel</span>) : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
+          {mios.filter(c => c.estado !== 'borrador' && c !== vigente).length > 0 && <div><h4 className="font-semibold text-sm text-slate-600 mb-1">Contratos anteriores</h4><div className="bg-white rounded-2xl border-2 border-slate-200 divide-y">{mios.filter(c => c.estado !== 'borrador' && c !== vigente).map(c => <div key={c.id} className="p-3 flex items-center gap-2 text-sm"><div className="flex-1"><p className="font-semibold">{c.conductor}</p><p className="text-xs text-slate-500">{fCorta(c.inicio + 'T12:00')} → {fCorta(c.fin + 'T12:00')} · {c.codigo}</p>{c.estado === 'terminado' && c.terminado && <p className="text-xs text-red-800 font-semibold">Terminado el {fCorta(c.terminado.fecha + 'T12:00')} · {c.terminado.motivo}{c.terminado.nota ? ` · ${c.terminado.nota}` : ''}{c.terminado.sinChecklist ? ` · Sin checklist: ${c.terminado.sinChecklist}` : ''}</p>}</div>{esSubido(c) ? (papelDe(c) ? <button onClick={() => verArchivoContrato(papelDe(c).p, toast)} className="min-h-[40px] px-2 underline font-semibold">En papel</button> : <span className="text-xs font-semibold text-amber-800">Falta el papel</span>) : c.pdf_path ? <><button onClick={() => verArchivoContrato(c.pdf_path, toast)} className="min-h-[40px] px-2 underline font-semibold">PDF</button><DriveEstado c={c} onSubir={() => aDrive(c)} /></> : <button onClick={() => regenerar(c)} className="min-h-[40px] px-2 underline">Generar PDF</button>}</div>)}</div></div>}
         </section>
       </div>
-      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond) => {
+      {ocupada && abierto && <Sheet title="Primero cierre el contrato anterior" icon={AlertTriangle} onClose={() => setOcupada(false)}>
+        <p>La unidad {v.placa} todavía tiene abierto el contrato de <b>{abierto.conductor || abierto.datos.c.nombre}</b> ({abierto.codigo}, hasta el {fCorta(abierto.fin + 'T12:00')}).</p>
+        <p className="text-sm text-slate-600">Si esa persona ya no maneja la unidad, ciérrelo con su motivo y la checklist de devolución (o sin checklist, si fue una emergencia). Si sigue la misma persona, renuévelo.</p>
+        <Btn className="w-full" onClick={() => { setOcupada(false); setTerminar(abierto); }}>El conductor deja la unidad</Btn>
+        <Btn variant="ghost" className="w-full" onClick={() => { setOcupada(false); nuevo(abierto); }}><RefreshCw className="w-5 h-5" />Es la misma persona: renovar</Btn>
+      </Sheet>}
+      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond, sinCheck) => {
         const ctT = terminar;
-        if (onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
+        if (!sinCheck && onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
         await cerrarContrato(ctT, t, sinCond, v, api, recargar); setTerminar(null); toast('Contrato terminado'); }} />}
       {anterior && <ContratoAnteriorForm v={v} todos={contratos} api={api} toast={toast} onClose={() => setAnterior(false)} onDone={ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); }} />}
       {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
@@ -5212,18 +5236,28 @@ function DocFoto({ label, path, placa, clave, onChange, toast, hoja }) {
   );
 }
 
-function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
+// 23 dic 2026 (Jefferson): un conductor no puede tener contrato sin terminar en dos unidades a la vez. Si cambia de unidad, primero se termina el anterior.
+// Un contrato firmado cuenta como abierto hasta que se termina, salvo que la misma persona lo haya renovado en esa unidad (manda el último).
+const docCt = x => (x.datos && x.datos.c && x.datos.c.dni) || '';
+const ctsAbiertos = lista => (lista || []).filter(x => x.estado === 'firmado' && !lista.some(y => y !== x && y.placa === x.placa && (y.estado === 'firmado' || y.estado === 'terminado') && mismoDoc(docCt(y), docCt(x)) && String(y.inicio) > String(x.inicio)));
+const ctEnOtraUnidad = (lista, placa, doc) => String(doc || '').trim() ? ctsAbiertos(lista).find(x => x.placa !== placa && mismoDoc(docCt(x), doc)) || null : null;
+// Y una unidad no puede tener dos conductores con contrato abierto (BPF-642)
+const ctDeOtroConductor = (lista, placa, doc) => ctsAbiertos(lista).find(x => x.placa === placa && !mismoDoc(docCt(x), doc)) || null;
+const otroConductorTxt = ct => `La unidad ${ct.placa} todavía tiene abierto el contrato de ${ct.datos.c.nombre} (${ct.codigo}). Primero termínelo en Contrato → «El conductor deja la unidad».`;
+const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
+function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
   const [tipo, setTipo] = useState(tipoIni || 'dni'); const [dni, setDni] = useState(dniIni || ''); const ok = docValido(tipo, dni);
   const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
   const [err, setErr] = useState(''); const [confirmar, setConfirmar] = useState(false);
   const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && mismoDoc(x.datos.c.dni, dni) && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
-  const nombre = cts[0] ? cts[0].datos.c.nombre : '';
+  const nombre = cts[0] ? cts[0].datos.c.nombre : ''; const otra = ok ? ctEnOtraUnidad(todos, placa, dni) : null;
   const paps = nombre ? (records || []).filter(r => r.tipo === 'papeleta' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
   const papPend = paps.filter(papPendiente);
   const devs = nombre ? (records || []).filter(r => r.tipo === 'entrega' && r.modo === 'devolucion' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
   const abrir = async url => { const c = await copiar(dni); toast(c ? `${DOC_CORTO[tipo]} ${dni} copiado: péguelo en la página del MTC (elija allá el tipo de documento)` : 'Abra la página y escriba el número de documento'); window.open(url, '_blank', 'noopener'); };
   const seguir = forzar => {
     if (!ok) return setErr(docError(tipo));
+    if (otra) return setErr(otraUnidadTxt(otra, tipo));
     if (!f.licencia) return setErr('Indique el estado de la licencia según el MTC.');
     if (!f.papeletas) return setErr('Indique si tiene papeletas impagas.');
     if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50)) return setConfirmar(true);
@@ -5242,6 +5276,7 @@ function VerificarConductor({ dniIni, tipoIni, renov, todos, records, toast, val
         <h3 className="font-display font-extrabold text-lg">2. Su historial en Pajor</h3>
         {!cts.length ? <p className="text-slate-600">Sin contratos anteriores con este documento en la app.</p> : <>
           <p className="font-semibold">{nombre}</p>
+          {otra && <p role="alert" className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900">{otraUnidadTxt(otra, tipo)} Si ya lo terminaron desde otro equipo, actualice la página.</p>}
           {cts.map(x => <p key={x.id} className="text-sm">{x.placa} · {fCorta(x.inicio + 'T12:00')} → {x.terminado ? `terminó el ${fCorta(x.terminado.fecha + 'T12:00')} (${x.terminado.motivo})${x.terminado.nota ? ' · ' + x.terminado.nota : ''}` : `${fCorta(x.fin + 'T12:00')}${x.estado === 'firmado' ? ' · vigente' : ''}`}</p>)}
           <p className="text-sm">Papeletas asignadas: <b>{paps.length}</b>{papPend.length ? <span className="text-red-700 font-semibold"> · {papPend.length} pendiente{papPend.length === 1 ? '' : 's'} ({soles(papPend.reduce((a, r) => a + (Number(r.monto) || 0), 0))})</span> : ''}</p>
           {devs.map(d => <p key={d.id} className="text-sm">Devolución {d.placa} {fCorta(d.fecha)}: {d.checklist && d.checklist.diferencias && d.checklist.diferencias.length ? <span className="text-red-700">{d.checklist.diferencias.map(x => x.l).join(', ')}</span> : 'sin diferencias registradas'}</p>)}
@@ -5391,6 +5426,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   const validar = () => {
     if (c.nombre.trim().split(/\s+/).length < 2) return 'Escriba el nombre completo del conductor.';
     if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
+    const otra = ctEnOtraUnidad(todos, v.placa, c.dni); if (otra) return otraUnidadTxt(otra, tipoDocDe(c));
+    const ocupa = ctDeOtroConductor(todos, v.placa, c.dni); if (ocupa) return otroConductorTxt(ocupa);
     if (!c.domicilio.trim()) return 'Falta el domicilio.';
     if (!c.cel || telError(c.cel)) return telError(c.cel) || 'Falta el celular.';
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
@@ -5460,6 +5497,10 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (!remoto && !acepto) return setErr('Debe marcar la casilla de aceptación.'); if (!remoto && !autHuella) return setErr('Debe marcar la autorización para registrar la huella.'); if (remoto && rem.hash && rem.hash !== row.hash) return setErr('El texto del contrato cambió después de que el conductor lo aceptó. Envíele un enlace nuevo.'); if (!huella) return setErr('Falta la huella dactilar.'); if (!firmaC && !firmaEnCel) return setErr('Falta la firma.');
     setErr(''); setBusy('Firmando…');
     try {
+      // se vuelve a mirar en la base: el borrador pudo quedar abierto mientras firmaba en otra unidad
+      const vig = await sb.from('contratos').select('placa, codigo, estado, inicio, datos').in('estado', ['firmado', 'terminado']); if (vig.error) throw vig.error;
+      const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni); if (otra) return setErr(otraUnidadTxt(otra, tipoDocDe(row.datos.c)));
+      const ocupa = ctDeOtroConductor(vig.data, v.placa, row.datos.c.dni); if (ocupa) return setErr(otroConductorTxt(ocupa));
       const h = await sha256Hex(row.texto); if (h !== row.hash) throw new Error('hash');
       const subidaPor = !firmaEnCel && firmaCEsc ? { por: ((await sb.auth.getUser()).data.user || {}).email || '', fecha: new Date().toISOString() } : null;
       const fc = { img: firmaEnCel ? null : firmaC, ...(firmaEnCel ? { firmaPendiente: 'checklist' } : {}), ...(subidaPor ? { firma_subida: subidaPor } : {}), huella, huella_modo: huellaModo, acepta: true, texto_acepta: TEXTO_ACEPTA, texto_huella: TEXTO_HUELLA, ...(remoto
@@ -5492,7 +5533,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       pie={busy ? <p className="text-center font-semibold py-3">{busy}</p> : err ? <p className="text-red-700 font-semibold text-center py-2">{err}</p> : null}>
       <ol className="flex gap-1">{PASOS_F.map(([k, l], i) => <li key={k} className={`flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>{i + 1}. {l}</li>)}</ol>
       {paso === 'cargando' && <p className="text-center text-slate-600 py-10">Cargando borrador…</p>}
-      {paso === 'verificar' && <VerificarConductor dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
+      {paso === 'verificar' && <VerificarConductor placa={v.placa} dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
         onSeguir={(vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c)) setC(x => ({ ...x, dni, tipoDoc: tipo })); setPaso('datos'); }} />}
       {paso === 'datos' && <>
         {verif && <div className={`rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>Verificación: licencia <b>{verif.licencia}</b>{verif.categoria ? ' · ' + verif.categoria : ''}{verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : ''} · papeletas impagas: <b>{verif.papeletas}</b> <button onClick={() => setPaso('verificar')} className="underline text-[#a87a1c] font-semibold ml-1">cambiar</button></div>}

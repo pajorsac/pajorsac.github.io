@@ -623,7 +623,7 @@ function choqueSinResponder(u) { return (FUS.t.registros || []).some(r => r.tipo
 function sincronizarFlota() {
   if (!FUS) return;
   const T = FUS.t; st.mapa = st.mapa || {}; st.flotaHechos = st.flotaHechos || {};
-  const ctrs = (T.contratos || []).filter(c => (c.estado === 'firmado' || c.estado === 'terminado') && c.datos && c.datos.c).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.created_at).localeCompare(String(b.created_at)));
+  const ctrs = (T.contratos || []).filter(c => (c.estado === 'firmado' || c.estado === 'terminado') && c.datos && c.datos.c && !c.datos.fueraCob /* 23 dic: retirado de Cobranzas por Gerencia */).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.created_at).localeCompare(String(b.created_at)));
   const grupos = [];
   ctrs.forEach(c => { const dni = c.datos.c.dni, ult = g => g.ctrs[g.ctrs.length - 1];
     const g = grupos.find(g => g.dni === dni && g.placa === c.placa && ult(g).estado !== 'terminado' && (c.renueva === ult(g).codigo || c.inicio <= addD(ult(g).fin || c.inicio, 1)));
@@ -781,7 +781,11 @@ function cargarFus() {
   const T = FUS && FUS.t.cobranzas || []; if (!T.length) return null;
   const vieja = T.find(r => r.id === 'estado'); if (vieja && T.length === 1) return vieja.datos; // formato anterior (un solo bloque): se pasa a filas al guardar
   const cfg = (T.find(r => r.id === 'cfg') || {}).datos; if (!cfg) return null;
-  const de = p => T.filter(r => r.id.startsWith(p)).map(r => r.datos);
+  // Contrato retirado de Cobranzas (23 dic, fila ctr: → fuera): su cuenta y sus movimientos no se muestran ni se cobran, pero siguen guardados; al quitar la marca vuelven tal cual.
+  const mapaF = { ...(cfg.mapa || {}), ...Object.fromEntries(T.filter(r => r.id.startsWith('map:')).map(r => [r.datos.k, r.datos.v])) };
+  const fuera = new Set((FUS.t.contratos || []).filter(c => c.datos && c.datos.fueraCob).map(c => mapaF[c.id] || 'k-' + c.id));
+  const oculta = r => (r.id.startsWith('uni:') && fuera.has(r.datos.id)) || (r.id.startsWith('mov:') && fuera.has(r.datos.uid));
+  const de = p => T.filter(r => r.id.startsWith(p) && !oculta(r)).map(r => r.datos);
   const s = { ...cfg, movs: de('mov:'), unidades: de('uni:'), estados: de('est:'), log: de('log:').sort((a, b) => String(a.cuando).localeCompare(String(b.cuando))) };
   const porId = (viejo, nuevo, k) => { const m = new Map((viejo || []).map(x => [x[k], x])); nuevo.forEach(x => m.set(x[k], x)); return [...m.values()]; };
   // formato anterior (todo dentro de cfg) + filas nuevas; con filasCfg ya se usan solo las filas (así un feriado quitado no vuelve)
@@ -789,7 +793,7 @@ function cargarFus() {
   const fer = cfg.filasCfg ? de('fer:') : porId(cfg.feriados, de('fer:'), 'fecha'); if (cfg.filasCfg || fer.length) s.feriados = fer.sort((a, b) => a.fecha.localeCompare(b.fecha)); else delete s.feriados;
   s.flotaHechos = { ...(cfg.filasCfg ? {} : cfg.flotaHechos || {}), ...Object.fromEntries(de('fh:').map(x => [x.k, x.v])) };
   s.mapa = { ...(cfg.filasCfg ? {} : cfg.mapa || {}), ...Object.fromEntries(de('map:').map(x => [x.k, x.v])) };
-  T.forEach(r => { FILAS[r.id] = JSON.stringify(r.datos); }); return s;
+  T.forEach(r => { if (!oculta(r)) FILAS[r.id] = JSON.stringify(r.datos); }); return s;
 }
 // Primera vez: los pagos de ejemplo del prototipo, enlazados a los contratos de ejemplo de la flota
 // Página real: Cobranzas empieza VACÍA (sin datos de ejemplo). Las cuentas bancarias se cargan en Ajustes; las plataformas GPS son las mismas del prototipo.
