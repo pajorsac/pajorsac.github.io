@@ -8,6 +8,7 @@ const ico = els => ({ className = 'w-5 h-5', style }) => (
 const C = (cx, cy, r) => ['circle', { cx, cy, r }];
 const R = (x, y, width, height, rx = 2) => ['rect', { x, y, width, height, rx }];
 const PenLine = ico(['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z']);
+const Moon = ico(['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z']);
 const Fingerprint = ico(['M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4', 'M14 13.12c0 2.38 0 6.38-1 8.88', 'M17.29 21.02c.12-.6.43-2.3.5-3.02', 'M2 12a10 10 0 0 1 18-6', 'M2 16h.01', 'M21.8 16c.2-2 .131-5.354 0-6', 'M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2', 'M8.65 22c.21-.66.45-1.32.57-2', 'M9 6.8a6 6 0 0 1 9 5.2v2']);
 const Ban = ico([C(12, 12, 10), 'M4.9 4.9l14.2 14.2']);
 const Undo = ico(['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11']);
@@ -1028,7 +1029,7 @@ function FirmaPantalla({ titulo, texto, onListo, onCancelar }) {
         <div className="flex-1 min-w-0"><p className="font-display font-extrabold truncate">{titulo}</p>{vertical && <p className="text-xs text-[#ecc35e]">Consejo: gire el celular para tener más espacio</p>}</div>
         <button type="button" onClick={borrar} className="min-h-[44px] px-3 rounded-lg border-2 border-zinc-600 font-semibold text-sm">Borrar</button>
       </div>
-      <div className="relative flex-1 m-2 rounded-xl border-2 border-slate-300 bg-white">
+      <div className="papel relative flex-1 m-2 rounded-xl border-2 border-slate-300 bg-white">
         <canvas ref={ref} className="absolute inset-0 w-full h-full rounded-xl" style={{ touchAction: 'none' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
         <span className="absolute left-[8%] right-[8%] bottom-[22%] border-b-2 border-dashed border-slate-300 pointer-events-none" />
         {vacio && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 text-lg font-medium px-6 text-center">Firme aquí, igual que en su DNI</span>}
@@ -1055,7 +1056,7 @@ function Deslizable({ className = '', fondo = '#f2f2f0', foco, children, ...rest
     if (a < e.scrollLeft + 8) e.scrollTo({ left: Math.max(0, a - 24), behavior: 'smooth' });
     else if (b > e.scrollLeft + e.clientWidth - 8) e.scrollTo({ left: b - e.clientWidth + 24, behavior: 'smooth' });
   }, [foco]);
-  const sombra = lado => <div aria-hidden="true" className={`pointer-events-none absolute inset-y-0 ${lado} w-10`} style={{ background: `linear-gradient(to ${lado === 'right-0' ? 'right' : 'left'}, transparent, ${fondo})` }} />;
+  const sombra = lado => <div aria-hidden="true" className={`sombra-fin pointer-events-none absolute inset-y-0 ${lado} w-10`} style={{ '--fondo': fondo, '--fondo-osc': fondo === '#ffffff' ? '#1c1c1a' : '#121211', background: `linear-gradient(to ${lado === 'right-0' ? 'right' : 'left'}, transparent, var(--fin))` }} />;
   return <div className="relative"><div ref={ref} onScroll={medir} className={'overflow-x-auto overscroll-x-contain ' + className} {...rest}>{children}</div>{lados[0] && sombra('left-0')}{lados[1] && sombra('right-0')}</div>;
 }
 /* Verdadero cuando la página bajó más de "px" (para mostrar barras compactas en celular) */
@@ -1084,7 +1085,7 @@ function SignaturePad({ onChange, texto, label = 'Firma (opcional)', valor = nul
   return (
     <div>
       <div className="flex items-center justify-between mb-1"><span className="text-sm font-semibold text-slate-700">{label}</span>{has && <button type="button" onClick={clear} className="text-sm font-semibold text-[#a87a1c] min-h-[44px] px-2">Borrar firma</button>}</div>
-      <div className="relative rounded-xl border-2 border-slate-400 bg-white">
+      <div className="papel relative rounded-xl border-2 border-slate-400 bg-white">
         <canvas ref={ref} className="sig w-full h-36 block rounded-xl" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
         {!has && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 font-medium">{esTactil() ? 'Toque aquí para firmar en pantalla completa' : 'Firme aquí con el dedo o el mouse'}</span>}
         <button type="button" onClick={() => setGrande(true)} aria-label="Firmar en pantalla completa" title="Firmar en pantalla completa" className="absolute top-1 right-1 w-10 h-10 rounded-lg bg-white/90 border border-slate-300 inline-flex items-center justify-center text-slate-700"><Maximize className="w-5 h-5" /></button>
@@ -1633,6 +1634,16 @@ function CobranzasModulo({ toast }) {
       <iframe title="Cobranzas" src="/cobranzas.html" className="w-full rounded-2xl border border-slate-200 bg-[#f4f4f2]" style={{ height: 'calc(100dvh - 190px)', minHeight: 560 }} />
     </div>);
 }
+/* Modo oscuro (23 dic 2026): se guarda en este equipo (cada quien elige el suyo) y se avisa a Cobranzas y a otras pestañas abiertas por el evento "storage". */
+const TEMA_KEY = 'pajor_tema';
+const temaOscuro = () => document.documentElement.dataset.tema === 'oscuro';
+const ponerTema = osc => { if (osc) document.documentElement.dataset.tema = 'oscuro'; else delete document.documentElement.dataset.tema; };
+window.addEventListener('storage', e => { if (e.key === TEMA_KEY) ponerTema(e.newValue === 'oscuro'); });
+function BotonTema() {
+  const [osc, setOsc] = useState(temaOscuro);
+  const cambiar = () => { const n = !osc; ponerTema(n); setOsc(n); try { localStorage.setItem(TEMA_KEY, n ? 'oscuro' : 'claro'); } catch (e) {} };
+  return <button type="button" role="switch" aria-checked={osc} onClick={cambiar} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2"><Moon className="w-4 h-4" /><span className="flex-1">Modo oscuro</span><span aria-hidden="true" className={`w-10 h-6 rounded-full p-0.5 inline-flex ${osc ? 'bg-[#c9962b] justify-end' : 'bg-slate-300 justify-start'}`}><span className="w-5 h-5 rounded-full bg-white text-black shadow" /></span></button>;
+}
 function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, recargarContratos, pedirMasiva, onMasiva }) {
   const esGer = !!(acceso && acceso.autorizado); const [menu, setMenu] = useState(false); // sin roles (10 dic 2026): todo usuario autorizado tiene acceso completo
   const data = useMemo(() => db.vehicles.map(v => ({ v, a: analizar(v, db.records) })), [db]);
@@ -1686,6 +1697,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
           <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>
+              <BotonTema />
               <button onClick={() => { setMenu(false); api.clave(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2"><Lock className="w-4 h-4" />Cambiar mi contraseña</button>
               {Object.entries(BASES).filter(([id]) => id !== BASE_ID).map(([id, b]) => <button key={id} onClick={() => { setMenu(false); if (outbox.length) { toast(`Hay ${outbox.length} cambio(s) sin enviar en esta base. Espere a que se envíen antes de cambiar.`); return; } cambiarBase(id); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2"><RefreshCw className="w-4 h-4" />Ir a los vehículos del {b.nombre}</button>)}
               <button onClick={() => { setMenu(false); onExit(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2 text-red-700"><LogOut className="w-4 h-4" />Cerrar sesión</button>
@@ -2317,7 +2329,7 @@ function PeriodosChart({ periodos }) {
   return (
     <section className="bg-white rounded-2xl border-2 border-slate-200 p-4">
       <h3 className="font-display font-extrabold flex items-center gap-2"><BarChart3 className="w-5 h-5 text-[#a87a1c]" />Kilómetros entre revisiones</h3>
-      <p className="text-xs text-slate-600">Últimos {ps.length} periodos · la marca negra es el límite de cada periodo (200 km × días)</p>
+      <p className="text-xs text-slate-600">Últimos {ps.length} periodos · la línea que cruza es el límite de cada periodo (200 km × días)</p>
       <div className="flex items-end gap-1.5 h-44 mt-3">
         {ps.map(p => (
           <div key={p.hasta} className="flex-1 h-full relative flex flex-col justify-end items-center">
@@ -2569,7 +2581,7 @@ function FirmaEscaneada({ onChange }) {
       {err && <p className="text-red-700 font-semibold text-sm">{err}</p>}
       {res && <div className="space-y-2">
         <p className="text-sm font-semibold">Así se verá en el contrato:</p>
-        <div className="rounded-xl border-2 border-slate-300 bg-white p-3 flex justify-center"><img src={res} alt="Firma limpia" className="max-h-40 max-w-full" /></div>
+        <div className="papel rounded-xl border-2 border-slate-300 bg-white p-3 flex justify-center"><img src={res} alt="Firma limpia" className="max-h-40 max-w-full" /></div>
         <label className="block text-sm"><span className="font-semibold">Ajustar trazo</span> <span className="text-slate-500">(si se ven manchas del papel, muévalo a la izquierda; si la firma sale cortada o débil, a la derecha)</span>
           <input type="range" min="0.35" max="0.8" step="0.05" value={nivel} onChange={e => setNivel(Number(e.target.value))} className="w-full accent-[#c9962b]" /></label>
         <label className="block text-sm"><span className="font-semibold">Quitar sello o texto de abajo</span> <span className="text-slate-500">(muévalo a la derecha hasta que desaparezca el sello, sin cortar la firma; el nombre y cargo ya salen impresos en el contrato)</span>
@@ -4375,7 +4387,7 @@ function FirmaPad({ onChange, alto = 170, valor = null, titulo = 'Firma' }) {
   const borrar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setVacio(true); onChange(null); };
   return (
     <div>
-      <div className="relative rounded-xl border-2 border-slate-400 bg-white">
+      <div className="papel relative rounded-xl border-2 border-slate-400 bg-white">
         <canvas ref={ref} style={{ height: alto, touchAction: 'none' }} className="w-full block rounded-xl" aria-label="Recuadro para firmar" />
         {vacio && <span className="absolute inset-0 flex items-center justify-center text-slate-400 pointer-events-none">{esTactil() ? 'Toque aquí para firmar en pantalla completa' : 'Firme aquí con el dedo o el mouse'}</span>}
         <span className="absolute left-4 right-4 bottom-8 border-b border-dashed border-slate-300 pointer-events-none" />
