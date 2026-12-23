@@ -440,13 +440,15 @@
     const finDia = iso => iniDia(iso) + DIA_MS - 1;
     const diaLima = t => new Date(t - 5 * 3600000).toISOString().slice(0, 10);
     // Une contratos (renovaciones sin hueco = un solo periodo), periodos manuales y la hora de las actas.
-    function lineaConductores(placa, periodos, records) {
+    function lineaConductores(placa, periodos, records, conductorActual) {
         const recs = records.filter(r => r.placa === placa && !r.anulado);
         const segs = [];
-        (periodos || []).filter(p => p.placa === placa).map(p => ({ persona: p.persona, conductor: p.conductor, desde: iniDia(p.inicio), hasta: finDia(p.terminado_fecha || p.fin), contratos: [p.codigo], fuente: 'contrato' }))
+        (periodos || []).filter(p => p.placa === placa).map(p => ({ persona: p.persona, conductor: p.conductor, desde: iniDia(p.inicio), hasta: finDia(p.terminado_fecha || p.fin), contratos: [p.codigo], fuente: 'contrato', sinCerrar: p.estado === 'firmado' ? finDia(p.fin) : null }))
             .sort((a, b) => a.desde - b.desde).forEach(sg => {
             const prev = segs[segs.length - 1];
             if (prev && (prev.persona === sg.persona || norm(prev.conductor) === norm(sg.conductor)) && sg.desde <= prev.hasta + DIA_MS + 1) {
+                if (sg.hasta >= prev.hasta)
+                    prev.sinCerrar = sg.sinCerrar;
                 prev.hasta = Math.max(prev.hasta, sg.hasta);
                 prev.contratos.push(...sg.contratos);
             }
@@ -478,6 +480,19 @@
                 sg.horaIni = true;
                 sg.actaIni = ent.r;
             }
+        });
+        // 23 dic: contrato vencido que nadie cerró y la misma persona sigue con la unidad (es el conductor actual o lo renovaron después): su periodo sigue contando
+        segs.forEach((sg, i) => {
+            if (sg.sinCerrar == null || sg.hasta !== sg.sinCerrar || sg.hasta >= Date.now())
+                return;
+            const sig = segs.slice(i + 1).find(x => x.desde > sg.desde);
+            const sigMismo = sig && (sig.persona === sg.persona || norm(sig.conductor) === norm(sg.conductor));
+            const esActual = !!conductorActual && norm(conductorActual) === norm(sg.conductor);
+            if (sig ? !(sig.desde > sg.hasta && (sigMismo || (esActual && sig.desde > Date.now()))) : !esActual)
+                return;
+            sg.vencio = sg.hasta;
+            sg.hasta = sig ? sig.desde - 1 : Infinity;
+            sg.abierto = true;
         });
         // periodo sin fecha de fin: llega hasta que empieza el siguiente (ese día queda en duda si no hay acta con hora)
         segs.forEach((sg, i) => { if (sg.hasta == null) {
@@ -513,11 +528,11 @@
         return { estado: 'sin', seg: null, candidatos: [antes, despues].filter(Boolean), mant };
     }
     const segTxt = sg => `${fCorta(sg.desde)}${sg.horaIni ? ' ' + hhmm(sg.desde) : ''} → ${sg.hasta === Infinity ? 'a la fecha' : fCorta(sg.hasta) + (sg.horaFin ? ' ' + hhmm(sg.hasta) : '')}`;
-    const segBase = sg => sg.contratos.length ? 'contrato ' + sg.contratos.join(' + ') : 'periodo registrado a mano';
+    const segBase = sg => sg.contratos.length ? 'contrato ' + sg.contratos.join(' + ') + (sg.vencio ? ` (venció el ${fCorta(sg.vencio)})` : '') : 'periodo registrado a mano';
     // Vigencia de conductores (17 dic 2026): por periodo, días, garantía (del contrato o del periodo a mano) y papeletas, como el Excel de vigencia
     const segDias = sg => Math.max(1, Math.round((iniDia(diaLima(Math.min(sg.hasta, Date.now()))) - iniDia(diaLima(sg.desde))) / DIA_MS) + 1); // días manejados hasta hoy
     function vigenciaDe(placa, db, contratos) {
-        const segs = lineaConductores(placa, db.periodos, db.records);
+        const segs = lineaConductores(placa, db.periodos, db.records, (db.vehicles.find(x => x.placa === placa) || {}).conductor);
         const paps = db.records.filter(r => r.placa === placa && !r.anulado && r.tipo === 'papeleta');
         return segs.map(sg => {
             const ct = (contratos || []).filter(c => c.placa === placa && sg.contratos.includes(c.codigo)).sort((x, y) => String(x.inicio).localeCompare(String(y.inicio))).pop() || null;
@@ -996,7 +1011,7 @@
         ], vig.map(({ v, f }) => {
             const { sg, gar, pp, pend } = f;
             const sigue = Date.now() >= sg.desde && Date.now() <= sg.hasta;
-            return { v: [v.placa, sg.conductor, xd(startOfDay(sg.desde)), sg.hasta === Infinity ? null : xd(startOfDay(sg.hasta)), sigue ? 'Maneja ahora' : 'Terminó', f.dias, gar ? gar.acordada : null, gar ? gar.entregada : null, segBase(sg) + (sg.manual && sg.contratos.length ? ' + periodo a mano' : ''), pp.length, pend.length, pend.reduce((a, r) => a + (Number(r.monto) || 0), 0)],
+            return { v: [v.placa, sg.conductor, xd(startOfDay(sg.desde)), sg.hasta === Infinity ? null : xd(startOfDay(sg.hasta)), sigue ? (sg.vencio ? 'Maneja ahora (contrato vencido)' : 'Maneja ahora') : 'Terminó', f.dias, gar ? gar.acordada : null, gar ? gar.entregada : null, segBase(sg) + (sg.manual && sg.contratos.length ? ' + periodo a mano' : ''), pp.length, pend.length, pend.reduce((a, r) => a + (Number(r.monto) || 0), 0)],
                 p: { 4: sigue ? 'verde' : null, 7: gar && gar.entregada < gar.acordada ? 'ambar' : null, 10: pend.length ? 'rojo' : null } };
         }), [11]);
         const gm = [];
@@ -3520,7 +3535,7 @@
                 } };
                 return rc.tipo === 'lectura' ? React.createElement(LecturaForm, { v: v, db: db, rec: rc, toast: toast, onClose: close, onSave: ok })
                     : rc.tipo === 'mantenimiento' ? React.createElement(MantForm, { v: v, rec: rc, onClose: close, onSave: ok })
-                        : rc.tipo === 'asignacion' ? React.createElement(PeriodoForm, { v: v, segs: lineaConductores(v.placa, db.periodos, db.records.filter(r => r.id !== rc.id)), rec: rc, onClose: close, onSave: ok })
+                        : rc.tipo === 'asignacion' ? React.createElement(PeriodoForm, { v: v, segs: lineaConductores(v.placa, db.periodos, db.records.filter(r => r.id !== rc.id), v.conductor), rec: rc, onClose: close, onSave: ok })
                             : React.createElement(CombForm, { v: v, a: a, db: db, rec: rc, onClose: close, onSave: ok });
             })(),
             modal === 'editar' && React.createElement(EditForm, { v: v, ctPlaca: (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= fechaISO(new Date())).sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)))[0] || null, recargarContratos: recargarContratos, toast: toast, onClose: close, onSave: (patch, desc, kmRec) => { api.editVehicle(v.placa, patch, desc, kmRec); close(); toast('Cambios guardados'); }, onDelete: retiro => { api.deleteVehicle(v.placa, retiro); onBack(); toast('Vehículo retirado de la flota'); }, onCorregirPlaca: async (nueva, motivo) => { const vieja = v.placa; await api.corregirPlaca(vieja, nueva, motivo); onBack(); toast(`Placa corregida: ${vieja} → ${nueva}`); } })));
@@ -3777,7 +3792,7 @@
                     " m\u00E1s"))));
     }
     function ConductoresTab({ v, db, esGer, contratos, onGuardar, onPapeleta, onCorregir }) {
-        const filas = useMemo(() => vigenciaDe(v.placa, db, contratos), [v.placa, db.periodos, db.records, contratos]);
+        const filas = useMemo(() => vigenciaDe(v.placa, db, contratos), [v.placa, v.conductor, db.periodos, db.records, contratos]);
         const segs = filas.map(f => f.sg);
         const ahora = Date.now();
         const esActual = s => ahora >= s.desde && ahora <= s.hasta && norm(s.conductor) === norm(v.conductor);
@@ -3806,7 +3821,9 @@
                 return React.createElement("div", { key: i, "data-t": "periodo", className: `rounded-xl border-2 p-3 ${vig && !(hayActual && !esActual(sg)) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white'}` },
                     React.createElement("div", { className: "flex flex-wrap items-center gap-2" },
                         React.createElement("p", { className: "font-semibold flex-1 min-w-[160px]" }, sg.conductor),
-                        vig && (hayActual && !esActual(sg) ? React.createElement(Pill, { estado: "rojo" }, "Contrato sin cerrar") : React.createElement(Pill, { estado: "verde" }, "Maneja ahora"))),
+                        vig && (hayActual && !esActual(sg) ? React.createElement(Pill, { estado: "rojo" }, "Contrato sin cerrar") : React.createElement(React.Fragment, null,
+                            React.createElement(Pill, { estado: "verde" }, "Maneja ahora"),
+                            sg.vencio && React.createElement(Pill, { estado: "ambar" }, "Contrato vencido")))),
                     React.createElement("dl", { className: "mt-1 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-sm" },
                         React.createElement("div", null,
                             React.createElement("dt", { className: "text-xs text-slate-500" }, "Desde"),
@@ -4203,7 +4220,7 @@
         const [persona, setPersona] = useState(null);
         const [idx, setIdx] = useState(0);
         const t = new Date(cuando).getTime();
-        const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records); }); return m; }, [db]);
+        const segsDe = useMemo(() => { const m = {}; db.vehicles.forEach(v => { m[v.placa] = lineaConductores(v.placa, db.periodos, db.records, v.conductor); }); return m; }, [db]);
         // índice para el buscador: placas (con conductor actual) y personas (con las unidades que manejaron)
         const indice = useMemo(() => {
             const per = new Map();
@@ -4352,7 +4369,7 @@
                     revisar.length))));
     }
     function ResponsableForm({ v, db, rec, onClose, onSave }) {
-        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records, v.conductor), [v.placa, v.conductor, db.periodos, db.records]);
         const r = responsableEn(segs, new Date(rec.fecha).getTime(), db.records, v.placa);
         const pool = [...(r.seg ? [r.seg] : []), ...r.candidatos].filter((sg, i, l) => l.findIndex(x => norm(x.conductor) === norm(sg.conductor)) === i);
         const ops = [...pool.map(sg => ({ k: 'p:' + norm(sg.conductor), nombre: sg.conductor, tipo: 'conductor', base: segBase(sg), sub: `${segTxt(sg)} · ${segBase(sg)}`, ex: sg.hasta !== Infinity && sg.hasta < Date.now() })),
@@ -5425,7 +5442,7 @@
         const [elec, setElec] = useState('');
         const [otro, setOtro] = useState('');
         const [cambiar, setCambiar] = useState(false);
-        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records), [v.placa, db.periodos, db.records]);
+        const segs = useMemo(() => lineaConductores(v.placa, db.periodos, db.records, v.conductor), [v.placa, v.conductor, db.periodos, db.records]);
         const conResp = tab === 'pap' || tab === 'inc';
         // al corregir sin cambiar la fecha se conserva el responsable (para cambiarlo está «Cambiar responsable»)
         const respFijo = !!(rec && conResp && fecha === fechaIni);
