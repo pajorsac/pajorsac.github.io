@@ -2288,7 +2288,14 @@ $('#modoBtn').addEventListener('click', cambiarModo);
 $('#rol').addEventListener('change', e => { UI.rol = e.target.value; render(); toast(`Ahora usa la app como ${UI.rol}`); });
 $('#reset').addEventListener('click', () => { st = demo(HOY); prepararSt(); bueno = null; Object.keys(borr).forEach(k => delete borr[k]); UI.resaltar = new Set(); UI.concRes = ''; UI.concTxt = ''; guardar(); render(); toast('Demo reiniciada'); });
 if (FUS) { sincronizarFlota(); if (!window.__PRUEBA_MANUAL) { document.body.classList.add('fusion'); UI.rol = FUS.usuario || 'Usuario'; } UI.sel = st.unidades.some(u => u.id === UI.sel) ? UI.sel : (st.unidades[0] || {}).id; UI.repU = UI.sel; irDesdeFlota(); FUS.alCambiar = (FUS.alCambiar || []).filter(f => !f.cob); const f = t => { if (t !== 'cobranzas') { sincronizarFlota(); memo.clear(); render(); } }; f.cob = 1; FUS.alCambiar.push(f); addEventListener('pagehide', () => { FUS.alCambiar = (FUS.alCambiar || []).filter(x => x !== f); }); f.vivo = () => document.body && document.defaultView && !document.defaultView.closed; }
-window.COB = { resumen: resumenInicio, abrir: id => { UI.vista = 'conductores'; UI.sel = id; UI.verFicha = true; UI.corte = HOY; render(); scrollTo(0, 0); }, get st() { return st; }, get FLOTA() { return FLOTA; }, cu: u => cu(u), unid: id => unid(id), get HOY() { return HOY; }, get AYER() { return AYER; }, get UI() { return UI; }, render: () => render(), sync: () => sincronizarFlota(), limpiar: () => memo.clear(), guardar: () => guardar(), guardarUltimas: () => guardarFus.ultimas };
+// Esc (24 dic 2026): si no hay nada que cerrar aquí, vuelve atrás en la página. Lo escrito en la planilla no se pierde al salir y volver.
+const escAlgo = () => $('#dlg').classList.contains('on') || !!($('#res') && !$('#res').hidden);
+function escCob() { if (escAlgo()) { cerrar(); if ($('#res')) $('#res').hidden = true; return true; } const v = [...document.querySelectorAll('[data-x=lvolver]')].find(x => x.offsetParent); if (v) { v.click(); return true; } return false; }
+let escOcupado = false;
+addEventListener('keydown', e => { if (e.key === 'Escape') escOcupado = escAlgo() || TI >= 0; }, true);
+addEventListener('keydown', e => { if (e.key !== 'Escape' || e.repeat || escOcupado || e.defaultPrevented) return; const t = e.target; if (t.matches && t.matches('input,textarea,select')) return t.blur(); if (FUS && FUS.volver) FUS.volver(); });
+if (FUS) FUS.escribiendo = () => Object.values(borr).some(b => b.monto !== '' && b.monto != null);
+window.COB = { esc: escCob, resumen: resumenInicio, abrir: id => { UI.vista = 'conductores'; UI.sel = id; UI.verFicha = true; UI.corte = HOY; render(); scrollTo(0, 0); }, get st() { return st; }, get FLOTA() { return FLOTA; }, cu: u => cu(u), unid: id => unid(id), get HOY() { return HOY; }, get AYER() { return AYER; }, get UI() { return UI; }, render: () => render(), sync: () => sincronizarFlota(), limpiar: () => memo.clear(), guardar: () => guardar(), guardarUltimas: () => guardarFus.ultimas };
 guardar(); render();
 
 /* ===================== RECORRIDO GUIADO ===================== */
@@ -2439,7 +2446,7 @@ function abrirBuscador() {
   b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); b.select();
 }
 function verAtajos() {
-  const l = [['/ o Ctrl + K', 'Abre el buscador de la pestaña donde está. Si la pestaña no tiene, abre un buscador general.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra las sugerencias. Si no hay, borra la búsqueda o cierra la ventana.'], ...Object.values(VISTAS).map(([t], n) => [`Alt + ${n + 1}`, `Ir a ${t}`]), ['Alt + P', 'Modo presentación'], ['?', 'Muestra esta lista']];
+  const l = [['/ o Ctrl + K', 'Abre el buscador de la pestaña donde está. Si la pestaña no tiene, abre un buscador general.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra la ventana o las sugerencias, o borra la búsqueda. Si no hay nada abierto, vuelve a la pantalla anterior.'], ...Object.values(VISTAS).map(([t], n) => [`Alt + ${n + 1}`, `Ir a ${t}`]), ['Alt + P', 'Modo presentación'], ['?', 'Muestra esta lista']];
   abrir(`<h3>Atajos de teclado</h3><table class="atajos"><tbody>${l.map(([k, d]) => `<tr><td class="nw"><kbd class="k">${k}</kbd></td><td>${d}</td></tr>`).join('')}</tbody></table><p class="sm mut">"/" y "?" no hacen nada mientras escribe en una casilla, para no abrir nada por error. Ctrl + K y Alt + número sí funcionan. En la planilla: busque al conductor, pulse Enter y escriba el monto; para el siguiente, Ctrl + K.</p><div class="acts"><button class="btn b-dark" data-x="cerrar">Listo</button></div>`);
 }
 document.addEventListener('keydown', e => {
