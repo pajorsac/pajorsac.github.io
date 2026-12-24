@@ -3575,13 +3575,13 @@
             modal === 'histcond' && React.createElement(HistorialConductorSheet, { v: v, cel: celConductor(v, ctVigente || ctActual), online: online, toast: toast, onClose: close }),
             (modal === 'comb' || modal === 'pap') && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: modal === 'pap' ? 'pap' : 'comb', onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
             modal && modal.papPeriodo && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: "pap", periodo: modal.papPeriodo, onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); } }),
-            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, ctVigente: modal.entrega.terminar ? null : ctVigente, onIrTerminar: () => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }, onClose: close, onSave: (rec, patch) => {
+            modal && modal.entrega && React.createElement(EntregaForm, { v: v, records: db.records, esGer: esGer, usuario: acceso && acceso.email, nombreUsuario: acceso && acceso.nombre, inicial: modal.entrega.modo ? modal.entrega : null, ctVigente: modal.entrega.terminar ? null : ctVigente, onIrTerminar: () => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }, onClose: close, onSave: (rec, patch, danos) => {
                     const T = modal.entrega.terminar;
                     api.addRecord(rec, patch);
                     setModal({ video: rec });
                     if (rec.modo === 'devolucion' && T) {
                         const f = dayKey(rec.fecha);
-                        const t = { ...T.t, km: rec.km, fecha: f >= T.ct.inicio && f <= dayKey(Date.now()) ? f : T.t.fecha };
+                        const t = { ...T.t, ...(danos ? { danos } : {}), km: rec.km, fecha: f >= T.ct.inicio && f <= dayKey(Date.now()) ? f : T.t.fecha };
                         cerrarContrato(T.ct, t, T.sinCond, v, api, recargarContratos).then(() => toast(`Devolución registrada y contrato ${T.ct.codigo} terminado`), () => toast('La devolución se guardó, pero el contrato NO se pudo terminar (sin internet). Vuelva a Contrato → «El conductor deja la unidad».'));
                         return;
                     }
@@ -5795,6 +5795,7 @@
         const [llaves, setLlaves] = useState('');
         const [estado, setEstado] = useState('');
         const [obsGen, setObsGen] = useState('');
+        const [danos, setDanos] = useState({}); // { modo, monto, detalle, tocado }: solo al cerrar un contrato
         const [firma, setFirma] = useState(null);
         const [firmaResp, setFirmaResp] = useState(null);
         const [err, setErr] = useState('');
@@ -5834,6 +5835,7 @@
                     setLlaves(x.llaves == null ? '' : x.llaves);
                     setEstado(x.estado || '');
                     setObsGen(x.obsGen || '');
+                    setDanos(x.danos || {});
                     setFirma(x.firma || null);
                     setFirmaResp(x.firmaResp || null);
                     setRecuperado(b.t);
@@ -5843,8 +5845,8 @@
             });
         }, []);
         useEffect(() => { if (!listoB || !modo)
-            return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp]);
-        const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
+            return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, danos, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, danos, firma, firmaResp]);
+        const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setDanos({}); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
         const nombreNuevo = pend ? pend.conductor : quien.trim();
         const persona = modo === 'entrega' ? nombreNuevo : quienDevuelve;
         const hechos = CK_ITEMS.filter(it => items[it.k]).length;
@@ -5858,6 +5860,11 @@
             el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
         const ahoraCk = { items, notas, gasolina, gas: gasTipo ? { tipo: gasTipo, nivel: gasTipo === 'no' ? null : gasNivel } : null, llaves: llaves === '' ? null : Number(llaves) };
         const difs = antes ? diferenciasCk(antes, ahoraCk) : [];
+        // Cierre de contrato: los daños se preguntan aquí, ya vista la unidad. Hay que responder si algo salió observado o peor que en la entrega
+        const cierra = modo === 'devolucion' && !!ini.terminar;
+        const preguntar = cierra && (difs.length > 0 || CK_ITEMS.some(it => ['obs', 'falta'].includes(items[it.k])) || (!!estado && estado !== 'Bueno'));
+        const danosAuto = difsTxt(difs) || CK_ITEMS.filter(it => ['obs', 'falta'].includes(items[it.k])).map(it => it.l + (items[it.k] === 'falta' ? ' (falta)' : '') + ((notas[it.k] || '').trim() ? ` (${notas[it.k].trim()})` : '')).join('; ');
+        const dn = { modo: danos.modo || (preguntar ? '' : 'no'), monto: danos.monto || '', tocado: danos.tocado, detalle: danos.tocado ? danos.detalle || '' : danosAuto };
         const submit = () => {
             const t = new Date(fecha).getTime();
             if (isNaN(t) || t > Date.now() + 5 * 60000)
@@ -5896,6 +5903,12 @@
                 return setErr('Elija el estado general de la unidad.');
             if (estado !== 'Bueno' && !obsGen.trim() && !CK_ITEMS.some(it => items[it.k] === 'obs'))
                 return setErr('Describa el estado de la unidad en observaciones.');
+            if (cierra && danosError(dn)) {
+                const el = document.querySelector('[data-t=danos]');
+                if (el)
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return setErr(danosError(dn));
+            }
             if (!firma)
                 return setErr(modo === 'entrega' ? 'Falta la firma de quien recibe la unidad.' : 'Falta la firma de quien devuelve la unidad.');
             if (!firmaResp)
@@ -5908,7 +5921,7 @@
             if (modo === 'entrega')
                 onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) }, { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
             else
-                onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) }, !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null);
+                onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}), ...(preguntar && dn.modo === 'no' ? { sinCargoDanos: true } : {}) }, !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null, cierra ? danosDato(dn) : null);
         };
         const Elegir = ({ k, titulo, sub, off }) => React.createElement("button", { type: "button", disabled: off, onClick: () => { setModo(k); setErr(''); }, className: "w-full min-h-[76px] rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-left disabled:opacity-40" },
             React.createElement("span", { className: "block font-display font-extrabold text-lg" }, titulo),
@@ -6101,6 +6114,7 @@
                     React.createElement("b", { className: "text-red-700" }, CK_EST[d.ahora] ? CK_EST[d.ahora][0] : d.ahora),
                     d.nota ? ' · ' + d.nota : '')),
                 difs.length > 0 && React.createElement("p", { className: "text-xs text-slate-600 mt-1" }, "Quedan anotadas en la devoluci\u00F3n para el descuento o cobro que corresponda seg\u00FAn el contrato.")),
+            cierra && React.createElement(PreguntaDanos, { d: dn, onChange: setDanos, nota: preguntar ? React.createElement("p", { className: "text-sm text-slate-700" }, "Ya vio la unidad: diga si algo de lo observado lo paga el conductor. Si elige \u00ABNo\u00BB, no pasa ning\u00FAn cobro a Cobranzas.") : null }),
             React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3" },
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "Firmas"),
                 React.createElement("div", { className: "grid md:grid-cols-2 gap-4" },
@@ -8107,7 +8121,66 @@
     const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
     // 23 dic: cierre de emergencia (Jefferson): si el conductor deja la unidad un día no laborable, se puede terminar sin checklist; queda anotado por qué
     const MOTIVOS_SIN_CHECK = ['Fue un día no laborable', 'El conductor dejó la unidad sin esperar la revisión', 'La unidad se recuperó sin el conductor', 'Otro'];
-    function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
+    // 24 dic 2026: daños a cargo del conductor. Con checklist se pregunta al final, cuando ya se vio la unidad; sin checklist, en el formulario de cierre
+    const danosError = d => !d.modo ? 'Responda si hay daños o reparación a cargo del conductor.' : d.modo === 'no' ? '' : !String(d.detalle || '').trim() ? 'Describa los daños o la reparación a cargo del conductor.' : d.modo === 'monto' && !(Number(d.monto) > 0) ? 'Escriba el monto de los daños, o elija "por valorar".' : '';
+    const danosDato = d => d.modo && d.modo !== 'no' ? { modo: d.modo, monto: d.modo === 'monto' ? Number(d.monto) : null, detalle: String(d.detalle).trim() } : null;
+    const difsTxt = difs => difs.map(d => `${d.l}: ${CK_EST[d.antes] ? CK_EST[d.antes][0] : d.antes} → ${CK_EST[d.ahora] ? CK_EST[d.ahora][0] : d.ahora}${d.nota ? ` (${d.nota})` : ''}`).join('; ');
+    function PreguntaDanos({ d, onChange, nota }) {
+        return (React.createElement("div", { className: "rounded-xl border-2 border-slate-300 bg-white p-3 space-y-2", "data-t": "danos" },
+            React.createElement("p", { className: "font-semibold" }, "\u00BFHay da\u00F1os o reparaci\u00F3n a cargo del conductor?"),
+            nota,
+            React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => React.createElement("button", { key: k, type: "button", "aria-pressed": d.modo === k, onClick: () => onChange({ ...d, modo: k }), className: `min-h-[44px] rounded-lg border-2 text-sm font-semibold ${d.modo === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}` }, t))),
+            d.modo && d.modo !== 'no' && React.createElement(Field, { label: "\u00BFQu\u00E9 se da\u00F1\u00F3 o qu\u00E9 hay que reparar?" },
+                React.createElement("textarea", { rows: 2, value: d.detalle, onChange: e => onChange({ ...d, detalle: e.target.value, tocado: true }), className: inputCls + ' py-2 h-auto', placeholder: "Ej.: parachoque trasero, falla de embrague por mal uso" })),
+            d.modo === 'monto' && React.createElement(Field, { label: "Monto (S/)" },
+                React.createElement("input", { inputMode: "decimal", value: d.monto, onChange: e => onChange({ ...d, monto: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls })),
+            d.modo && d.modo !== 'no' && React.createElement("p", { className: "text-xs text-slate-600" },
+                d.modo === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.',
+                " Si solo es desgaste normal o falla que no es su culpa, elija \"No\".")));
+    }
+    // Lo que el conductor deja pendiente al irse: papeletas (de cualquier unidad: son suyas, no del carro) y la garantía que entregó
+    const papsDe = (records, nombre) => (records || []).filter(r => papPendiente(r) && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(nombre)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+    function PendientesAlIrse({ ct, records }) {
+        const c = (ct.datos && ct.datos.c) || {};
+        const paps = papsDe(records, ct.conductor || c.nombre);
+        const tot = Number(c.garantia) || 0, gar = garImpresa(c);
+        return (React.createElement("div", { className: `rounded-xl border-2 p-3 text-sm space-y-1 ${paps.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`, "data-t": "pendientes-cierre" },
+            React.createElement("p", { className: "font-semibold" }, "Antes de cerrar, revise:"),
+            paps.length ? React.createElement(React.Fragment, null,
+                React.createElement("p", null,
+                    React.createElement("b", null,
+                        paps.length,
+                        " papeleta",
+                        paps.length === 1 ? '' : 's',
+                        " pendiente",
+                        paps.length === 1 ? '' : 's'),
+                    " a su nombre \u00B7 ",
+                    soles(paps.reduce((a, r) => a + (Number(r.monto) || 0), 0))),
+                React.createElement("ul", null,
+                    paps.slice(0, 6).map(r => React.createElement("li", { key: r.id },
+                        "\u2022 ",
+                        r.entidad || 'Sin entidad',
+                        " \u00B7 ",
+                        soles(r.monto),
+                        " \u00B7 ",
+                        fCorta(r.fecha),
+                        r.placa !== ct.placa ? ` · unidad ${r.placa}` : '',
+                        r.estadoPapeleta === 'En descargo' ? ' · en descargo' : '',
+                        papRepTxt(r) ? ` · ${papRepTxt(r)}` : '')),
+                    paps.length > 6 && React.createElement("li", null,
+                        "y ",
+                        paps.length - 6,
+                        " m\u00E1s"))) : React.createElement("p", null, "Sin papeletas pendientes registradas a su nombre."),
+            React.createElement("p", null, c.garantia == null || c.garantia === '' ? 'El contrato no tiene dato de garantía.' : tot === 0 ? 'Contrato sin garantía.' : React.createElement(React.Fragment, null,
+                "Garant\u00EDa entregada al firmar: ",
+                React.createElement("b", null, soles(gar)),
+                gar < tot ? React.createElement(React.Fragment, null,
+                    " de ",
+                    soles(tot),
+                    " (lo que complet\u00F3 despu\u00E9s se ve en Cobranzas)") : '',
+                "."))));
+    }
+    function TerminarForm({ records, v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
         const hoy = fechaISO(new Date());
         const [emerg, setEmergRaw] = useState(false);
         const [porQue, setPorQue] = useState('');
@@ -8141,10 +8214,9 @@
                 return setErr('Escriba por qué no se hizo la checklist.');
             if (!emerg && (km === '' || !(Number(km) >= 0)))
                 return setErr('Indique el KM con que devolvió la unidad.');
-            if (danos !== 'no' && !dDet.trim())
-                return setErr('Describa los daños o la reparación a cargo del conductor.');
-            if (danos === 'monto' && !(Number(dMonto) > 0))
-                return setErr('Escriba el monto de los daños, o elija "por valorar".');
+            const dd = { modo: danos, monto: dMonto, detalle: dDet };
+            if (!conChecklist && danosError(dd))
+                return setErr(danosError(dd));
             const pd = pDesde || fecha;
             if (parada && (pd < fecha || pd > hoy))
                 return setErr('La unidad parada debe empezar desde el día en que la dejó (o después) y no después de hoy.');
@@ -8157,8 +8229,8 @@
                 const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: km === '' ? null : Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
                 if (emerg)
                     t.sinChecklist = porQue === 'Otro' ? porQueOtro.trim() : porQue;
-                if (danos !== 'no')
-                    t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
+                if (!conChecklist && danosDato(dd))
+                    t.danos = danosDato(dd);
                 if (parada)
                     t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
                 await onDone(t, sinCond, emerg);
@@ -8184,6 +8256,7 @@
                 " El contrato ",
                 React.createElement("b", null, "no se borra"),
                 ": queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo."),
+            React.createElement(PendientesAlIrse, { ct: ct, records: records }),
             puedeChecklist && React.createElement("div", { className: "rounded-xl border-2 border-slate-300 p-3 space-y-2", "data-t": "modo-cierre" },
                 React.createElement("p", { className: "font-semibold" }, "\u00BFC\u00F3mo se cierra?"),
                 React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-2" }, [[false, 'Con checklist', 'Lo normal: se revisa la unidad'], [true, 'Sin checklist', 'Solo en caso de emergencia']].map(([k, t, d]) => React.createElement("button", { key: t, type: "button", "aria-pressed": emerg === k, onClick: () => setEmerg(k), className: `min-h-[56px] px-3 py-2 rounded-lg border-2 text-left text-sm ${emerg === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}` },
@@ -8204,16 +8277,9 @@
                 React.createElement("select", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls }, MOTIVOS_FIN.map(m => React.createElement("option", { key: m }, m)))),
             motivo === 'Otro' && React.createElement(Field, { label: "\u00BFCu\u00E1l?" },
                 React.createElement("input", { value: otro, onChange: e => setOtro(e.target.value), className: inputCls })),
-            React.createElement("div", { className: "rounded-xl border-2 border-slate-300 p-3 space-y-2", "data-t": "danos" },
-                React.createElement("p", { className: "font-semibold" }, "\u00BFHay da\u00F1os o reparaci\u00F3n a cargo del conductor?"),
-                React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => React.createElement("button", { key: k, type: "button", onClick: () => setDanos(k), className: `min-h-[44px] rounded-lg border-2 text-sm font-semibold ${danos === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}` }, t))),
-                danos !== 'no' && React.createElement(Field, { label: "\u00BFQu\u00E9 se da\u00F1\u00F3 o qu\u00E9 hay que reparar?" },
-                    React.createElement("input", { value: dDet, onChange: e => setDDet(e.target.value), className: inputCls, placeholder: "Ej.: parachoque trasero, falla de embrague por mal uso" })),
-                danos === 'monto' && React.createElement(Field, { label: "Monto (S/)" },
-                    React.createElement("input", { inputMode: "decimal", value: dMonto, onChange: e => setDMonto(e.target.value.replace(/[^\d.]/g, '')), className: inputCls })),
-                danos !== 'no' && React.createElement("p", { className: "text-xs text-slate-600" },
-                    danos === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.',
-                    " Si solo es desgaste normal o falla que no es su culpa, elija \"No\".")),
+            conChecklist ? React.createElement("p", { className: "text-sm rounded-xl bg-slate-50 border-2 border-slate-200 p-3 text-slate-700", "data-t": "danos-despues" },
+                React.createElement("b", null, "Los da\u00F1os se preguntan al final de la checklist"),
+                ", con las diferencias ya escritas.") : React.createElement(PreguntaDanos, { d: { modo: danos, monto: dMonto, detalle: dDet }, onChange: x => { setDanos(x.modo); setDMonto(x.monto); setDDet(x.detalle); } }),
             React.createElement("div", { className: "rounded-xl border-2 border-slate-300 p-3 space-y-2", "data-t": "parada" },
                 React.createElement("label", { className: "flex gap-3 items-start cursor-pointer" },
                     React.createElement("input", { type: "checkbox", checked: parada, onChange: e => setParada(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
@@ -8960,7 +9026,7 @@
                 React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setOcupada(false); nuevo(abierto); } },
                     React.createElement(RefreshCw, { className: "w-5 h-5" }),
                     "Es la misma persona: renovar")),
-            terminar && React.createElement(TerminarForm, { v: v, ct: terminar, toast: toast, conChecklist: !!onActa && !yaDevolvioDe(terminar), onClose: () => setTerminar(null), onDone: async (t, sinCond, sinCheck) => {
+            terminar && React.createElement(TerminarForm, { records: records, v: v, ct: terminar, toast: toast, conChecklist: !!onActa && !yaDevolvioDe(terminar), onClose: () => setTerminar(null), onDone: async (t, sinCond, sinCheck) => {
                     const ctT = terminar;
                     if (!sinCheck && onActa && !yaDevolvioDe(ctT)) {
                         setTerminar(null);

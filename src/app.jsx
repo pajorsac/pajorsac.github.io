@@ -2266,11 +2266,11 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
       {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.papPeriodo && <CombForm v={v} a={a} db={db} tabInicial="pap" periodo={modal.papPeriodo} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); }} />}
       {modal && modal.entrega && <EntregaForm v={v} records={db.records} esGer={esGer} usuario={acceso && acceso.email} nombreUsuario={acceso && acceso.nombre} inicial={modal.entrega.modo ? modal.entrega : null} ctVigente={modal.entrega.terminar ? null : ctVigente}
-        onIrTerminar={() => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }} onClose={close} onSave={(rec, patch) => {
+        onIrTerminar={() => { close(); cambiarVtab('contrato'); setPedirTerminar(true); }} onClose={close} onSave={(rec, patch, danos) => {
         const T = modal.entrega.terminar;
         api.addRecord(rec, patch); setModal({ video: rec });
         if (rec.modo === 'devolucion' && T) {
-          const f = dayKey(rec.fecha); const t = { ...T.t, km: rec.km, fecha: f >= T.ct.inicio && f <= dayKey(Date.now()) ? f : T.t.fecha };
+          const f = dayKey(rec.fecha); const t = { ...T.t, ...(danos ? { danos } : {}), km: rec.km, fecha: f >= T.ct.inicio && f <= dayKey(Date.now()) ? f : T.t.fecha };
           cerrarContrato(T.ct, t, T.sinCond, v, api, recargarContratos).then(() => toast(`Devolución registrada y contrato ${T.ct.codigo} terminado`), () => toast('La devolución se guardó, pero el contrato NO se pudo terminar (sin internet). Vuelva a Contrato → «El conductor deja la unidad».'));
           return;
         }
@@ -3572,6 +3572,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   const [notas, setNotas] = useState({}); const [fotos, setFotos] = useState({});
   const [gasolina, setGasolina] = useState(''); const [gasTipo, setGasTipo] = useState(() => ult && ult.checklist.gas ? ult.checklist.gas.tipo : ''); const [gasNivel, setGasNivel] = useState('');
   const [llaves, setLlaves] = useState(''); const [estado, setEstado] = useState(''); const [obsGen, setObsGen] = useState('');
+  const [danos, setDanos] = useState({}); // { modo, monto, detalle, tocado }: solo al cerrar un contrato
   const [firma, setFirma] = useState(null); const [firmaResp, setFirmaResp] = useState(null); const [err, setErr] = useState('');
   // Firma escaneada del conductor: null = dibujada en pantalla; 'subida' = subida aquí; 'contrato' = la que se subió en su contrato
   const [firmaEsc, setFirmaEsc] = useState(null);
@@ -3582,13 +3583,13 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   useEffect(() => { borrador.leer(claveB).then(b => {
     if (b && b.s && Date.now() - b.t < 7 * DAY && (!ini.modo || b.s.modo === ini.modo) && (b.s.contrato || '') === (pend ? pend.contrato || '' : '')) {
       const x = b.s; setModo(x.modo || modo); setSinCt(!!x.sinCt); setMotivoSin(x.motivoSin || ''); setQuien(x.quien || ''); setTel(x.tel || ''); setKm(x.km || km); setFecha(x.fecha || fecha);
-      setItems(x.items || {}); setNotas(x.notas || {}); setFotos(x.fotos || {}); setGasolina(x.gasolina || ''); setGasTipo(x.gasTipo || ''); setGasNivel(x.gasNivel || ''); setLlaves(x.llaves == null ? '' : x.llaves); setEstado(x.estado || ''); setObsGen(x.obsGen || ''); setFirma(x.firma || null); setFirmaResp(x.firmaResp || null);
+      setItems(x.items || {}); setNotas(x.notas || {}); setFotos(x.fotos || {}); setGasolina(x.gasolina || ''); setGasTipo(x.gasTipo || ''); setGasNivel(x.gasNivel || ''); setLlaves(x.llaves == null ? '' : x.llaves); setEstado(x.estado || ''); setObsGen(x.obsGen || ''); setDanos(x.danos || {}); setFirma(x.firma || null); setFirmaResp(x.firmaResp || null);
       setRecuperado(b.t); setPadKey(k => k + 1);
     }
     setListoB(true);
   }); }, []);
-  useEffect(() => { if (!listoB || !modo) return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, firma, firmaResp]);
-  const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
+  useEffect(() => { if (!listoB || !modo) return; const t = setTimeout(() => borrador.guardar(claveB, { t: Date.now(), s: { contrato: pend ? pend.contrato || '' : '', modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, danos, firma, firmaResp } }), 400); return () => clearTimeout(t); }, [listoB, modo, sinCt, motivoSin, quien, tel, km, fecha, items, notas, fotos, gasolina, gasTipo, gasNivel, llaves, estado, obsGen, danos, firma, firmaResp]);
+  const descartar = () => { borrador.borrar(claveB); setRecuperado(null); setItems({}); setNotas({}); setFotos({}); setGasolina(''); setGasNivel(''); setLlaves(''); setEstado(''); setObsGen(''); setDanos({}); setFirma(null); setFirmaResp(null); setPadKey(k => k + 1); };
   const nombreNuevo = pend ? pend.conductor : quien.trim();
   const persona = modo === 'entrega' ? nombreNuevo : quienDevuelve;
   const hechos = CK_ITEMS.filter(it => items[it.k]).length;
@@ -3597,6 +3598,10 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   const irA = k => { const el = document.getElementById('ck-' + k); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   const ahoraCk = { items, notas, gasolina, gas: gasTipo ? { tipo: gasTipo, nivel: gasTipo === 'no' ? null : gasNivel } : null, llaves: llaves === '' ? null : Number(llaves) };
   const difs = antes ? diferenciasCk(antes, ahoraCk) : [];
+  // Cierre de contrato: los daños se preguntan aquí, ya vista la unidad. Hay que responder si algo salió observado o peor que en la entrega
+  const cierra = modo === 'devolucion' && !!ini.terminar; const preguntar = cierra && (difs.length > 0 || CK_ITEMS.some(it => ['obs', 'falta'].includes(items[it.k])) || (!!estado && estado !== 'Bueno'));
+  const danosAuto = difsTxt(difs) || CK_ITEMS.filter(it => ['obs', 'falta'].includes(items[it.k])).map(it => it.l + (items[it.k] === 'falta' ? ' (falta)' : '') + ((notas[it.k] || '').trim() ? ` (${notas[it.k].trim()})` : '')).join('; ');
+  const dn = { modo: danos.modo || (preguntar ? '' : 'no'), monto: danos.monto || '', tocado: danos.tocado, detalle: danos.tocado ? danos.detalle || '' : danosAuto };
   const submit = () => {
     const t = new Date(fecha).getTime();
     if (isNaN(t) || t > Date.now() + 5 * 60000) return setErr('Fecha inválida.');
@@ -3615,6 +3620,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
     const sinNota = CK_ITEMS.find(it => items[it.k] === 'obs' && !(notas[it.k] || '').trim() && !fotos[it.k]); if (sinNota) { irA(sinNota.k); return setErr(`Describa o fotografíe lo observado en: ${sinNota.l}.`); }
     if (!estado) return setErr('Elija el estado general de la unidad.');
     if (estado !== 'Bueno' && !obsGen.trim() && !CK_ITEMS.some(it => items[it.k] === 'obs')) return setErr('Describa el estado de la unidad en observaciones.');
+    if (cierra && danosError(dn)) { const el = document.querySelector('[data-t=danos]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return setErr(danosError(dn)); }
     if (!firma) return setErr(modo === 'entrega' ? 'Falta la firma de quien recibe la unidad.' : 'Falta la firma de quien devuelve la unidad.');
     if (!firmaResp) return setErr('Falta la firma del responsable de Pajor.');
     const fotosUsadas = Object.fromEntries(Object.entries(fotos).filter(([k]) => items[k] === 'obs'));
@@ -3624,8 +3630,8 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
     const base = { id: uid(), tipo: 'entrega', modo, placa: v.placa, fecha: new Date(t).toISOString(), km: Number(km), combustibleNivel: gasolina, estadoFisico: estado, nota: obsGen.trim(), firma, checklist, uaFirma: firmaEsc && firma ? `Firma escaneada subida (${firmaEsc === 'contrato' ? 'la misma del contrato ' + (pend ? pend.contrato : '') : 'en el checklist'}) · ${navigator.userAgent}` : navigator.userAgent, ...(firmaEsc && firma ? { firmaSubida: { origen: firmaEsc, fecha: new Date().toISOString() } } : {}), ...(modo === 'entrega' && pend && pend.firmaEnChecklist ? { firmaContrato: pend.contrato } : {}) };
     if (modo === 'entrega') onSave({ ...base, conductor: nombreNuevo, conductorAnterior: pend ? pend.conductorAnterior : v.conductor, entregaA: nombreNuevo, telefonoNuevo: pend ? pend.telefono : tel.trim(), ...(pend ? { contrato: pend.contrato } : { sinContrato: motivoSin.trim() }) },
       { conductor: nombreNuevo, telefono: pend ? pend.telefono || v.telefono || '' : tel.trim() || (norm(nombreNuevo) === norm(v.conductor) ? v.telefono || '' : '') });
-    else onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}) },
-      !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null);
+    else onSave({ ...base, conductor: quienDevuelve, conductorAnterior: quienDevuelve, entregaA: '', ...(ini.contrato ? { contrato: ini.contrato } : {}), ...(preguntar && dn.modo === 'no' ? { sinCargoDanos: true } : {}) },
+      !ini.mantenerConductor && norm(v.conductor) === norm(quienDevuelve) ? { conductor: '', telefono: '' } : null, cierra ? danosDato(dn) : null);
   };
   const Elegir = ({ k, titulo, sub, off }) => <button type="button" disabled={off} onClick={() => { setModo(k); setErr(''); }} className="w-full min-h-[76px] rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-left disabled:opacity-40"><span className="block font-display font-extrabold text-lg">{titulo}</span><span className="block text-sm text-slate-600">{sub}</span></button>;
 
@@ -3730,6 +3736,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
         {difs.map(d => <p key={d.k} className="text-sm"><b>{d.l}</b>: {CK_EST[d.antes] ? CK_EST[d.antes][0] : d.antes} → <b className="text-red-700">{CK_EST[d.ahora] ? CK_EST[d.ahora][0] : d.ahora}</b>{d.nota ? ' · ' + d.nota : ''}</p>)}
         {difs.length > 0 && <p className="text-xs text-slate-600 mt-1">Quedan anotadas en la devolución para el descuento o cobro que corresponda según el contrato.</p>}
       </section>}
+      {cierra && <PreguntaDanos d={dn} onChange={setDanos} nota={preguntar ? <p className="text-sm text-slate-700">Ya vio la unidad: diga si algo de lo observado lo paga el conductor. Si elige «No», no pasa ningún cobro a Cobranzas.</p> : null} />}
 
       <section className="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3">
         <h3 className="font-display font-extrabold text-lg">Firmas</h3>
@@ -4924,7 +4931,36 @@ const addDias = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d
 const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5);
 // 23 dic: cierre de emergencia (Jefferson): si el conductor deja la unidad un día no laborable, se puede terminar sin checklist; queda anotado por qué
 const MOTIVOS_SIN_CHECK = ['Fue un día no laborable', 'El conductor dejó la unidad sin esperar la revisión', 'La unidad se recuperó sin el conductor', 'Otro'];
-function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
+// 24 dic 2026: daños a cargo del conductor. Con checklist se pregunta al final, cuando ya se vio la unidad; sin checklist, en el formulario de cierre
+const danosError = d => !d.modo ? 'Responda si hay daños o reparación a cargo del conductor.' : d.modo === 'no' ? '' : !String(d.detalle || '').trim() ? 'Describa los daños o la reparación a cargo del conductor.' : d.modo === 'monto' && !(Number(d.monto) > 0) ? 'Escriba el monto de los daños, o elija "por valorar".' : '';
+const danosDato = d => d.modo && d.modo !== 'no' ? { modo: d.modo, monto: d.modo === 'monto' ? Number(d.monto) : null, detalle: String(d.detalle).trim() } : null;
+const difsTxt = difs => difs.map(d => `${d.l}: ${CK_EST[d.antes] ? CK_EST[d.antes][0] : d.antes} → ${CK_EST[d.ahora] ? CK_EST[d.ahora][0] : d.ahora}${d.nota ? ` (${d.nota})` : ''}`).join('; ');
+function PreguntaDanos({ d, onChange, nota }) {
+  return (
+      <div className="rounded-xl border-2 border-slate-300 bg-white p-3 space-y-2" data-t="danos">
+        <p className="font-semibold">¿Hay daños o reparación a cargo del conductor?</p>
+        {nota}
+        <div className="grid grid-cols-3 gap-2">{[['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => <button key={k} type="button" aria-pressed={d.modo === k} onClick={() => onChange({ ...d, modo: k })} className={`min-h-[44px] rounded-lg border-2 text-sm font-semibold ${d.modo === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}>{t}</button>)}</div>
+        {d.modo && d.modo !== 'no' && <Field label="¿Qué se dañó o qué hay que reparar?"><textarea rows={2} value={d.detalle} onChange={e => onChange({ ...d, detalle: e.target.value, tocado: true })} className={inputCls + ' py-2 h-auto'} placeholder="Ej.: parachoque trasero, falla de embrague por mal uso" /></Field>}
+        {d.modo === 'monto' && <Field label="Monto (S/)"><input inputMode="decimal" value={d.monto} onChange={e => onChange({ ...d, monto: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} /></Field>}
+        {d.modo && d.modo !== 'no' && <p className="text-xs text-slate-600">{d.modo === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.'} Si solo es desgaste normal o falla que no es su culpa, elija "No".</p>}
+      </div>
+  );
+}
+// Lo que el conductor deja pendiente al irse: papeletas (de cualquier unidad: son suyas, no del carro) y la garantía que entregó
+const papsDe = (records, nombre) => (records || []).filter(r => papPendiente(r) && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(nombre)).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+function PendientesAlIrse({ ct, records }) {
+  const c = (ct.datos && ct.datos.c) || {}; const paps = papsDe(records, ct.conductor || c.nombre); const tot = Number(c.garantia) || 0, gar = garImpresa(c);
+  return (
+    <div className={`rounded-xl border-2 p-3 text-sm space-y-1 ${paps.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`} data-t="pendientes-cierre">
+      <p className="font-semibold">Antes de cerrar, revise:</p>
+      {paps.length ? <><p><b>{paps.length} papeleta{paps.length === 1 ? '' : 's'} pendiente{paps.length === 1 ? '' : 's'}</b> a su nombre · {soles(paps.reduce((a, r) => a + (Number(r.monto) || 0), 0))}</p>
+        <ul>{paps.slice(0, 6).map(r => <li key={r.id}>• {r.entidad || 'Sin entidad'} · {soles(r.monto)} · {fCorta(r.fecha)}{r.placa !== ct.placa ? ` · unidad ${r.placa}` : ''}{r.estadoPapeleta === 'En descargo' ? ' · en descargo' : ''}{papRepTxt(r) ? ` · ${papRepTxt(r)}` : ''}</li>)}{paps.length > 6 && <li>y {paps.length - 6} más</li>}</ul></> : <p>Sin papeletas pendientes registradas a su nombre.</p>}
+      <p>{c.garantia == null || c.garantia === '' ? 'El contrato no tiene dato de garantía.' : tot === 0 ? 'Contrato sin garantía.' : <>Garantía entregada al firmar: <b>{soles(gar)}</b>{gar < tot ? <> de {soles(tot)} (lo que completó después se ve en Cobranzas)</> : ''}.</>}</p>
+    </div>
+  );
+}
+function TerminarForm({ records, v, ct, onClose, onDone, toast, conChecklist: puedeChecklist }) {
   const hoy = fechaISO(new Date());
   const [emerg, setEmergRaw] = useState(false); const [porQue, setPorQue] = useState(''); const [porQueOtro, setPorQueOtro] = useState(''); const conChecklist = puedeChecklist && !emerg;
   const kmFicha = String(v.kmActual || ''); const setEmerg = x => { setEmergRaw(x); setErr(''); setKm(k => x && k === kmFicha ? '' : !x && k === '' ? kmFicha : k); }; // sin checklist no se da por bueno el KM de la ficha
@@ -4938,8 +4974,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeCheckl
     if (emerg && !porQue) return setErr('Elija por qué no se hizo la checklist.');
     if (emerg && porQue === 'Otro' && !porQueOtro.trim()) return setErr('Escriba por qué no se hizo la checklist.');
     if (!emerg && (km === '' || !(Number(km) >= 0))) return setErr('Indique el KM con que devolvió la unidad.');
-    if (danos !== 'no' && !dDet.trim()) return setErr('Describa los daños o la reparación a cargo del conductor.');
-    if (danos === 'monto' && !(Number(dMonto) > 0)) return setErr('Escriba el monto de los daños, o elija "por valorar".');
+    const dd = { modo: danos, monto: dMonto, detalle: dDet }; if (!conChecklist && danosError(dd)) return setErr(danosError(dd));
     const pd = pDesde || fecha;
     if (parada && (pd < fecha || pd > hoy)) return setErr('La unidad parada debe empezar desde el día en que la dejó (o después) y no después de hoy.');
     if (parada && pHasta && (pHasta < pd || pHasta > hoy)) return setErr('Revise el "hasta" de la unidad parada (no antes del "desde" ni después de hoy).');
@@ -4948,7 +4983,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeCheckl
       const email = (await sb.auth.getUser()).data.user.email;
       const t = { fecha, motivo: motivo === 'Otro' ? otro.trim() : motivo, km: km === '' ? null : Number(km), nota: nota.trim(), por: email, registrado: new Date().toISOString() };
       if (emerg) t.sinChecklist = porQue === 'Otro' ? porQueOtro.trim() : porQue;
-      if (danos !== 'no') t.danos = { modo: danos, monto: danos === 'monto' ? Number(dMonto) : null, detalle: dDet.trim() };
+      if (!conChecklist && danosDato(dd)) t.danos = danosDato(dd);
       if (parada) t.parada = { desde: pd, hasta: pHasta || null, motivo: pMot };
       await onDone(t, sinCond, emerg);
     } catch (e) { setErr('No se pudo guardar. Revise su conexión e intente de nuevo.'); setBusy(false); }
@@ -4956,6 +4991,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeCheckl
   return (
     <Sheet title={`Terminar contrato · ${v.placa}`} onClose={onClose} icon={FileText}>
       <p className="text-sm text-slate-700">{ct.fin < hoy ? <>El contrato de <b>{ct.conductor}</b> venció el {fCorta(ct.fin + 'T12:00')} sin renovarse. Use esto cuando entrega la unidad.</> : <>Use esto cuando <b>{ct.conductor}</b> deja la unidad antes del {fCorta(ct.fin + 'T12:00')}.</>} El contrato <b>no se borra</b>: queda en el historial como terminado, con su PDF, y la unidad queda lista para un contrato nuevo.</p>
+      <PendientesAlIrse ct={ct} records={records} />
       {puedeChecklist && <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="modo-cierre">
         <p className="font-semibold">¿Cómo se cierra?</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{[[false, 'Con checklist', 'Lo normal: se revisa la unidad'], [true, 'Sin checklist', 'Solo en caso de emergencia']].map(([k, t, d]) => <button key={t} type="button" aria-pressed={emerg === k} onClick={() => setEmerg(k)} className={`min-h-[56px] px-3 py-2 rounded-lg border-2 text-left text-sm ${emerg === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}><b className="block">{t}</b><span className="text-slate-600">{d}</span></button>)}</div>
@@ -4968,13 +5004,7 @@ function TerminarForm({ v, ct, onClose, onDone, toast, conChecklist: puedeCheckl
       </div>
       <Field label="Motivo"><select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls}>{MOTIVOS_FIN.map(m => <option key={m}>{m}</option>)}</select></Field>
       {motivo === 'Otro' && <Field label="¿Cuál?"><input value={otro} onChange={e => setOtro(e.target.value)} className={inputCls} /></Field>}
-      <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="danos">
-        <p className="font-semibold">¿Hay daños o reparación a cargo del conductor?</p>
-        <div className="grid grid-cols-3 gap-2">{[['no', 'No'], ['monto', 'Sí, con monto'], ['valorar', 'Sí, por valorar']].map(([k, t]) => <button key={k} type="button" onClick={() => setDanos(k)} className={`min-h-[44px] rounded-lg border-2 text-sm font-semibold ${danos === k ? 'border-[#c9962b] bg-[#fbf6e9]' : 'border-slate-300'}`}>{t}</button>)}</div>
-        {danos !== 'no' && <Field label="¿Qué se dañó o qué hay que reparar?"><input value={dDet} onChange={e => setDDet(e.target.value)} className={inputCls} placeholder="Ej.: parachoque trasero, falla de embrague por mal uso" /></Field>}
-        {danos === 'monto' && <Field label="Monto (S/)"><input inputMode="decimal" value={dMonto} onChange={e => setDMonto(e.target.value.replace(/[^\d.]/g, ''))} className={inputCls} /></Field>}
-        {danos !== 'no' && <p className="text-xs text-slate-600">{danos === 'valorar' ? 'Pasa a Cobranzas como deuda "monto por definir": avisa hasta que se registre el monto (se puede hacer días después).' : 'Pasa a Cobranzas como deuda extra del conductor.'} Si solo es desgaste normal o falla que no es su culpa, elija "No".</p>}
-      </div>
+      {conChecklist ? <p className="text-sm rounded-xl bg-slate-50 border-2 border-slate-200 p-3 text-slate-700" data-t="danos-despues"><b>Los daños se preguntan al final de la checklist</b>, con las diferencias ya escritas.</p> : <PreguntaDanos d={{ modo: danos, monto: dMonto, detalle: dDet }} onChange={x => { setDanos(x.modo); setDMonto(x.monto); setDDet(x.detalle); }} />}
       <div className="rounded-xl border-2 border-slate-300 p-3 space-y-2" data-t="parada">
         <label className="flex gap-3 items-start cursor-pointer"><input type="checkbox" checked={parada} onChange={e => setParada(e.target.checked)} className="w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" /><span><b>La unidad queda parada</b> (no trabaja por unos días)</span></label>
         {parada && <>
@@ -5310,7 +5340,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
         <Btn className="w-full" onClick={() => { setOcupada(false); setTerminar(abierto); }}>El conductor deja la unidad</Btn>
         <Btn variant="ghost" className="w-full" onClick={() => { setOcupada(false); nuevo(abierto); }}><RefreshCw className="w-5 h-5" />Es la misma persona: renovar</Btn>
       </Sheet>}
-      {terminar && <TerminarForm v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond, sinCheck) => {
+      {terminar && <TerminarForm records={records} v={v} ct={terminar} toast={toast} conChecklist={!!onActa && !yaDevolvioDe(terminar)} onClose={() => setTerminar(null)} onDone={async (t, sinCond, sinCheck) => {
         const ctT = terminar;
         if (!sinCheck && onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
         await cerrarContrato(ctT, t, sinCond, v, api, recargar); setTerminar(null); toast('Contrato terminado'); }} />}
