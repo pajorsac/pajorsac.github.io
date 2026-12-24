@@ -5574,11 +5574,18 @@ function DatosCobranzasPendientes({ contratos, onOpen, toast, recargar }) {
       </div>)}</div>
     </section>);
 }
+// 24 dic 2026: al renovar se parte de los datos al día, no de los del papel anterior. Día de inspección: el de la ficha (se pudo cambiar después de firmar).
+// Garantía: lo que ya tiene en depósito. Si el contrato anterior decía menos que lo acordado, no se repite ese monto: se pregunta si ya la completó (garPrev).
+function garantiaAlRenovar(c) {
+  const x = { ...c }; delete x.garAnt; delete x.garEntrega; delete x.garPrev; delete x.garComp;
+  const tot = Number(c.garantia) || 0, hay = garImpresa(c); if (hay < tot) x.garPrev = { monto: hay, total: tot }; return x;
+}
 function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
   const [nuevoCond, setNuevoCond] = useState(false);
   const f = fichaVacia(v);
   // Renovación: toma lo último guardado aparte (día libre, nacimiento, celular nuevo y renta vigente al terminar), no solo lo del contrato anterior
-  const base = renov && renov.datos ? { ...cobC(renov), ...(renov.cob && renov.cob.celActual ? { cel: renov.cob.celActual.cel } : {}), ...(renov.cob && renov.cob.tarifas ? { renta: rentaVigente(renov, renov.fin) } : {}) } : null;
+  const diaFicha = v.diaRevision != null && v.diaRevision !== '' ? Number(v.diaRevision) : null;
+  const base = renov && renov.datos ? { ...garantiaAlRenovar(cobC(renov)), ...(diaFicha != null ? { dia: diaFicha } : {}), ...(renov.cob && renov.cob.celActual ? { cel: renov.cob.celActual.cel } : {}), ...(renov.cob && renov.cob.tarifas ? { renta: rentaVigente(renov, renov.fin) } : {}) } : null;
   const iniC = base ? { ...base, inicio: renov.fin, copiadoDe: undefined } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '1000', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
   const [paso, setPaso] = useState(id ? 'cargando' : 'verificar'); const [row, setRow] = useState(null);
   const [verif, setVerif] = useState(null); const [docs, setDocs] = useState(() => (renov && renov.datos && renov.datos.docs) || {});
@@ -5596,6 +5603,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   useEffect(() => { if (renov || !/^[A-Za-z0-9]{6,12}$/.test(String(c.dni || ''))) { if (c.garAnt) setC(p => ({ ...p, garAnt: null })); return; }
     let vivo = true; garantiaPorDevolver(c.dni).then(g => { if (vivo) setC(p => ({ ...p, garAnt: g })); }); return () => { vivo = false; }; }, [c.dni, !!renov]);
   const garUsa = c.garAnt ? Math.min(c.garAnt.monto, Number(c.garantia) || 0) : 0; const garFalta = Math.max(0, (Number(c.garantia) || 0) - garUsa);
+  const esRenov = !!(renov || (row && row.renueva)); const diaAntes = renov && renov.datos && renov.datos.c && renov.datos.c.dia !== '' && renov.datos.c.dia != null ? Number(renov.datos.c.dia) : null;
+  const responderGar = si => { setErr(''); setC(x => { const y = { ...x, garComp: si ? 'si' : 'no' }; if (si) delete y.garEntrega; else y.garEntrega = String(x.garPrev.monto); return y; }); };
   const [firmaA, setFirmaA] = useState(null); const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
   const [guardada, setGuardada] = useState(null); const [aMano, setAMano] = useState(false); const [guardarFirma, setGuardarFirma] = useState(false); const [tablaFirmas, setTablaFirmas] = useState(false);
   useEffect(() => { if (paso === 'arrendador' && row) cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => {}); }, [paso, row && row.id]);
@@ -5655,6 +5664,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
     if (!(Number(c.renta) > 0)) return 'Indique la renta diaria.';
     if (c.garantia === '' || !(Number(c.garantia) >= 0)) return 'Indique la garantía (0 si no hay).';
+    if (c.garPrev && Number(c.garantia) > 0 && !c.garComp) return 'Responda si el conductor ya completó su garantía.';
+    if (c.garPrev && c.garComp === 'no' && Number(c.garantia) > 0 && (c.garEntrega == null || c.garEntrega === '' || Number(c.garEntrega) >= Number(c.garantia))) return 'Marcó que todavía le falta garantía: escriba cuánto tiene entregado hasta hoy, o marque «Sí, está completa».';
     if (c.garEntrega != null && c.garEntrega !== '' && !(Number(c.garEntrega) >= 0 && Number(c.garEntrega) <= Math.max(0, (Number(c.garantia) || 0) - (c.garAnt ? Math.min(c.garAnt.monto, Number(c.garantia) || 0) : 0)))) return 'Indique bien cuánto entrega hoy de la garantía: no puede ser más de lo que falta.';
     if (!(Number(c.plazo) > 0)) return 'Indique el plazo.';
     if (!c.inicio) return 'Indique la fecha de inicio.';
@@ -5788,9 +5799,14 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
             <Field label="Renta diaria (S/)"><input inputMode="decimal" value={c.renta} onChange={e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
             <div className="col-span-2 grid grid-cols-2 gap-3" data-t="gar-entrega">
               {c.garAnt && Number(c.garantia) > 0 && <p className="col-span-2 text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2">Este conductor tiene <b>{soles(c.garAnt.monto)}</b> de garantía por devolver (de {c.garAnt.placa}). Se toma para este contrato: {garUsa < c.garAnt.monto ? <>se usan {soles(garUsa)} y {soles(c.garAnt.monto - garUsa)} siguen por devolver.</> : <>solo debe completar <b>{soles(garFalta)}</b>.</>}</p>}
-              <Field label={c.garAnt ? 'Garantía que entrega hoy (S/)' : 'Garantía que entrega hoy (S/) · va en el contrato'} hint={c.garAnt && garUsa > 0 ? `En el contrato irá ${soles(garImpresa(c))}: ${soles(garUsa)} de su contrato anterior + lo que entrega hoy.` : 'Vacío = entrega la garantía completa.'}><input inputMode="decimal" value={c.garEntrega == null ? '' : c.garEntrega} placeholder={String(garFalta)} disabled={!(Number(c.garantia) > 0)} onChange={e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls + ' disabled:bg-slate-100'} /></Field>
+              {c.garPrev && Number(c.garantia) > 0 && <div className="col-span-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2 space-y-2" data-t="gar-renovar">
+                <p className="text-sm">Al firmar el contrato anterior entregó <b>{soles(c.garPrev.monto)}</b> de <b>{soles(c.garPrev.total)}</b> de garantía. <b>¿Ya la completó?</b></p>
+                <div className="grid grid-cols-2 gap-2">{[[true, 'Sí, está completa'], [false, 'Todavía le falta']].map(([k, l]) => <button key={l} type="button" aria-pressed={c.garComp === (k ? 'si' : 'no')} onClick={() => responderGar(k)} className={`min-h-[44px] rounded-lg border-2 px-2 text-sm font-semibold ${c.garComp === (k ? 'si' : 'no') ? 'bg-black text-[#ecc35e] border-black' : 'bg-white text-slate-900 border-slate-300'}`}>{l}</button>)}</div>
+              </div>}
+              <Field label={esRenov ? 'Garantía que ya tiene entregada (S/) · va en el contrato' : c.garAnt ? 'Garantía que entrega hoy (S/)' : 'Garantía que entrega hoy (S/) · va en el contrato'} hint={esRenov ? 'Vacío = la garantía está completa.' : c.garAnt && garUsa > 0 ? `En el contrato irá ${soles(garImpresa(c))}: ${soles(garUsa)} de su contrato anterior + lo que entrega hoy.` : 'Vacío = entrega la garantía completa.'}><input inputMode="decimal" value={c.garEntrega == null ? '' : c.garEntrega} placeholder={String(garFalta)} disabled={!(Number(c.garantia) > 0)} onChange={e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls + ' disabled:bg-slate-100'} /></Field>
               <Field label="Garantía completa acordada (S/)"><input inputMode="decimal" value={c.garantia} onChange={e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') })} className={inputCls} /></Field>
-              {Number(c.garantia) > 0 && c.garEntrega != null && c.garEntrega !== '' && Number(c.garEntrega) < garFalta && <p className="col-span-2 text-sm font-semibold text-amber-800">Faltan {soles(garFalta - Number(c.garEntrega))}: pasará a Cobranzas como deuda extra "Garantía por completar".</p>}
+              {Number(c.garantia) > 0 && c.garEntrega != null && c.garEntrega !== '' && Number(c.garEntrega) < garFalta && <p className="col-span-2 text-sm font-semibold text-amber-800">Faltan {soles(garFalta - Number(c.garEntrega))}: {esRenov ? 'esa deuda sigue en Cobranzas desde su contrato anterior; no se cobra dos veces.' : 'pasará a Cobranzas como deuda extra "Garantía por completar".'}</p>}
+              {renov && renov.datos && Number(c.garantia) > (Number(renov.datos.c.garantia) || 0) && <p className="col-span-2 text-sm font-semibold text-amber-800">La garantía acordada sube de {soles(Number(renov.datos.c.garantia) || 0)} a {soles(Number(c.garantia))}. Cobranzas no cobra sola esa diferencia: anótela allá.</p>}
             </div>
             <Field label="Día libre semanal (para Cobranzas)"><select value={c.libre || ''} onChange={e => setC({ ...c, libre: e.target.value })} className={inputCls}><option value="">Elija…</option><option value="dom">Domingo</option><option value="sab">Sábado</option></select></Field>
             <Field label="Fecha de nacimiento del conductor"><input type="date" value={c.nac || ''} max={fechaISO(new Date())} onChange={e => setC({ ...c, nac: e.target.value })} className={inputCls} /></Field>
@@ -5799,6 +5815,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
             <Field label="Fecha de inicio (firma)"><input type="date" value={c.inicio} onChange={set('inicio')} className={inputCls} /></Field>
             <Field label="Día de inspección"><select value={c.dia} onChange={set('dia')} className={inputCls}>{DIAS_SEM.map((x, i) => <option key={i} value={i}>{x}</option>)}</select></Field>
           </div>
+          {renov && diaFicha != null && diaAntes != null && diaAntes !== diaFicha && <p className="text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950" data-t="dia-renovar">Día de inspección: se puso <b>{DIAS_SEM[diaFicha]}</b>, el de la ficha. El contrato anterior decía {DIAS_SEM[diaAntes]}. Cámbielo si no es correcto.</p>}
           {c.unidad !== 'dias' && cortes && (corteSug
             ? <label className={`flex items-start gap-3 rounded-xl border-2 p-3 cursor-pointer ${conCorte(c) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}`}><input type="checkbox" className="w-5 h-5 mt-0.5" checked={c.usarCorte !== false} onChange={e => setC({ ...c, usarCorte: e.target.checked })} />
                 <span className="text-sm"><b>Terminar en la fecha de corte: {fCorta(corteSug + 'T12:00')}</b><br />{c.usarCorte !== false ? <>Plazo: {plazoCorteTxt(c.inicio, corteSug)}. Así lo dirá el contrato.</> : <>Desmarcado: el contrato usa el plazo escrito arriba (solo para casos especiales).</>}</span></label>
