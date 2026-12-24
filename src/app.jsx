@@ -1941,6 +1941,23 @@ function PapeletasInicio({ db, onOpen }) {
   );
 }
 
+// 24 dic 2026: papeletas por pagar de la unidad, en su Resumen, separadas por responsable (quien manejaba ese día, que puede ser un ex conductor)
+function PapeletasUnidad({ v, records, onVer }) {
+  const pend = records.filter(r => r.placa === v.placa && papPendiente(r)).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  if (!pend.length) return null;
+  const suma = l => l.reduce((s, r) => s + (Number(r.monto) || 0), 0);
+  const grupos = []; pend.forEach(r => { const rp = r.responsable; const nombre = (rp && rp.nombre) || r.conductor || ''; const seguro = !!(rp && rp.nombre);
+    const g = grupos.find(x => norm(x.nombre) === norm(nombre) && x.seguro === seguro); if (g) g.l.push(r); else grupos.push({ nombre, seguro, mecanico: seguro && rp.tipo === 'mecanico', l: [r] }); });
+  return (
+    <section data-t="papeletas-unidad" className="rounded-2xl border-2 border-red-300 bg-red-50 p-3">
+      <h3 className="font-display font-extrabold flex items-center gap-2 text-red-900"><Receipt className="w-5 h-5 shrink-0" />{pend.length} papeleta{pend.length === 1 ? '' : 's'} pendiente{pend.length === 1 ? '' : 's'} · <span className="nowrap">{soles(suma(pend))}</span></h3>
+      <ul className="mt-1 space-y-1">{grupos.map(g => { const n = g.l.length, desc = g.l.filter(r => r.estadoPapeleta === 'En descargo').length, asume = [...new Set(g.l.map(papRepTxt).filter(Boolean))];
+        return <li key={g.nombre + g.seguro} className="text-sm text-red-900 break-words">• {!g.seguro ? <><b>Responsable sin verificar</b>{g.nombre ? ` (${g.nombre})` : ''}</> : <><b>{g.nombre}</b>{g.mecanico ? ' (mecánico)' : norm(g.nombre) !== norm(v.conductor) ? ' (ya no maneja esta unidad)' : ''}</>}: {grupos.length > 1 ? `${n} · ${soles(suma(g.l))} · ` : ''}{g.l.slice(0, 3).map(r => `${r.entidad || 'Sin entidad'} del ${fCorta(r.fecha)}`).join(', ')}{n > 3 ? ` y ${n - 3} más` : ''}{desc ? ` · ${desc === n ? 'en descargo' : desc + ' en descargo'}` : ''}{asume.length ? ` · ${asume.join('; ')}` : ''}</li>; })}</ul>
+      <button onClick={onVer} className="mt-1 min-h-[44px] text-sm font-semibold underline text-red-900">Ver el detalle o registrar el pago</button>
+    </section>
+  );
+}
+
 function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos, onEstado, acciones, arriba, papeletas }) {
   const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
   const [ordT, setOrdT] = useState('gravedad'); const [soloAl, setSoloAl] = useState(true);
@@ -2097,7 +2114,8 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const [modal, setModal] = useState(() => foco === 'papeleta' ? 'pap' : null); const [renovar, setRenovar] = useState(null); const [verFoto, setVerFoto] = useState(null);
   const gastosRef = useRef(null);
   const [vtab, setVtab] = useState(() => { if (foco === 'gastos') return 'graficos'; if (foco === 'anterior') return 'contrato'; try { return sessionStorage.getItem('pajor_vtab') || 'resumen'; } catch (e) { return 'resumen'; } });
-  const cambiarVtab = k => { setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
+  const [histTipo, setHistTipo] = useState('todo'); // con qué filtro abre el Historial (desde «papeletas pendientes» del Resumen)
+  const cambiarVtab = k => { if (k !== 'historial') setHistTipo('todo'); setVtab(k); try { sessionStorage.setItem('pajor_vtab', k); } catch (e) {} };
   const [avisoCond, setAvisoCond] = useState(null); // «Avisar al conductor» tras registrar un mantenimiento
   const [pedirTerminar, setPedirTerminar] = useState(false); const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
   // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
@@ -2171,6 +2189,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         {vtab === 'resumen' && <div className="grid lg:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
         {(() => { const av = avisosConductor(v, a); return av.length > 0 && <section aria-label="Avisos del conductor" className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3"><p className="font-display font-extrabold flex items-center gap-2 text-amber-900"><ShieldAlert className="w-5 h-5" />Avisos del conductor · {v.conductor}</p><ul className="mt-1 space-y-1">{av.map(x => <li key={x.k} className="text-sm text-amber-900">• {x.txt}</li>)}</ul></section>; })()}
+        <PapeletasUnidad v={v} records={db.records} onVer={() => { setHistTipo('inc'); cambiarVtab('historial'); }} />
         <ControlKm v={v} a={a} />
 
 
@@ -2230,7 +2249,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         <GaleriaFotos v={v} esGer={esGer} onAbrir={setVerFoto} />
         </div>
         </div>}
-        {vtab === 'historial' && <Historial a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} onResponsable={r => setModal({ responsable: r })} onPagoEnt={(r, modo) => setModal({ pagoEnt: r, modo })} extra={r => r.tipo === 'entrega' && r.checklist && !r.anulado ? <EntregaExtras r={r} v={v} online={online} toast={toast} onVideo={() => setModal({ video: r })} /> : null} />}
+        {vtab === 'historial' && <Historial tipoIni={histTipo} a={a} esGer={esGer} onAnular={r => setModal({ anular: r })} onCorregir={r => setModal({ corregir: r })} onResponsable={r => setModal({ responsable: r })} onPagoEnt={(r, modo) => setModal({ pagoEnt: r, modo })} extra={r => r.tipo === 'entrega' && r.checklist && !r.anulado ? <EntregaExtras r={r} v={v} online={online} toast={toast} onVideo={() => setModal({ video: r })} /> : null} />}
         {vtab === 'conductores' && <ConductoresTab v={v} db={db} esGer={esGer} contratos={contratos} onGuardar={rec => { api.addRecord(rec); toast('Periodo guardado'); }} onPapeleta={sg => setModal({ papPeriodo: sg })} onCorregir={r => setModal({ corregir: r })} />}
         {vtab === 'contrato' && esGer && <ContratoTab v={v} api={api} online={online} toast={toast} contratos={contratos} recargar={recargarContratos || (() => {})} hist={a.hist} records={db.records} onActa={ini => setModal({ entrega: ini })} abrirTerminar={pedirTerminar} onTerminarAbierto={() => setPedirTerminar(false)} abrirAnterior={pedirAnterior} onAnteriorAbierto={() => setPedirAnterior(false)} />}
         {vtab === 'graficos' && <div className="grid lg:grid-cols-2 gap-5 items-start">
@@ -2378,8 +2397,8 @@ function GastoMensual({ meses }) {
   );
 }
 
-function Historial({ a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra }) {
-  const [tipo, setTipo] = useState('todo'); const [pieza, setPieza] = useState(''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState('');
+function Historial({ tipoIni, a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra }) {
+  const [tipo, setTipo] = useState(tipoIni || 'todo'); const [pieza, setPieza] = useState(''); const [desde, setDesde] = useState(''); const [hasta, setHasta] = useState('');
   const TIPOS = { todo: ['Todo', () => true], km: ['Revisiones y KM', r => r.tipo === 'lectura'], mant: ['Mantenimiento', r => r.tipo === 'mantenimiento'], comb: ['Combustible', r => r.tipo === 'combustible'], inc: ['Papeletas e incidentes', r => r.tipo === 'papeleta' || r.tipo === 'incidente'], cambios: ['Conductores y ajustes', r => ['entrega', 'ajuste', 'alta', 'asignacion'].includes(r.tipo)] };
   const piezas = [...new Set(a.recs.filter(r => r.tipo === 'mantenimiento').map(r => r.pieza))].sort();
   const lista = a.hist.filter(TIPOS[tipo][1]).filter(r => !pieza || r.pieza === pieza).filter(r => !desde || dayKey(r.fecha) >= desde).filter(r => !hasta || dayKey(r.fecha) <= hasta).slice().reverse();

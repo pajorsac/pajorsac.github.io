@@ -3014,6 +3014,51 @@
                 lista.length,
                 " en total)")));
     }
+    // 24 dic 2026: papeletas por pagar de la unidad, en su Resumen, separadas por responsable (quien manejaba ese día, que puede ser un ex conductor)
+    function PapeletasUnidad({ v, records, onVer }) {
+        const pend = records.filter(r => r.placa === v.placa && papPendiente(r)).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+        if (!pend.length)
+            return null;
+        const suma = l => l.reduce((s, r) => s + (Number(r.monto) || 0), 0);
+        const grupos = [];
+        pend.forEach(r => {
+            const rp = r.responsable;
+            const nombre = (rp && rp.nombre) || r.conductor || '';
+            const seguro = !!(rp && rp.nombre);
+            const g = grupos.find(x => norm(x.nombre) === norm(nombre) && x.seguro === seguro);
+            if (g)
+                g.l.push(r);
+            else
+                grupos.push({ nombre, seguro, mecanico: seguro && rp.tipo === 'mecanico', l: [r] });
+        });
+        return (React.createElement("section", { "data-t": "papeletas-unidad", className: "rounded-2xl border-2 border-red-300 bg-red-50 p-3" },
+            React.createElement("h3", { className: "font-display font-extrabold flex items-center gap-2 text-red-900" },
+                React.createElement(Receipt, { className: "w-5 h-5 shrink-0" }),
+                pend.length,
+                " papeleta",
+                pend.length === 1 ? '' : 's',
+                " pendiente",
+                pend.length === 1 ? '' : 's',
+                " \u00B7 ",
+                React.createElement("span", { className: "nowrap" }, soles(suma(pend)))),
+            React.createElement("ul", { className: "mt-1 space-y-1" }, grupos.map(g => {
+                const n = g.l.length, desc = g.l.filter(r => r.estadoPapeleta === 'En descargo').length, asume = [...new Set(g.l.map(papRepTxt).filter(Boolean))];
+                return React.createElement("li", { key: g.nombre + g.seguro, className: "text-sm text-red-900 break-words" },
+                    "\u2022 ",
+                    !g.seguro ? React.createElement(React.Fragment, null,
+                        React.createElement("b", null, "Responsable sin verificar"),
+                        g.nombre ? ` (${g.nombre})` : '') : React.createElement(React.Fragment, null,
+                        React.createElement("b", null, g.nombre),
+                        g.mecanico ? ' (mecánico)' : norm(g.nombre) !== norm(v.conductor) ? ' (ya no maneja esta unidad)' : ''),
+                    ": ",
+                    grupos.length > 1 ? `${n} · ${soles(suma(g.l))} · ` : '',
+                    g.l.slice(0, 3).map(r => `${r.entidad || 'Sin entidad'} del ${fCorta(r.fecha)}`).join(', '),
+                    n > 3 ? ` y ${n - 3} más` : '',
+                    desc ? ` · ${desc === n ? 'en descargo' : desc + ' en descargo'}` : '',
+                    asume.length ? ` · ${asume.join('; ')}` : '');
+            })),
+            React.createElement("button", { onClick: onVer, className: "mt-1 min-h-[44px] text-sm font-semibold underline text-red-900" }, "Ver el detalle o registrar el pago")));
+    }
     function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos, onEstado, acciones, arriba, papeletas }) {
         const [abiertos, setAbiertos] = useState({});
         const MAXV = 6;
@@ -3222,7 +3267,9 @@
         catch (e) {
             return 'resumen';
         } });
-        const cambiarVtab = k => { setVtab(k); try {
+        const [histTipo, setHistTipo] = useState('todo'); // con qué filtro abre el Historial (desde «papeletas pendientes» del Resumen)
+        const cambiarVtab = k => { if (k !== 'historial')
+            setHistTipo('todo'); setVtab(k); try {
             sessionStorage.setItem('pajor_vtab', k);
         }
         catch (e) { } };
@@ -3389,6 +3436,7 @@
                             React.createElement("ul", { className: "mt-1 space-y-1" }, av.map(x => React.createElement("li", { key: x.k, className: "text-sm text-amber-900" },
                                 "\u2022 ",
                                 x.txt)))); })(),
+                        React.createElement(PapeletasUnidad, { v: v, records: db.records, onVer: () => { setHistTipo('inc'); cambiarVtab('historial'); } }),
                         React.createElement(ControlKm, { v: v, a: a }),
                         React.createElement("section", null,
                             React.createElement("h3", { className: "font-display font-extrabold text-lg mb-2 flex items-center gap-2" },
@@ -3506,7 +3554,7 @@
                                 }))),
                         React.createElement(OtrosTrabajos, { v: v, a: a, onVerTodos: () => cambiarVtab('historial') }),
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
-                vtab === 'historial' && React.createElement(Historial, { a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), onPagoEnt: (r, modo) => setModal({ pagoEnt: r, modo }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
+                vtab === 'historial' && React.createElement(Historial, { tipoIni: histTipo, a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), onPagoEnt: (r, modo) => setModal({ pagoEnt: r, modo }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, contratos: contratos, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); }, onPapeleta: sg => setModal({ papPeriodo: sg }), onCorregir: r => setModal({ corregir: r }) }),
                 vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false), abrirAnterior: pedirAnterior, onAnteriorAbierto: () => setPedirAnterior(false) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
@@ -3764,8 +3812,8 @@
                                 React.createElement("td", { className: "text-right pl-2 font-bold nowrap" }, soles(m.total))));
                         }))))))));
     }
-    function Historial({ a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra }) {
-        const [tipo, setTipo] = useState('todo');
+    function Historial({ tipoIni, a, esGer, onAnular, onCorregir, onResponsable, onPagoEnt, extra }) {
+        const [tipo, setTipo] = useState(tipoIni || 'todo');
         const [pieza, setPieza] = useState('');
         const [desde, setDesde] = useState('');
         const [hasta, setHasta] = useState('');
