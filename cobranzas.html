@@ -6,6 +6,7 @@
 <title>Cobranzas · PAJOR</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>/* mismo modo (claro u oscuro) que la página de flota */(function(){var p=function(v){document.documentElement.dataset.theme=v==='oscuro'?'dark':'light'};try{p(localStorage.getItem('pajor_tema'))}catch(e){p()}addEventListener('storage',function(e){if(e.key==='pajor_tema')p(e.newValue)})})()</script>
 <style>
 /* VOICE: herramienta de trabajo diaria, directa, sin adornos; la misma app de Pajor.
    IDEA: el cuaderno de cobranza de la oficina, hecho libro contable vivo.
@@ -228,6 +229,13 @@ table.atajos td{padding:7px 8px;vertical-align:middle}
 body.fusion .top .row{display:none}body.fusion .top{padding-top:6px}body.fusion .rolbadge{display:none}/* diseño nuevo de la página (14 dic): solo colores y bordes; el contenido es el mismo */body.fusion{--bg:#f4f4f2;background:#f4f4f2;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}body.fusion .top{background:#fff;color:#111;border-bottom:1px solid #e2e2de;padding-top:0}body.fusion .tabs{margin-top:0}body.fusion .tabs button{color:#57534e}body.fusion .tabs button:hover{color:#111}body.fusion .tabs button[aria-selected=true]{color:#111;border-color:#c9962b}body.fusion .b-gold{background:#fff;color:#111;border:1px solid #cbd5e1}body.fusion .b-gold:hover{border-color:#64748b}@media (max-width:640px){body.fusion .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}body.fusion .tabs button{padding:8px 2px;min-height:52px;font-size:12.5px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style id="modo-oscuro">/* modo oscuro (23 dic): el encabezado y los botones del diseño nuevo */
+:root[data-theme=dark] body.fusion{--bg:#121211;--card:#1c1c1a;background:#121211}
+:root[data-theme=dark] body.fusion .top{background:#1c1c1a;color:#edeae2;border-bottom-color:#33322e}
+:root[data-theme=dark] body.fusion .tabs button{color:#b8b4a8}:root[data-theme=dark] body.fusion .tabs button:hover,:root[data-theme=dark] body.fusion .tabs button[aria-selected=true]{color:#edeae2}
+:root[data-theme=dark] body.fusion .b-gold{background:#262623;color:#edeae2;border-color:#4a4842}
+:root[data-theme=dark] .b-dark,:root[data-theme=dark] .seg button[aria-pressed=true]{background:#3a2f14;color:#f5d583;border-color:#6b5521}
+</style>
 </head>
 <body>
 <header class="top">
