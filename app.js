@@ -846,18 +846,55 @@
     const XC = { negro: 'FF000000', oro: 'FFE3B54A', gris: 'FFF4F4F5', borde: 'FFD4D4D8', verde: ['FFDCFCE7', 'FF166534'], ambar: ['FFFEF3C7', 'FF92400E'], rojo: ['FFFEE2E2', 'FF991B1B'] };
     const F = { km: '#,##0" km"', num: '#,##0', sol: '"S/ "#,##0.00', fecha: 'dd/mm/yyyy', fh: 'dd/mm/yyyy hh:mm', pct: '0%' };
     const ESTADO_TXT = { verde: 'Al día', ambar: 'Atención', rojo: 'Crítico' };
-    async function crearExcel(db, data, contratos) {
+    /* ---------- quién no vino a su revisión (24 dic 2026) ----------
+       Sale quien tenía revisión en su día, ese día ya pasó y todavía no la pasa. Al registrar su revisión sale solo de la lista.
+       Si vino hasta 3 días antes de su día, esa revisión vale para ese día. No cuenta si el día cayó en feriado, si la unidad está sin conductor o parada. */
+    const FERIADOS_FIJOS = { '01-01': 'Año Nuevo', '05-01': 'Día del Trabajo', '06-07': 'Día de la Bandera', '06-29': 'San Pedro y San Pablo', '07-23': 'Día de la Fuerza Aérea', '07-28': 'Fiestas Patrias', '07-29': 'Fiestas Patrias', '08-06': 'Batalla de Junín', '08-30': 'Santa Rosa de Lima', '10-08': 'Combate de Angamos', '11-01': 'Todos los Santos', '12-08': 'Inmaculada Concepción', '12-09': 'Batalla de Ayacucho', '12-25': 'Navidad' };
+    const domingoPascua = y => { const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114; return `${y}-${pad(Math.floor(n / 31))}-${pad(n % 31 + 1)}`; };
+    const feriadoDe = dia => { const p = domingoPascua(Number(dia.slice(0, 4))); return FERIADOS_FIJOS[dia.slice(5)] || (dia === addDias(p, -3) ? 'Jueves Santo' : dia === addDias(p, -2) ? 'Viernes Santo' : null); };
+    function noVinieron(data, contratos, ahora = Date.now()) {
+        const hoy = dayKey(ahora), dow = new Date(ahora).getDay();
+        const faltan = [], feriado = [], sinDia = [];
+        data.forEach(({ v, a }) => {
+            if (!String(v.conductor || '').trim() || paradaDe(v.placa, contratos).some(p => p.abierta))
+                return;
+            if (v.diaRevision == null || v.diaRevision === '') {
+                sinDia.push(v);
+                return;
+            }
+            const toco = addDias(hoy, -((dow - Number(v.diaRevision) + 6) % 7 + 1)); // la última vez que le tocó, sin contar hoy
+            const ult = a.ultimaRev ? dayKey(a.ultimaRev.t) : null;
+            const perdidas = [], libres = [];
+            for (let d = toco, i = 0; i < 60 && !(ult && ult >= addDias(d, -3)); d = addDias(d, -7), i++) {
+                (feriadoDe(d) ? libres : perdidas).push(d);
+                if (!ult)
+                    break;
+            }
+            const f = { v, ult, dias: ult ? diasEntre(ult, hoy) : null, veces: perdidas.length };
+            if (perdidas.length)
+                faltan.push({ ...f, toco: perdidas[0] });
+            else if (libres.length)
+                feriado.push({ ...f, toco: libres[0], motivo: feriadoDe(libres[0]) });
+        });
+        const ord = (x, y) => { var _a, _b; return ((_a = y.dias) !== null && _a !== void 0 ? _a : 1e9) - ((_b = x.dias) !== null && _b !== void 0 ? _b : 1e9) || x.v.placa.localeCompare(y.v.placa); };
+        return { faltan: faltan.sort(ord), feriado: feriado.sort(ord), sinDia };
+    }
+    const fDiaSem = dia => `${DIAS_SEM[new Date(dia + 'T12:00').getDay()].toLowerCase()} ${fCorta(dia + 'T12:00')}`;
+    // solo: nombres de las hojas que se quieren (sin él, sale el reporte completo)
+    async function crearExcel(db, data, contratos, solo) {
         const ExcelJS = await cargarExcelJS();
         const wb = new ExcelJS.Workbook();
         wb.creator = 'Pajor SAC';
         wb.created = new Date();
+        const aparte = new ExcelJS.Workbook();
+        const destino = nombre => !solo || solo.includes(nombre) ? wb : aparte; // las hojas no pedidas se arman aparte y no se guardan
         const png = await logoPNG();
-        const logoId = png ? wb.addImage({ base64: png.url, extension: 'png' }) : null;
+        const logoId = png ? [wb, aparte].map(w => w.addImage({ base64: png.url, extension: 'png' }))[0] : null;
         const borde = { style: 'thin', color: { argb: XC.borde } };
         const pintar = (cell, estado) => { const c = XC[estado]; if (!c)
             return; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c[0] } }; cell.font = { bold: true, color: { argb: c[1] } }; };
         const hoja = (nombre, titulo, nota, cols, filas, totales) => {
-            const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4, xSplit: cols[0].fija ? 1 : 0 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+            const ws = destino(nombre).addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4, xSplit: cols[0].fija ? 1 : 0 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
             ws.columns = cols.map(c => ({ width: c.w || 14 }));
             const n = cols.length;
             ws.mergeCells(1, 1, 1, n);
@@ -923,9 +960,73 @@
         };
         const mes = monthKey(Date.now());
         const orden = data.slice().sort((x, y) => x.v.placa.localeCompare(y.v.placa));
+        // Consulta por placa (24 dic 2026): se elige la placa y salen su conductor, sus documentos y cada trabajo hecho. Los datos van en una hoja oculta.
+        if (destino('Consulta por placa') === wb) {
+            const cq = wb.addWorksheet('Consulta por placa', { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+            const dq = wb.addWorksheet('Datos de consulta', { state: 'hidden' });
+            const DQ = "'Datos de consulta'!";
+            const datosQ = {};
+            let nT = 0;
+            const poner = (k, vals) => { datosQ[k] = vals; dq.addRow([k, ...vals.map(x => x == null ? '' : x)]); };
+            orden.forEach(({ v, a }) => {
+                const sg = vigenciaDe(v.placa, db, contratos).map(f => f.sg).filter(x => Date.now() >= x.desde && Date.now() <= x.hasta).pop();
+                poner(v.placa + '|G', [v.conductor || 'Sin conductor', v.telefono || '', v.conductor && sg && norm(sg.conductor) === norm(v.conductor) ? xd(startOfDay(sg.desde)) : v.conductor ? 'Sin dato' : '', `${v.marca} ${v.modelo} ${v.anio}`.trim(), v.kmActual, a.ultimaRev ? xd(startOfDay(a.ultimaRev.t)) : 'Sin revisiones', v.diaRevision !== '' && v.diaRevision != null ? DIAS_SEM[v.diaRevision] : 'Sin día asignado']);
+                a.docs.forEach((d, i) => poner(`${v.placa}|D${i + 1}`, [d.nombre, d.na ? '' : xdia(v.docs && esFechaISO(v.docs[d.key]) ? v.docs[d.key] : null), d.na ? '' : d.dias, d.na ? 'No aplica' : d.pendienteRT ? 'Primera RT ' + d.primeraRT : d.dias == null ? 'Sin fecha' : d.dias < 0 ? 'Vencido' : d.estado === 'ambar' ? 'Por vencer' : 'Vigente']));
+                const hechos = a.recs.filter(mantAplicado);
+                const tr = hechos.map(r => ({ t: new Date(r.fecha).getTime(), f: [`${r.docKey ? 'Renovación: ' : ''}${r.pieza || r.descripcion || 'Otro'}${r.posicion ? ' (' + r.posicion + ')' : ''}`, xd(startOfDay(r.fecha)), typeof r.km === 'number' ? r.km : null, r.taller || '', r.costoTipo === 'sin' ? null : Number(r.costo) || 0, r.pieza && r.descripcion !== r.pieza ? r.descripcion || '' : ''] }));
+                a.componentes.filter(c => c.ultimaFecha && !hechos.some(r => r.piezaKey === c.key)).forEach(c => tr.push({ t: new Date(c.ultimaFecha).getTime(), f: [c.nombre, xd(startOfDay(c.ultimaFecha)), Number(c.ultimoKm) || null, '', null, 'Dato inicial de la unidad'] }));
+                tr.sort((x, y) => y.t - x.t).forEach((x, i) => poner(`${v.placa}|T${i + 1}`, x.f));
+                nT = Math.max(nT, tr.length);
+            });
+            orden.forEach(({ v }, i) => { dq.getCell(i + 1, 10).value = v.placa; });
+            cq.columns = [30, 24, 15, 22, 15, 50].map(width => ({ width }));
+            cq.mergeCells('A1:F1');
+            cq.mergeCells('A2:F2');
+            for (let i = 1; i <= 6; i++)
+                cq.getCell(1, i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } };
+            const tq = cq.getCell('A1');
+            tq.value = 'PAJOR SAC  ·  Consulta por placa';
+            tq.font = { name: 'Calibri', bold: true, size: 16, color: { argb: XC.oro } };
+            tq.alignment = { vertical: 'middle', horizontal: 'left', indent: logoId != null ? 7 : 1 };
+            cq.getRow(1).height = 40;
+            if (logoId != null)
+                cq.addImage(logoId, { tl: { col: 0.1, row: 0.1 }, ext: { width: 64, height: Math.round(64 * png.r) } });
+            cq.getCell('A2').value = `Elija la placa en el recuadro amarillo y todo lo de abajo cambia solo  ·  Datos al ${fLarga(Date.now())}`;
+            cq.getCell('A2').font = { name: 'Calibri', italic: true, size: 10, color: { argb: 'FF52525B' } };
+            const p0 = orden.length ? orden[0].v.placa : '';
+            const pl = cq.getCell('B4');
+            cq.getCell('A4').value = 'Placa';
+            cq.getCell('A4').font = { name: 'Calibri', bold: true, size: 14 };
+            cq.getRow(4).height = 28;
+            pl.value = p0;
+            pl.font = { name: 'Calibri', bold: true, size: 16 };
+            pl.alignment = { horizontal: 'center', vertical: 'middle' };
+            pl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2B3' } };
+            pl.border = { top: borde, bottom: borde, left: borde, right: borde };
+            if (orden.length)
+                pl.dataValidation = { type: 'list', allowBlank: false, formulae: [`${DQ}$J$1:$J$${orden.length}`], showErrorMessage: true, errorTitle: 'Placa', error: 'Elija una placa de la lista.' };
+            const busca = (cell, k, col, fmt, num) => { const ix = `INDEX(${DQ}$${'BCDEFGH'[col]}:$${'BCDEFGH'[col]},MATCH($B$4&"|${k}",${DQ}$A:$A,0))`; const res = (datosQ[p0 + '|' + k] || [])[col]; cell.value = { formula: `IFERROR(IF(${ix}="","",${ix}),"")`, result: res == null ? '' : res }; if (fmt)
+                cell.numFmt = fmt; cell.border = { bottom: borde }; cell.alignment = { vertical: 'middle', horizontal: num ? 'right' : 'left', wrapText: !num }; };
+            const seccion = (f, txt) => { const c = cq.getCell(f, 1); c.value = txt; c.font = { name: 'Calibri', bold: true, size: 12, color: { argb: 'FF92400E' } }; };
+            const cabeza = (f, hs) => hs.forEach((h, i) => { const c = cq.getCell(f, i + 1); c.value = h; c.font = { name: 'Calibri', bold: true, color: { argb: XC.oro } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; if (['Días restantes', 'KM', 'Costo'].includes(h))
+                c.alignment = { horizontal: 'right' }; });
+            seccion(6, '¿Quién la conduce actualmente?');
+            [['Conductor actual'], ['Celular'], ['Maneja desde', F.fecha], ['Vehículo'], ['KM actual', F.km], ['Última revisión', F.fecha], ['Día de revisión']].forEach(([h, fmt], i) => { const c = cq.getCell(7 + i, 1); c.value = h; c.border = { bottom: borde }; busca(cq.getCell(7 + i, 2), 'G', i, fmt); if (!i)
+                cq.getCell(7, 2).font = { name: 'Calibri', bold: true }; });
+            seccion(15, '¿Cuándo vencen sus documentos?');
+            cabeza(16, ['Documento', 'Vence', 'Días restantes', 'Estado']);
+            DOCS.forEach((_, i) => [null, F.fecha, F.num, null].forEach((fmt, j) => busca(cq.getCell(17 + i, j + 1), 'D' + (i + 1), j, fmt, j === 2)));
+            [['Vencido', 'rojo'], ['Sin fecha', 'rojo'], ['Por vencer', 'ambar'], ['Vigente', 'verde']].forEach(([txt, e], i) => cq.addConditionalFormatting({ ref: 'D17:D20', rules: [{ type: 'expression', priority: i + 1, formulae: [`$D17="${txt}"`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: XC[e][0] } }, font: { bold: true, color: { argb: XC[e][1] } } } }] }));
+            seccion(22, '¿Cuándo se le hizo cada trabajo? (lo más nuevo arriba)');
+            cabeza(23, ['Trabajo', 'Fecha', 'KM', 'Taller', 'Costo', 'Detalle']);
+            for (let n = 1; n <= nT; n++)
+                [null, F.fecha, F.num, null, F.sol, null].forEach((fmt, j) => busca(cq.getCell(23 + n, j + 1), 'T' + n, j, fmt, j === 2 || j === 4));
+        }
         const g = hoja('Guía', 'Cómo leer este reporte', 'Cada hoja tiene filtros en los títulos: use la flecha de cada columna para ordenar o filtrar', [
             { h: 'Hoja', w: 26, fija: 1 }, { h: 'Qué encontrará', w: 100, wrap: 1 },
         ], [
+            ['Consulta por placa', 'Elija una placa y vea quién la conduce, cuándo vencen sus documentos y cuándo se le hizo cada trabajo.'],
+            ['No vinieron a revisión', 'Conductores que tenían revisión en su día, ese día ya pasó y todavía no la pasan. Quien viene sale de la lista. Si su día cayó en feriado no cuenta como falta y sale marcado como feriado.'],
             ['Últimos trabajos', 'Lo registrado en los últimos 30 días, lo más nuevo arriba: mantenimientos, papeletas, incidentes, entregas y ajustes. Las revisiones de KM y el combustible tienen su propia hoja.'],
             ['Resumen', 'Una fila por vehículo: estado general, conductor, KM actual, última revisión, si excedió el límite de kilometraje, la pieza y el documento más urgentes, y el gasto del mes y total.'],
             ['Revisiones y límite', 'Cada periodo entre dos revisiones: días transcurridos, kilómetros recorridos, límite permitido (200 km por día) y la diferencia. Sirve para cobrar el exceso de kilometraje.'],
@@ -938,9 +1039,13 @@
             ['Historial', 'Todo lo registrado en la app, en orden por placa y fecha, con quién lo registró.'],
             ['Colores', ''], ['Verde', 'Al día / óptimo.'], ['Ámbar', 'Atención: por vencer (menos de 15 días o menos de 1,000 km), revisión que toca hoy o kilometraje cerca del límite.'], ['Rojo', 'Crítico: vencido, sin fecha, revisión atrasada o exceso de kilometraje.'],
         ].map(([a, b]) => ({ v: [a, b], p: a === 'Verde' ? { 0: 'verde' } : a === 'Ámbar' ? { 0: 'ambar' } : a === 'Rojo' ? { 0: 'rojo' } : {} })));
-        g.getCell(15, 1).font = { bold: true, size: 12 };
-        for (let r = 5; r <= 14; r++)
+        g.getCell(17, 1).font = { bold: true, size: 12 };
+        for (let r = 5; r <= 16; r++)
             g.getRow(r).height = 34;
+        const nv = noVinieron(data, contratos);
+        hoja('No vinieron a revisión', 'No vinieron a su revisión', `${nv.faltan.length} por venir · su día ya pasó y todavía no pasan revisión${nv.sinDia.length ? ` · sin día de revisión asignado: ${nv.sinDia.map(v => v.placa).join(', ')}` : ''}`, [
+            { h: 'Placa', w: 11, fija: 1 }, { h: 'Vehículo', w: 20 }, { h: 'Conductor', w: 34 }, { h: 'Celular', w: 16 }, { h: 'Su día', w: 12 }, { h: 'Le tocaba el', w: 13, fmt: F.fecha }, { h: 'Última revisión', w: 13, fmt: F.fecha }, { h: 'Días sin revisión', w: 11, num: 1 }, { h: 'Veces que no vino', w: 11, num: 1 }, { h: 'Situación', w: 24 },
+        ], [...nv.faltan, ...nv.feriado].map(f => ({ v: [f.v.placa, `${f.v.marca} ${f.v.modelo}`, f.v.conductor, f.v.telefono || '', DIAS_SEM[f.v.diaRevision], xdia(f.toco), xdia(f.ult), f.dias, f.veces, f.motivo ? 'Feriado: ' + f.motivo : f.ult ? 'No vino' : 'Nunca pasó revisión'], p: { 9: f.motivo ? null : f.veces > 1 || !f.ult ? 'rojo' : 'ambar' } })));
         // Últimos trabajos (11 dic 2026): lo más reciente arriba, para ver a tiempo lo que se registra
         const desde30 = startOfDay(Date.now() - 30 * DAY).getTime();
         hoja('Últimos trabajos', 'Últimos trabajos registrados (30 días)', 'Lo más nuevo arriba · Revisiones de KM y combustible están en sus propias hojas', COLS_HIST, db.records.filter(r => r.tipo !== 'lectura' && r.tipo !== 'combustible' && new Date(r.fecha).getTime() >= desde30).sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || a.placa.localeCompare(b.placa)).map(filaHist), [10, 11, 12]);
@@ -2605,6 +2710,8 @@
         // Al entrar a Cobranzas o Conductores se vuelve a leer la base (pudo cambiar un contrato, una papeleta o algo de otra persona); no se recarga si hay algo sin guardar
         const [cobRev, setCobRev] = useState(0);
         const [, setPedidoCob] = useState(0);
+        function refrescarCob() { const B = window.__COB_BASE; if (verCob && B && Date.now() - B.leido > 1500 && !(B.sinGuardar && B.sinGuardar()) && !(B.escribiendo && B.escribiendo()))
+            setCobRev(n => n + 1); }
         function cambiarTab(k, sub, volviendo) {
             if (!volviendo && (k !== tab || (sub && sub !== cobSub))) {
                 PASOS.push([tab, cobSub]);
@@ -2615,9 +2722,8 @@
                 PASOS.length = 0;
             if (sub)
                 setCobSub(sub);
-            const B = window.__COB_BASE;
-            if (verCob && !esCob && (k === 'conductores' || k === 'cobranzas' || COB_EXTRA[k]) && B && Date.now() - B.leido > 1500 && !(B.sinGuardar && B.sinGuardar()) && !(B.escribiendo && B.escribiendo()))
-                setCobRev(n => n + 1);
+            if (!esCob && (k === 'conductores' || k === 'cobranzas' || COB_EXTRA[k]))
+                refrescarCob();
             setTab(k);
             try {
                 sessionStorage.setItem('pajor_tab', k);
@@ -2642,13 +2748,13 @@
             setModal('masiva');
             onMasiva && onMasiva();
         } }, [pedirMasiva]); // atajo Alt + R
-        const excel = async () => {
+        const excel = async (solo, titulo = 'Reporte_Flota') => {
             if (busy)
                 return;
             setBusy(true);
             try {
-                const buf = await crearExcel(db, data, contratos);
-                const nombre = `Pajor_Reporte_Flota_${dayKey(Date.now())}.xlsx`;
+                const buf = await crearExcel(db, data, contratos, solo);
+                const nombre = `Pajor_${titulo}_${dayKey(Date.now())}.xlsx`;
                 if (downloadsNS)
                     await downloadsNS.save({ filename: nombre, data: buf });
                 else
@@ -2723,9 +2829,9 @@
                             React.createElement("button", { onClick: () => setModal('avisar'), className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500" },
                                 React.createElement(MessageCircle, { className: "w-4 h-4 text-[#1fa855]" }),
                                 "Avisar a conductores"),
-                            React.createElement("button", { onClick: excel, disabled: busy, className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60" },
+                            React.createElement("button", { onClick: () => { refrescarCob(); setModal('reportes'); }, className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60" },
                                 React.createElement(FileSpreadsheet, { className: "w-4 h-4 text-slate-600" }),
-                                busy ? 'Generando…' : 'Reporte Excel')), arriba: React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }), db: db, cob: verCob ? { r: cobRes, ir: irCob } : null })),
+                                "Reportes")), arriba: React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }), db: db, cob: verCob ? { r: cobRes, ir: irCob } : null })),
                 tab === 'vehiculos' && React.createElement(React.Fragment, null,
                     React.createElement("section", null,
                         React.createElement("div", { className: "flex items-center justify-between gap-2 mb-2" },
@@ -2842,10 +2948,10 @@
                         React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
                             React.createElement(Download, { className: "w-5 h-5 text-[#a87a1c]" }),
                             "Exportar y respaldo"),
-                        React.createElement(Btn, { variant: "dark", className: "w-full", onClick: excel, disabled: busy },
+                        React.createElement(Btn, { variant: "dark", className: "w-full", onClick: () => excel(), disabled: busy },
                             React.createElement(FileSpreadsheet, { className: "w-5 h-5" }),
                             busy ? 'Generando…' : 'Reporte Excel completo (.xlsx)'),
-                        React.createElement("p", { className: "text-xs text-slate-600" }, "Incluye 7 hojas: Resumen, Revisiones y l\u00EDmite, Mantenimiento, Documentos, Gasto mensual, Combustible e Historial. Encabezados fijos, filtros y colores de estado."),
+                        React.createElement("p", { className: "text-xs text-slate-600" }, "Incluye, entre otras hojas: Consulta por placa, No vinieron a revisi\u00F3n, Resumen, Revisiones y l\u00EDmite, Mantenimiento, Documentos, Gasto mensual, Combustible e Historial. Encabezados fijos, filtros y colores de estado."),
                         React.createElement("button", { onClick: () => setModal({ csv: { nombre: `pajor_historial_${dayKey(Date.now())}.csv`, text: csvHistorial(db) } }), className: "text-sm text-slate-700 underline min-h-[44px] inline-flex items-center gap-1" },
                             React.createElement(Copy, { className: "w-4 h-4" }),
                             "Copiar historial como texto (CSV)"),
@@ -2856,6 +2962,7 @@
                     esGer && React.createElement(FirmasDuenos, { db: db, toast: toast }),
                     esGer && React.createElement(Usuarios, { acceso: acceso, toast: toast }),
                     esGer && React.createElement(EspacioUso, { online: online }))),
+            modal === 'reportes' && React.createElement(Reportes, { data: data, contratos: contratos, verCob: verCob, excel: excel, busy: busy, toast: toast, onClose: () => setModal(null) }),
             modal === 'avisar' && React.createElement(AvisarConductores, { data: data, contratos: contratos, acceso: acceso, online: online, toast: toast, onOpen: p => { setModal(null); onOpen(p); }, onClose: () => setModal(null) }),
             modal === 'masiva' && React.createElement(LecturaMasiva, { db: db, data: data, toast: toast, onSaveUno: rec => api.addLecturas([rec]), onClose: papAntes => setModal(papAntes && papAntes.length ? { papFaltan: papAntes } : null), onSave: (recs, papAntes) => { api.addLecturas(recs); const pap = [...(papAntes || []), ...recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa)]; setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); } }),
             modal && modal.papFaltan && React.createElement(Sheet, { title: "Falta registrar papeletas", icon: Receipt, onClose: () => setModal(null) },
@@ -2882,6 +2989,126 @@
                     React.createElement(Btn, { onClick: async () => toast((await copiar(modal.csv.text)) ? 'CSV copiado' : 'Seleccione el texto y copie manualmente') },
                         React.createElement(Copy, { className: "w-5 h-5" }),
                         "Copiar"))))));
+    }
+    /* Reportes (24 dic 2026): todos en una sola ventana desde Inicio. Los de Cobranzas los calcula el módulo de Cobranzas y solo salen a quien puede verlo. */
+    const REP_FLOTA = [
+        ['completo', 'Reporte completo de la flota', null, 'Todas las hojas en un solo Excel. La primera es «Consulta por placa».'],
+        ['novino', 'No vinieron a su revisión', ['No vinieron a revisión'], 'Su día ya pasó y todavía no pasan revisión. Quien viene sale de la lista.'],
+        ['consulta', 'Consulta por placa', ['Consulta por placa'], 'Elija una placa en el Excel y vea quién la conduce, cuándo vencen sus documentos y cuándo se le hizo cada trabajo.'],
+        ['docs', 'Vencimiento de documentos', ['Documentos'], 'SOAT, revisión técnica, gas y cilindro de cada unidad, primero lo que vence antes.'],
+        ['mant', 'Mantenimiento por pieza', ['Mantenimiento'], 'Último cambio de cada pieza, cuándo toca el próximo y cuánto falta.'],
+        ['ultimos', 'Trabajos de los últimos 30 días', ['Últimos trabajos'], 'Mantenimientos, papeletas, incidentes, entregas y ajustes, lo más nuevo arriba.'],
+        ['vigencia', 'Quién manejó cada unidad', ['Vigencia de conductores'], 'Conductor, desde, hasta, garantía y papeletas de cada periodo.'],
+        ['limite', 'Revisiones y límite de kilometraje', ['Revisiones y límite', 'Revisión del conductor'], 'Kilómetros recorridos entre revisiones, exceso, limpieza y combustible.'],
+        ['gasto', 'Gasto por placa y mes', ['Gasto mensual'], 'Mantenimiento, combustible y papeletas de cada mes.'],
+    ];
+    const REP_CON_FECHAS = ['diaria', 'semanal', 'mensual', 'historial', 'espreal', 'cuentas', 'evolucion'];
+    function Reportes({ data, contratos, verCob, excel, busy, toast, onClose }) {
+        const [k, setK] = useState('completo');
+        const [cob, setCob] = useState(null);
+        const [f, setF] = useState({});
+        const [lento, setLento] = useState(false);
+        useEffect(() => {
+            if (!verCob)
+                return;
+            const t0 = Date.now();
+            const ver = () => { const m = document.querySelector('iframe[title=Cobranzas]'); try {
+                const w = m && m.contentWindow;
+                if (w && w.COB && w.COB.reportes && w.document.readyState === 'complete') {
+                    setCob(w.COB);
+                    return true;
+                }
+            }
+            catch (e) { } if (Date.now() - t0 > 20000)
+                setLento(true); return false; };
+            if (ver())
+                return;
+            const id = setInterval(() => { if (ver())
+                clearInterval(id); }, 300);
+            return () => clearInterval(id);
+        }, [verCob]);
+        const flota = REP_FLOTA.find(r => r[0] === k);
+        const ck = k.startsWith('cob:') ? k.slice(4) : null;
+        const nv = useMemo(() => noVinieron(data, contratos), [data, contratos]);
+        const r = useMemo(() => { if (!ck || !cob || ck === 'deudores')
+            return null; try {
+            return cob.reporte(ck, f);
+        }
+        catch (e) {
+            return { error: true };
+        } }, [ck, cob, f]);
+        const hoy = dayKey(Date.now());
+        const val = (v, i) => r.num.includes(i) && typeof v === 'number' ? soles(v) : v == null ? '' : String(v);
+        const filasNv = [...nv.faltan, ...nv.feriado];
+        const textoNv = `*No vinieron a su revisión*\n${fLarga(Date.now())}\n` + (nv.faltan.length ? nv.faltan.map(x => `• ${x.v.placa}, ${x.v.conductor}: le tocaba el ${fDiaSem(x.toco)}${x.ult ? `, última revisión el ${fCorta(x.ult + 'T12:00')}` : ', nunca pasó revisión'}`).join('\n') : 'Todos vinieron.');
+        const copia = async (t) => toast((await copiar(t)) ? 'Copiado: péguelo en WhatsApp' : 'No se pudo copiar');
+        const bajar = () => { if (flota)
+            return excel(flota[2], flota[0] === 'completo' ? 'Reporte_Flota' : flota[1].normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_')); try {
+            cob.bajar(ck);
+            toast('Reporte Excel listo');
+        }
+        catch (e) {
+            toast('No se pudo generar el reporte.');
+        } };
+        const listo = flota ? !busy : !!cob && !(r && r.error);
+        const Tabla = ({ cols, filas, num = [] }) => React.createElement("div", { className: "overflow-x-auto rounded-xl border border-slate-200" },
+            React.createElement("table", { className: "w-full text-sm" },
+                React.createElement("thead", null,
+                    React.createElement("tr", { className: "bg-slate-50 text-left" }, cols.map((c, i) => React.createElement("th", { key: i, className: `px-2.5 py-2 font-semibold text-slate-700 whitespace-nowrap ${num.includes(i) ? 'text-right' : ''}` }, c)))),
+                React.createElement("tbody", null, filas.map((x, j) => React.createElement("tr", { key: j, className: "border-t border-slate-200" }, x.map((v, i) => React.createElement("td", { key: i, className: `px-2.5 py-2 ${num.includes(i) ? 'text-right whitespace-nowrap' : ''}` }, v)))))));
+        return (React.createElement(Sheet, { title: "Reportes", icon: FileSpreadsheet, onClose: onClose },
+            React.createElement("div", { "data-t": "reportes", className: "space-y-4" },
+                React.createElement(Field, { label: "\u00BFQu\u00E9 reporte necesita?" },
+                    React.createElement("select", { "data-t": "rep-cual", value: k, onChange: e => setK(e.target.value), className: inputCls },
+                        React.createElement("optgroup", { label: "Flota" }, REP_FLOTA.map(([x, t]) => React.createElement("option", { key: x, value: x }, t))),
+                        cob && React.createElement("optgroup", { label: "Cobranzas" },
+                            React.createElement("option", { value: "cob:deudores" }, "Qui\u00E9nes deben (el m\u00E1s completo)"),
+                            cob.reportes().map(([x, t]) => React.createElement("option", { key: x, value: 'cob:' + x }, t))))),
+                verCob && !cob && React.createElement("p", { className: "text-sm text-slate-600" }, lento ? 'Los reportes de Cobranzas no cargaron. Revise su conexión y vuelva a abrir esta ventana.' : 'Cargando los reportes de Cobranzas…'),
+                flota && React.createElement("p", { className: "text-sm text-slate-600" }, flota[3]),
+                ck === 'deudores' && React.createElement("p", { className: "text-sm text-slate-600" }, "Una fila por conductor con todo lo que debe, m\u00E1s los d\u00EDas exactos de renta y el detalle de cada deuda."),
+                k === 'novino' && React.createElement(React.Fragment, null,
+                    React.createElement("p", { "data-t": "nv-n", className: "font-semibold" }, nv.faltan.length ? `${nv.faltan.length} conductor${nv.faltan.length === 1 ? '' : 'es'} por venir` : 'Todos vinieron a su revisión.'),
+                    filasNv.length > 0 && React.createElement(Tabla, { cols: ['Placa', 'Conductor', 'Le tocaba el'], filas: filasNv.map(x => [React.createElement(Plate, { placa: x.v.placa }), x.v.conductor, React.createElement(React.Fragment, null,
+                                React.createElement("span", { className: "whitespace-nowrap" }, fDiaSem(x.toco).replace(/ (de )?\d{4}$/, '')),
+                                React.createElement("span", { className: "block text-xs text-slate-500" }, x.ult ? `Última revisión ${haceTxt(x.dias)}` : 'Nunca pasó revisión'),
+                                x.motivo && React.createElement("span", { className: "block text-xs text-slate-500" }, "Feriado, no cuenta como falta"),
+                                x.veces > 1 && React.createElement("span", { className: "block text-xs text-red-700 font-semibold" },
+                                    "No vino ",
+                                    x.veces,
+                                    " veces seguidas"))]) }),
+                    nv.sinDia.length > 0 && React.createElement("p", { className: "text-xs text-slate-500" },
+                        "Sin d\u00EDa de revisi\u00F3n asignado, no se pueden controlar: ",
+                        nv.sinDia.map(v => v.placa).join(', '),
+                        ".")),
+                r && r.error && React.createElement("p", { className: "text-sm text-red-700" }, "No se pudo armar este reporte."),
+                r && !r.error && React.createElement(React.Fragment, null,
+                    (REP_CON_FECHAS.includes(ck) || r.pick) && React.createElement("div", { className: "grid grid-cols-2 gap-2" },
+                        r.pick && React.createElement("div", { className: "col-span-2" },
+                            React.createElement(Field, { label: "Conductor" },
+                                React.createElement("select", { value: f.repU || cob.UI.repU || '', onChange: e => setF({ ...f, repU: e.target.value }), className: inputCls }, cob.st.unidades.map(u => React.createElement("option", { key: u.id, value: u.id },
+                                    u.placa,
+                                    ", ",
+                                    u.conductor))))),
+                        React.createElement(Field, { label: "Desde" },
+                            React.createElement("input", { type: "date", max: hoy, value: f.rDesde || cob.UI.rDesde, onChange: e => e.target.value && setF({ ...f, rDesde: e.target.value }), className: inputCls })),
+                        React.createElement(Field, { label: "Hasta" },
+                            React.createElement("input", { type: "date", max: hoy, value: f.rHasta || cob.UI.rHasta, onChange: e => e.target.value && setF({ ...f, rHasta: e.target.value }), className: inputCls }))),
+                    r.nota && React.createElement("p", { className: "text-xs text-slate-500" }, r.nota),
+                    r.rows.length ? React.createElement(React.Fragment, null,
+                        React.createElement(Tabla, { cols: r.cols, num: r.num, filas: r.rows.slice(0, 8).map(x => x.map(val)) }),
+                        React.createElement("p", { className: "text-xs text-slate-500" },
+                            r.rows.length,
+                            " fila",
+                            r.rows.length === 1 ? '' : 's',
+                            r.rows.length > 8 ? '. Aquí se ven las primeras 8; el Excel las trae todas.' : '')) : React.createElement("p", { className: "text-sm text-slate-600" }, "Sin datos para este reporte.")),
+                React.createElement("div", { className: "flex flex-col-reverse sm:flex-row gap-2" },
+                    (k === 'novino' || (r && !r.error)) && React.createElement(Btn, { variant: "ghost", className: "flex-1", onClick: () => copia(k === 'novino' ? textoNv : cob.textoReporte(ck)) },
+                        React.createElement(Copy, { className: "w-5 h-5" }),
+                        "Copiar para WhatsApp"),
+                    React.createElement(Btn, { variant: "dark", className: "flex-1", onClick: bajar, disabled: !listo },
+                        React.createElement(Download, { className: "w-5 h-5" }),
+                        busy ? 'Generando…' : 'Descargar Excel')))));
     }
     function EntregasEnCurso({ db, onOpen, toast, online }) {
         const [enviando, setEnviando] = useState(null);
