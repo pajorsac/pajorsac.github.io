@@ -46,7 +46,6 @@ const Upload = ico(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M17 8l-5-5-5 5
 const TrendingDown = ico(['m22 17-8.5-8.5-5 5L2 7', 'M16 17h6v-6']);
 const Receipt = ico(['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11']);
 const ArrowLeftRight = ico(['M8 3 4 7l4 4', 'M4 7h16', 'm16 21 4-4-4-4', 'M20 17H4']);
-const IdCard = ico(['M2 5h20v14H2Z', 'M6 15c.4-1.5 1.6-2 3-2s2.6.5 3 2', 'M9 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3', 'M15 10h4', 'M15 14h4']);
 const FileText = ico(['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8']);
 const Check = ico(['M20 6 9 17l-5-5']);
 const Trash2 = ico(['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6']);
@@ -1988,10 +1987,7 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos, onEstado, acci
       ...(Array.isArray(contratos) ? (() => {
         const hoyC = fechaISO(new Date()); const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
         const ult = v => { const c = contratos.filter(c => c.placa === v.placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0]; return c && c.estado === 'firmado' ? c : null; };
-        const lic = (v, d) => { const c = ctDelConductor(v, contratos), n = licDias(licDe(c)); return n != null && d(n) ? { c, n } : null; }; const nomL = x => (x.c.conductor || x.c.datos.c.nombre).split(' ')[0];
         return [
-          { k: 'licv', titulo: 'Licencias de conducir vencidas', nivel: 'rojo', f: (a, v) => { const x = lic(v, n => n < 0); return x ? `${nomL(x)} · venció hace ${-x.n} d` : null; }, s: (a, v) => { const x = lic(v, n => n < 0); return x ? -x.n : 0; } },
-          { k: 'licp', titulo: 'Licencias de conducir por vencer (30 días)', nivel: 'ambar', f: (a, v) => { const x = lic(v, n => n >= 0 && n <= DIAS_LICENCIA); return x ? `${nomL(x)} · ${x.n === 0 ? 'vence hoy' : x.n + ' d'}` : null; }, s: (a, v) => { const x = lic(v, n => n >= 0 && n <= DIAS_LICENCIA); return x ? -x.n : 0; } },
           { k: 'ctrv', foco: 'contrato', titulo: 'Contratos vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
           { k: 'ctrp', foco: 'contrato', titulo: 'Contratos por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
         ];
@@ -2219,14 +2215,6 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
                 <span className="hidden sm:inline-flex">{pill}</span>
                 {esGer && ct && ctVigente === ct && est !== 'verde' && !yaRenovo ? <button onClick={() => { cambiarVtab('contrato'); setPedirRenovar(true); }} aria-label="Renovar contrato" className="shrink-0 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><RefreshCw className="w-4 h-4" />Renovar</button> : esGer && <button onClick={() => cambiarVtab('contrato')} aria-label="Ver contrato" className="shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition"><FileText className="w-4 h-4 text-[#a87a1c]" />{ct ? 'Ver' : 'Registrar'}</button>}
               </div>; })()}
-            {ctVigente && (() => { const f = licDe(ctVigente), dias = licDias(f), est = dias == null ? 'ambar' : dias < 0 ? 'rojo' : dias <= DIAS_LICENCIA ? 'ambar' : 'verde';
-              const pill = <Pill estado={est}>{dias == null ? 'Sin dato' : dias < 0 ? `Vencida hace ${-dias} d` : dias === 0 ? 'Vence hoy' : `${dias} días`}</Pill>;
-              return <div data-t="doc-licencia" className="flex items-center gap-3 p-3">
-                <span className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[est].card} ${COLORS[est].icon} border`}><IdCard className="w-5 h-5" /></span>
-                <div className="flex-1 min-w-0"><p className="font-semibold leading-tight">Licencia del conductor</p><p className="text-xs text-slate-600">{ctVigente.conductor || v.conductor}{f ? <> · {dias < 0 ? 'venció' : 'vence'} <span className="nowrap">{fCorta(f + 'T12:00')}</span></> : ' · sin fecha registrada'}</p><div className="mt-1 sm:hidden">{pill}</div></div>
-                <span className="hidden sm:inline-flex">{pill}</span>
-                {esGer && <button onClick={() => online ? setModal('licencia') : toast('Necesita conexión a internet.')} aria-label={f ? 'Actualizar licencia' : 'Registrar licencia'} className="shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition"><RefreshCw className="w-4 h-4 text-[#a87a1c]" />{f ? 'Actualizar' : 'Registrar'}</button>}
-              </div>; })()}
             {a.docs.every(d => d.na) && <p className="p-3 text-sm text-slate-600">Ningún documento aplica todavía a esta unidad.</p>}
           </div>
         </section>
@@ -2274,7 +2262,6 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); if (rec.estado !== 'pendiente' && !rec.docKey && v.conductor && online && sb && celConductor(v, ctVigente || ctActual)) setAvisoCond({ pieza: rec.pieza || '' }); }} />}
-      {modal === 'licencia' && ctVigente && <LicenciaForm ct={ctVigente} toast={toast} onClose={close} onListo={recargarContratos} />}
       {modal === 'mensaje' && <MensajeConductorSheet v={v} a={a} contratos={contratos} acceso={acceso} toast={toast} onClose={close} />}
       {modal === 'histcond' && <HistorialConductorSheet v={v} cel={celConductor(v, ctVigente || ctActual)} online={online} toast={toast} onClose={close} />}
       {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
@@ -4466,11 +4453,10 @@ const MENSAJES_WA = [
   { k: 'revatr', t: 'Revisión atrasada', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene su revisión pendiente. Por favor, coordine con nosotros para traerla lo antes posible. Gracias.' },
   { k: 'doc', t: 'Documento por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Le informamos sobre los documentos de la unidad {placa}: {documentos}. Por favor, coordine con nosotros para traer la unidad. Gracias.' },
   { k: 'contrato', t: 'Contrato por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Su contrato de la unidad {placa} {contrato}. Por favor, coordine con nosotros para ver su renovación. Gracias.' },
-  { k: 'licencia', t: 'Licencia por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Según nuestros registros, su licencia de conducir {licencia}. Por favor, renuévela a tiempo y envíenos una foto cuando la tenga. Gracias.' },
   { k: 'papeleta', t: 'Papeleta pendiente', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene papeletas pendientes a su nombre: {papeletas}. Por favor, comuníquese con nosotros para coordinar el pago. Gracias.' },
   { k: 'libre', t: 'Mensaje libre', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC sobre la unidad {placa}. ' },
 ];
-const DATOS_WA = [['nombre', 'primer nombre del conductor'], ['placa', 'placa de la unidad'], ['hoy', 'día y fecha de hoy'], ['horario', 'horario de inspección'], ['documentos', 'documentos por vencer o vencidos'], ['contrato', 'cuándo vence su contrato'], ['licencia', 'cuándo vence su licencia de conducir'], ['papeletas', 'sus papeletas pendientes']];
+const DATOS_WA = [['nombre', 'primer nombre del conductor'], ['placa', 'placa de la unidad'], ['hoy', 'día y fecha de hoy'], ['horario', 'horario de inspección'], ['documentos', 'documentos por vencer o vencidos'], ['contrato', 'cuándo vence su contrato'], ['papeletas', 'sus papeletas pendientes']];
 const capital = s => String(s || '').toLowerCase().replace(/(^|[\s-])\p{L}/gu, x => x.toUpperCase());
 const fDia = d => new Date(d).toLocaleDateString('es-PE', { day: 'numeric', month: 'long' });
 const venceTxt = (dias, fecha) => dias < 0 ? `venció el ${fDia(fecha)}` : dias === 0 ? 'vence hoy' : `vence el ${fDia(fecha)}`;
@@ -4483,15 +4469,14 @@ function datosAviso(v, a, contratos) {
   // Vence = el fin más lejano de sus contratos firmados: si ya renovó (aunque empiece después), no se le avisa
   const fines = (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.fin && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).map(c => c.fin).sort();
   const ctFin = fines.length ? new Date(fines[fines.length - 1] + 'T12:00') : null; const ctDias = ctFin ? Math.round((startOfDay(ctFin) - startOfDay(hoy)) / DAY) : null;
-  const licF = licDe(ct), licN = licDias(licF);
   const paps = a.recs.filter(r => r.tipo === 'papeleta' && !r.anulado && r.estadoPapeleta === 'Pendiente de pago' && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(v.conductor));
   return {
     cel: celValido(celConductor(v, ct)),
-    toca: { revhoy: a.tocaHoy, revatr: !a.tocaHoy && (a.diasDesdeRev == null || a.diasDesdeRev > 7), doc: docs.length > 0, contrato: ctDias != null && ctDias <= DIAS_AVISO, licencia: licN != null && licN <= DIAS_LICENCIA, papeleta: paps.length > 0, libre: true },
+    toca: { revhoy: a.tocaHoy, revatr: !a.tocaHoy && (a.diasDesdeRev == null || a.diasDesdeRev > 7), doc: docs.length > 0, contrato: ctDias != null && ctDias <= DIAS_AVISO, papeleta: paps.length > 0, libre: true },
     datos: {
       nombre: capital(nombreCorto(v.conductor)), placa: v.placa, hoy: hoy.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''),
       horario: (ct && ct.datos && ct.datos.c && ct.datos.c.horario) || (v.ficha && v.ficha.horario) || '8 am a 12 pm',
-      documentos: docs.map(d => `${d.nombre} (${venceTxt(d.dias, d.fecha)})`).join(', '), contrato: ctFin ? venceTxt(ctDias, ctFin) : '', licencia: licN != null ? venceTxt(licN, licF + 'T12:00') : '',
+      documentos: docs.map(d => `${d.nombre} (${venceTxt(d.dias, d.fecha)})`).join(', '), contrato: ctFin ? venceTxt(ctDias, ctFin) : '',
       papeletas: paps.map(r => `${r.entidad && r.entidad !== 'Otra' ? r.entidad + ' ' : ''}${soles(r.monto)} del ${fDia(r.fecha)}`).join(', '),
     },
   };
@@ -5494,7 +5479,7 @@ function datosConductorPrevio(cts, doc) { // cts: del más nuevo al más antiguo
 }
 function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
   const [tipo, setTipo] = useState(tipoIni || 'dni'); const [dni, setDni] = useState(dniIni || ''); const ok = docValido(tipo, dni);
-  const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null, licVence: licDe(renov) });
+  const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
   const [err, setErr] = useState(''); const [confirmar, setConfirmar] = useState(false);
   const previos = useMemo(() => (todos || []).filter(x => x.datos && x.datos.c && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))), [todos]);
   const [usar, setUsar] = useState(true); const [busca, setBusca] = useState(''); const [antes, setAntes] = useState(null); const [garAntes, setGarAntes] = useState(null); // antes: persona elegida por nombre porque cambió de documento
@@ -5512,7 +5497,6 @@ function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toa
     if (!ok) return setErr(docError(tipo));
     if (otra) return setErr(otraUnidadTxt(otra, tipo));
     if (!f.licencia) return setErr('Indique el estado de la licencia según el MTC.');
-    if (f.licencia === 'Vigente' && esISO(f.licVence) && licDias(f.licVence) < 0) return setErr('Marcó la licencia como vigente, pero esa fecha ya pasó. Revise la fecha o el estado.');
     if (!f.papeletas) return setErr('Indique si tiene papeletas impagas.');
     if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50)) return setConfirmar(true);
     onSeguir({ ...f, dni, ...(tipo !== 'dni' ? { tipoDoc: tipo } : {}), fecha: new Date().toISOString() }, dni, tipo, !renov && usar && cts.length ? datosConductorPrevio(cts, dni) : null);
@@ -5553,7 +5537,6 @@ function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toa
         <div><span className="block text-sm font-semibold text-slate-700 mb-1">Licencia</span><div className="flex flex-wrap gap-2">{['Vigente', 'Vencida', 'Suspendida', 'Cancelada', 'No tiene'].map(x => B(x, f.licencia, val => setF({ ...f, licencia: val })))}</div></div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Categoría"><select value={f.categoria} onChange={e => setF({ ...f, categoria: e.target.value })} className={inputCls}><option value="">—</option>{['A-I', 'A-IIa', 'A-IIb', 'A-IIIa', 'A-IIIb', 'A-IIIc'].map(x => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="La licencia vence el" hint={f.licencia === 'Vigente' && !esISO(f.licVence) ? 'Si la anota, la app avisa antes de que venza.' : undefined}><input type="date" value={f.licVence || ''} onChange={e => { setF({ ...f, licVence: e.target.value }); setErr(''); }} className={inputCls} /></Field>
           <Field label="Puntos acumulados"><input inputMode="numeric" value={f.puntos} onChange={e => setF({ ...f, puntos: e.target.value.replace(/\D/g, '').slice(0, 3) })} className={inputCls} placeholder="0" /></Field>
         </div>
         <div><span className="block text-sm font-semibold text-slate-700 mb-1">Papeletas impagas</span><div className="flex flex-wrap gap-2">{['No', 'Sí'].map(x => B(x, f.papeletas, val => setF({ ...f, papeletas: val })))}</div></div>
@@ -5577,32 +5560,6 @@ async function garantiaPorDevolver(dni) {
 }
 // Datos que Cobranzas necesita de cada contrato vigente: día libre (obligatorio) y fecha de nacimiento (si se sabe)
 // Día libre y nacimiento de un contrato: los del contrato o, si se completaron después de firmar, los guardados aparte (c.cob)
-// 24 dic 2026: vencimiento de la licencia de conducir. Se anota al verificar al conductor (datos.verif.licVence); si se corrige o se agrega después de firmar, va aparte (c.cob.licencia)
-const DIAS_LICENCIA = 30;
-const licDe = c => (c && c.cob && c.cob.licencia && c.cob.licencia.vence) || (c && c.datos && c.datos.verif && c.datos.verif.licVence) || '';
-const licDias = f => esISO(f) ? Math.round((iniDia(f) - iniDia(fechaISO(new Date()))) / DIA_MS) : null;
-function LicenciaForm({ ct, toast, onClose, onListo }) {
-  const antes = licDe(ct); const [f, setF] = useState(antes); const [motivo, setMotivo] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const guardar = async () => {
-    if (!esISO(f) || f < '2000-01-01' || f > '2060-01-01') return setErr('Escriba la fecha en que vence la licencia.');
-    if (f === antes) return setErr('No cambió la fecha.');
-    if (antes && !motivo) return setErr('Elija el motivo del cambio.');
-    if (!navigator.onLine) return setErr('Necesita conexión a internet.'); setErr(''); setBusy(true);
-    try {
-      await cambiarFilaCtr(ct, (p0, email, ahora) => ({ licencia: { vence: f, por: email, registrado: ahora, ...(antes ? { motivo } : {}), hist: [...((p0.licencia && p0.licencia.hist) || []), ...(antes ? [{ vence: antes, hasta: ahora, cambio: email }] : [])] } }));
-      toast('Vencimiento de la licencia guardado'); onListo && onListo(); onClose();
-    } catch (e) { setErr('No se pudo guardar (revise su conexión).'); setBusy(false); }
-  };
-  return (
-    <Sheet title="Licencia de conducir" onClose={onClose} icon={IdCard}>
-      <p className="text-sm text-slate-700">{ct.conductor || (ct.datos && ct.datos.c && ct.datos.c.nombre)} · contrato {ct.codigo}. El contrato firmado no cambia.</p>
-      <Field label="¿Cuándo vence su licencia?" hint="Es la fecha que figura en la licencia o en la consulta del MTC."><input type="date" value={f} onChange={e => { setF(e.target.value); setErr(''); }} className={inputCls} /></Field>
-      {antes && <Field label="Motivo del cambio"><select value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls}><option value="">Elija…</option><option>Renovó su licencia</option><option>Fecha mal escrita</option></select></Field>}
-      {esISO(f) && licDias(f) < 0 && <p className="text-sm font-semibold text-red-700">Con esa fecha la licencia ya está vencida.</p>}
-      {err && <p className="text-red-700 font-semibold">{err}</p>}
-      <Btn className="w-full" onClick={guardar} disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</Btn>
-    </Sheet>);
-}
 const cobC = c => ({ ...((c && c.datos && c.datos.c) || {}), ...Object.fromEntries(['libre', 'nac'].filter(k => c && c.cob && c.cob[k]).map(k => [k, c.cob[k]])) });
 const faltaCob = c => { if (!(c && c.datos && c.datos.c)) return null; const d = cobC(c); return { libre: !d.libre, nac: !d.nac }; };
 function DatosCobranzas({ ct, toast, onListo, compacto }) {
@@ -5859,7 +5816,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
       {paso === 'verificar' && <VerificarConductor placa={v.placa} dniIni={c.dni} tipoIni={tipoDocDe(c)} renov={renov} todos={todos} records={records} toast={toast} valor={verif}
         onSeguir={(vf, dni, tipo, previo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c)) setC(x => ({ ...x, dni, tipoDoc: tipo })); rellenar(previo, dni); setErr(''); setPaso('datos'); }} />}
       {paso === 'datos' && <>
-        {verif && <div className={`rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>Verificación: licencia <b>{verif.licencia}</b>{esISO(verif.licVence) ? ` (vence el ${fCorta(verif.licVence + 'T12:00')})` : ''}{verif.categoria ? ' · ' + verif.categoria : ''}{verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : ''} · papeletas impagas: <b>{verif.papeletas}</b> <button onClick={() => { setErr(''); setPaso('verificar'); }} className="underline text-[#a87a1c] font-semibold ml-1">cambiar</button></div>}
+        {verif && <div className={`rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}`}>Verificación: licencia <b>{verif.licencia}</b>{verif.categoria ? ' · ' + verif.categoria : ''}{verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : ''} · papeletas impagas: <b>{verif.papeletas}</b> <button onClick={() => { setErr(''); setPaso('verificar'); }} className="underline text-[#a87a1c] font-semibold ml-1">cambiar</button></div>}
         {renov && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900">Renovación de <b>{renov.codigo}</b>: se copiaron los datos del conductor y el nuevo plazo empieza el {fCorta(renov.fin + 'T12:00')}, cuando vence el anterior. Revise renta, garantía y plazo.</div>}
         {!renov && c.copiadoDe && <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900" data-t="copiado"><b>Ya estuvo con nosotros:</b> se copiaron sus datos de {c.copiadoDe.codigo} ({c.copiadoDe.placa}). Confirme con el conductor su domicilio, celular y referencia. <button type="button" onClick={() => rellenar(null)} className="underline font-semibold">Empezar en blanco</button>{!mismoDoc(c.dni, c.copiadoDe.para) && <p className="mt-2 font-semibold text-red-700">Cambió el número de documento: revise que los datos y las fotos sean de la misma persona.</p>}</div>}
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
