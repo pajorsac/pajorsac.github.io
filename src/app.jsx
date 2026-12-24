@@ -1724,9 +1724,9 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
 
   return (
     <div className={esCob ? 'h-[100dvh] flex flex-col overflow-hidden pb-[calc(54px+env(safe-area-inset-bottom))] sm:pb-0' : 'min-h-[100dvh]'}>
-      <header className="shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
+      <header className="cab-pajor shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap">PAJOR SAC</p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span></div></div></div>
+          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap">PAJOR SAC</p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span><span className="saludo-fiesta arriba" /></div></div></div>
           <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>
@@ -2028,7 +2028,7 @@ function EstadoFlota({ data, db, onOpen, toast, onFiltrar, contratos, onEstado, 
   return (
     <section className="space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-        <div><h2 className="font-display font-bold text-2xl tracking-tight">Resumen de la flota</h2><p className="text-sm text-slate-500 first-letter:uppercase">{fLarga(Date.now())} · {data.length} unidades</p></div>
+        <div><h2 className="font-display font-bold text-2xl tracking-tight">Resumen de la flota<span className="saludo-fiesta" /></h2><p className="text-sm text-slate-500 first-letter:uppercase">{fLarga(Date.now())} · {data.length} unidades</p></div>
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
           {acciones}
           <a href={waLink('', resumen)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><MessageCircle className="w-4 h-4 text-[#1fa855]" />Enviar resumen</a>
@@ -2095,12 +2095,12 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
   return (
     <div className="min-h-[100dvh] pb-12">
-      {bajo && <div className="sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white border-b-2 border-[#c9962b] px-3 h-14 flex items-center gap-2 shadow-lg">
+      {bajo && <div className="cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 h-14 flex items-center gap-2">
         <button onClick={onBack} aria-label="Volver a la flota" className="min-h-[44px] min-w-[44px] -ml-2 inline-flex items-center justify-center"><ChevronLeft className="w-6 h-6 text-[#e3b54a]" /></button>
         <Plate placa={v.placa} /><span className="flex-1 min-w-0 truncate text-sm text-zinc-300">{v.conductor || `${v.marca} ${v.modelo}`}</span>
         <span className="font-display font-extrabold nowrap">{fmt(v.kmActual)} <span className="text-xs font-sans font-normal text-zinc-400">km</span></span>
       </div>}
-      <header className="bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
+      <header className="banner-ficha bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20">
         <div className="max-w-[1440px] mx-auto">
           <div className="flex items-center justify-between gap-2">
             <button onClick={onBack} className="min-h-[44px] pr-3 rounded-lg font-semibold inline-flex items-center gap-1"><ChevronLeft className="w-6 h-6 text-[#e3b54a]" />Flota</button>

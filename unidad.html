@@ -112,6 +112,12 @@ h1{font-size:26px}.hola small{display:none}.placa{font-size:20px;margin-top:6px}
 .btnf{min-height:36px;display:inline-flex;align-items:center;gap:4px;padding:0 12px;border-radius:999px;border:1px solid rgba(236,195,94,.5);background:rgba(0,0,0,.6);color:#ecc35e;font:600 13px Inter,sans-serif;cursor:pointer}
 .btnf[hidden]{display:none}.foto input:focus-visible+.btnf,.foto input:focus-visible~label{outline:3px solid var(--oro2)}
 
+/* Adornos por fecha (fiestas.js) */
+html[data-fiesta] header{padding-top:26px}
+.fondo{z-index:0}header .w{z-index:1}
+html[data-fiesta] .fondo::before{content:"";position:absolute;inset:0;background:var(--arte) right center/cover no-repeat;opacity:.5;z-index:1}
+html[data-fiesta] .fondo::after{content:"";position:absolute;left:0;right:0;top:0;height:20px;background:var(--tira) left top/104px 20px repeat-x;z-index:2;inset:0 0 auto 0}
+html[data-fiesta] .marca::after{content:var(--saludo);margin-left:10px;padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.6);border:1px solid rgba(236,195,94,.5);font:600 13px Inter,sans-serif}
 [hidden]{display:none!important}
 .msg{max-width:520px;margin:40px auto;padding:24px 18px;text-align:center}
 .msg .marca{margin-bottom:12px}
@@ -143,6 +149,7 @@ h1{font-size:26px}.hola small{display:none}.placa{font-size:20px;margin-top:6px}
 </main>
 <footer>Solo para ver: desde aquí no se puede cambiar nada.<br>Este enlace es personal y deja de funcionar cuando dejes la unidad.<br>¿Algo no cuadra? Comunícate con la oficina de Pajor SAC.</footer>
 </div>
+<script src="/fiestas.js?v=371da35736"></script>
 <script src="/unidad-calc.js?v=764ab637fe"></script>
 <script src="/unidad.js?v=764ab637fe"></script>
 </body>
