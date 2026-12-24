@@ -43,6 +43,7 @@
     const TrendingDown = ico(['m22 17-8.5-8.5-5 5L2 7', 'M16 17h6v-6']);
     const Receipt = ico(['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11']);
     const ArrowLeftRight = ico(['M8 3 4 7l4 4', 'M4 7h16', 'm16 21 4-4-4-4', 'M20 17H4']);
+    const IdCard = ico(['M2 5h20v14H2Z', 'M6 15c.4-1.5 1.6-2 3-2s2.6.5 3 2', 'M9 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 1 0 0-3', 'M15 10h4', 'M15 14h4']);
     const FileText = ico(['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8']);
     const Check = ico(['M20 6 9 17l-5-5']);
     const Trash2 = ico(['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6']);
@@ -3091,9 +3092,13 @@
                         const hoyC = fechaISO(new Date());
                         const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
                         const ult = v => { const c = contratos.filter(c => c.placa === v.placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0]; return c && c.estado === 'firmado' ? c : null; };
+                        const lic = (v, d) => { const c = ctDelConductor(v, contratos), n = licDias(licDe(c)); return n != null && d(n) ? { c, n } : null; };
+                        const nomL = x => (x.c.conductor || x.c.datos.c.nombre).split(' ')[0];
                         return [
-                            { k: 'ctrv', titulo: 'Contratos vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
-                            { k: 'ctrp', titulo: 'Contratos por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+                            { k: 'licv', titulo: 'Licencias de conducir vencidas', nivel: 'rojo', f: (a, v) => { const x = lic(v, n => n < 0); return x ? `${nomL(x)} · venció hace ${-x.n} d` : null; }, s: (a, v) => { const x = lic(v, n => n < 0); return x ? -x.n : 0; } },
+                            { k: 'licp', titulo: 'Licencias de conducir por vencer (30 días)', nivel: 'ambar', f: (a, v) => { const x = lic(v, n => n >= 0 && n <= DIAS_LICENCIA); return x ? `${nomL(x)} · ${x.n === 0 ? 'vence hoy' : x.n + ' d'}` : null; }, s: (a, v) => { const x = lic(v, n => n >= 0 && n <= DIAS_LICENCIA); return x ? -x.n : 0; } },
+                            { k: 'ctrv', foco: 'contrato', titulo: 'Contratos vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+                            { k: 'ctrp', foco: 'contrato', titulo: 'Contratos por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
                         ];
                     })() : []),
                 ] },
@@ -3149,7 +3154,7 @@
                                         React.createElement("span", { className: `min-w-[28px] h-7 px-1.5 rounded-lg flex items-center justify-center text-sm font-bold ${col.chip}` }, n),
                                         React.createElement("span", { className: "text-sm font-semibold flex-1 text-slate-900" }, it.titulo),
                                         it.filtro && onFiltrar && React.createElement("button", { onClick: () => onFiltrar(it.filtro), className: "shrink-0 min-h-[36px] px-2 text-xs font-semibold text-[#a87a1c] underline" }, "Ver en lista")),
-                                    React.createElement("div", { className: "grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 mt-1 pl-10" }, vis.map(h => React.createElement("button", { key: h.v.placa, onClick: () => onOpen(h.v.placa), className: "min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50" },
+                                    React.createElement("div", { className: "grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 mt-1 pl-10" }, vis.map(h => React.createElement("button", { key: h.v.placa, onClick: () => onOpen(h.v.placa, it.foco), className: "min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50" },
                                         React.createElement(EstadoIcon, { estado: it.nivel, className: "w-3.5 h-3.5 shrink-0" }),
                                         React.createElement("b", { className: "font-semibold tracking-wide nowrap shrink-0" }, h.v.placa),
                                         React.createElement("span", { className: "text-slate-600 leading-snug py-1" }, h.det)))),
@@ -3260,7 +3265,7 @@
         const [verFoto, setVerFoto] = useState(null);
         const gastosRef = useRef(null);
         const [vtab, setVtab] = useState(() => { if (foco === 'gastos')
-            return 'graficos'; if (foco === 'anterior')
+            return 'graficos'; if (foco === 'anterior' || (foco === 'contrato' && esGer))
             return 'contrato'; try {
             return sessionStorage.getItem('pajor_vtab') || 'resumen';
         }
@@ -3275,6 +3280,7 @@
         catch (e) { } };
         const [avisoCond, setAvisoCond] = useState(null); // «Avisar al conductor» tras registrar un mantenimiento
         const [pedirTerminar, setPedirTerminar] = useState(false);
+        const [pedirRenovar, setPedirRenovar] = useState(false);
         const [pedirAnterior, setPedirAnterior] = useState(foco === 'anterior');
         // Contrato vigente del conductor actual: su devolución se hace desde «El conductor deja la unidad» (el contrato se termina al guardar la checklist)
         const ctVigente = useMemo(() => { if (!v || !v.conductor)
@@ -3474,6 +3480,7 @@
                                         return null; // 17 dic 2026: vencimiento del contrato junto a los documentos
                                     const dias = ct && esISO(ct.fin) ? Math.round((iniDia(ct.fin) - iniDia(fechaISO(new Date()))) / DIA_MS) : null;
                                     const est = !ct ? 'ambar' : dias == null ? 'ambar' : dias < 0 ? 'rojo' : dias <= 15 ? 'ambar' : 'verde';
+                                    const yaRenovo = ct && (contratos || []).some(x => x.placa === v.placa && x !== ct && (x.estado === 'borrador' || x.estado === 'firmado') && x.inicio > ct.inicio); // ya hay una renovación (firmada o a medias): se entra a verla
                                     const pill = React.createElement(Pill, { estado: est }, !ct ? 'Sin contrato' : dias == null ? 'Sin dato' : dias < 0 ? `Vencido hace ${-dias} d` : dias === 0 ? 'Vence hoy' : `${dias} días`);
                                     return React.createElement("div", { "data-t": "doc-contrato", className: "flex items-center gap-3 p-3" },
                                         React.createElement("span", { className: `w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[est].card} ${COLORS[est].icon} border` },
@@ -3489,9 +3496,32 @@
                                                     React.createElement("span", { className: "nowrap" }, fCorta(ct.fin + 'T12:00'))) : '') : `${v.conductor}: sin contrato firmado en la app`),
                                             React.createElement("div", { className: "mt-1 sm:hidden" }, pill)),
                                         React.createElement("span", { className: "hidden sm:inline-flex" }, pill),
-                                        esGer && React.createElement("button", { onClick: () => cambiarVtab('contrato'), "aria-label": "Ver contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
+                                        esGer && ct && ctVigente === ct && est !== 'verde' && !yaRenovo ? React.createElement("button", { onClick: () => { cambiarVtab('contrato'); setPedirRenovar(true); }, "aria-label": "Renovar contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                                            React.createElement(RefreshCw, { className: "w-4 h-4" }),
+                                            "Renovar") : esGer && React.createElement("button", { onClick: () => cambiarVtab('contrato'), "aria-label": "Ver contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
                                             React.createElement(FileText, { className: "w-4 h-4 text-[#a87a1c]" }),
                                             ct ? 'Ver' : 'Registrar'));
+                                })(),
+                                ctVigente && (() => {
+                                    const f = licDe(ctVigente), dias = licDias(f), est = dias == null ? 'ambar' : dias < 0 ? 'rojo' : dias <= DIAS_LICENCIA ? 'ambar' : 'verde';
+                                    const pill = React.createElement(Pill, { estado: est }, dias == null ? 'Sin dato' : dias < 0 ? `Vencida hace ${-dias} d` : dias === 0 ? 'Vence hoy' : `${dias} días`);
+                                    return React.createElement("div", { "data-t": "doc-licencia", className: "flex items-center gap-3 p-3" },
+                                        React.createElement("span", { className: `w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[est].card} ${COLORS[est].icon} border` },
+                                            React.createElement(IdCard, { className: "w-5 h-5" })),
+                                        React.createElement("div", { className: "flex-1 min-w-0" },
+                                            React.createElement("p", { className: "font-semibold leading-tight" }, "Licencia del conductor"),
+                                            React.createElement("p", { className: "text-xs text-slate-600" },
+                                                ctVigente.conductor || v.conductor,
+                                                f ? React.createElement(React.Fragment, null,
+                                                    " \u00B7 ",
+                                                    dias < 0 ? 'venció' : 'vence',
+                                                    " ",
+                                                    React.createElement("span", { className: "nowrap" }, fCorta(f + 'T12:00'))) : ' · sin fecha registrada'),
+                                            React.createElement("div", { className: "mt-1 sm:hidden" }, pill)),
+                                        React.createElement("span", { className: "hidden sm:inline-flex" }, pill),
+                                        esGer && React.createElement("button", { onClick: () => online ? setModal('licencia') : toast('Necesita conexión a internet.'), "aria-label": f ? 'Actualizar licencia' : 'Registrar licencia', className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
+                                            React.createElement(RefreshCw, { className: "w-4 h-4 text-[#a87a1c]" }),
+                                            f ? 'Actualizar' : 'Registrar'));
                                 })(),
                                 a.docs.every(d => d.na) && React.createElement("p", { className: "p-3 text-sm text-slate-600" }, "Ning\u00FAn documento aplica todav\u00EDa a esta unidad."))),
                         a.alertaRend && React.createElement("div", { className: "rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-900" },
@@ -3556,7 +3586,7 @@
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
                 vtab === 'historial' && React.createElement(Historial, { tipoIni: histTipo, a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), onPagoEnt: (r, modo) => setModal({ pagoEnt: r, modo }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, contratos: contratos, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); }, onPapeleta: sg => setModal({ papPeriodo: sg }), onCorregir: r => setModal({ corregir: r }) }),
-                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false), abrirAnterior: pedirAnterior, onAnteriorAbierto: () => setPedirAnterior(false) }),
+                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirRenovar: pedirRenovar, onRenovarAbierto: () => setPedirRenovar(false), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false), abrirAnterior: pedirAnterior, onAnteriorAbierto: () => setPedirAnterior(false) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
                     React.createElement(PeriodosChart, { periodos: a.periodos }),
                     React.createElement("div", { ref: gastosRef },
@@ -3571,6 +3601,7 @@
                 } } }),
             modal === 'mant' && React.createElement(MantForm, { v: v, onClose: close, onSave: rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); if (rec.estado !== 'pendiente' && !rec.docKey && v.conductor && online && sb && celConductor(v, ctVigente || ctActual))
                     setAvisoCond({ pieza: rec.pieza || '' }); } }),
+            modal === 'licencia' && ctVigente && React.createElement(LicenciaForm, { ct: ctVigente, toast: toast, onClose: close, onListo: recargarContratos }),
             modal === 'mensaje' && React.createElement(MensajeConductorSheet, { v: v, a: a, contratos: contratos, acceso: acceso, toast: toast, onClose: close }),
             modal === 'histcond' && React.createElement(HistorialConductorSheet, { v: v, cel: celConductor(v, ctVigente || ctActual), online: online, toast: toast, onClose: close }),
             (modal === 'comb' || modal === 'pap') && React.createElement(CombForm, { v: v, a: a, db: db, tabInicial: modal === 'pap' ? 'pap' : 'comb', onClose: close, onSave: rec => { api.addRecord(rec); close(); toast('Registro guardado'); } }),
@@ -6114,7 +6145,7 @@
                     React.createElement("b", { className: "text-red-700" }, CK_EST[d.ahora] ? CK_EST[d.ahora][0] : d.ahora),
                     d.nota ? ' · ' + d.nota : '')),
                 difs.length > 0 && React.createElement("p", { className: "text-xs text-slate-600 mt-1" }, "Quedan anotadas en la devoluci\u00F3n para el descuento o cobro que corresponda seg\u00FAn el contrato.")),
-            cierra && React.createElement(PreguntaDanos, { d: dn, onChange: setDanos, nota: preguntar ? React.createElement("p", { className: "text-sm text-slate-700" }, "Ya vio la unidad: diga si algo de lo observado lo paga el conductor. Si elige \u00ABNo\u00BB, no pasa ning\u00FAn cobro a Cobranzas.") : null }),
+            cierra && React.createElement(PreguntaDanos, { d: dn, onChange: x => { setDanos(x); setErr(''); }, nota: preguntar ? React.createElement("p", { className: "text-sm text-slate-700" }, "Ya vio la unidad: diga si algo de lo observado lo paga el conductor. Si elige \u00ABNo\u00BB, no pasa ning\u00FAn cobro a Cobranzas.") : null }),
             React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-3" },
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "Firmas"),
                 React.createElement("div", { className: "grid md:grid-cols-2 gap-4" },
@@ -7323,10 +7354,11 @@
         { k: 'revatr', t: 'Revisión atrasada', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene su revisión pendiente. Por favor, coordine con nosotros para traerla lo antes posible. Gracias.' },
         { k: 'doc', t: 'Documento por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Le informamos sobre los documentos de la unidad {placa}: {documentos}. Por favor, coordine con nosotros para traer la unidad. Gracias.' },
         { k: 'contrato', t: 'Contrato por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Su contrato de la unidad {placa} {contrato}. Por favor, coordine con nosotros para ver su renovación. Gracias.' },
+        { k: 'licencia', t: 'Licencia por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Según nuestros registros, su licencia de conducir {licencia}. Por favor, renuévela a tiempo y envíenos una foto cuando la tenga. Gracias.' },
         { k: 'papeleta', t: 'Papeleta pendiente', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene papeletas pendientes a su nombre: {papeletas}. Por favor, comuníquese con nosotros para coordinar el pago. Gracias.' },
         { k: 'libre', t: 'Mensaje libre', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC sobre la unidad {placa}. ' },
     ];
-    const DATOS_WA = [['nombre', 'primer nombre del conductor'], ['placa', 'placa de la unidad'], ['hoy', 'día y fecha de hoy'], ['horario', 'horario de inspección'], ['documentos', 'documentos por vencer o vencidos'], ['contrato', 'cuándo vence su contrato'], ['papeletas', 'sus papeletas pendientes']];
+    const DATOS_WA = [['nombre', 'primer nombre del conductor'], ['placa', 'placa de la unidad'], ['hoy', 'día y fecha de hoy'], ['horario', 'horario de inspección'], ['documentos', 'documentos por vencer o vencidos'], ['contrato', 'cuándo vence su contrato'], ['licencia', 'cuándo vence su licencia de conducir'], ['papeletas', 'sus papeletas pendientes']];
     const capital = s => String(s || '').toLowerCase().replace(/(^|[\s-])\p{L}/gu, x => x.toUpperCase());
     const fDia = d => new Date(d).toLocaleDateString('es-PE', { day: 'numeric', month: 'long' });
     const venceTxt = (dias, fecha) => dias < 0 ? `venció el ${fDia(fecha)}` : dias === 0 ? 'vence hoy' : `vence el ${fDia(fecha)}`;
@@ -7341,14 +7373,15 @@
         const fines = (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.fin && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).map(c => c.fin).sort();
         const ctFin = fines.length ? new Date(fines[fines.length - 1] + 'T12:00') : null;
         const ctDias = ctFin ? Math.round((startOfDay(ctFin) - startOfDay(hoy)) / DAY) : null;
+        const licF = licDe(ct), licN = licDias(licF);
         const paps = a.recs.filter(r => r.tipo === 'papeleta' && !r.anulado && r.estadoPapeleta === 'Pendiente de pago' && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(v.conductor));
         return {
             cel: celValido(celConductor(v, ct)),
-            toca: { revhoy: a.tocaHoy, revatr: !a.tocaHoy && (a.diasDesdeRev == null || a.diasDesdeRev > 7), doc: docs.length > 0, contrato: ctDias != null && ctDias <= DIAS_AVISO, papeleta: paps.length > 0, libre: true },
+            toca: { revhoy: a.tocaHoy, revatr: !a.tocaHoy && (a.diasDesdeRev == null || a.diasDesdeRev > 7), doc: docs.length > 0, contrato: ctDias != null && ctDias <= DIAS_AVISO, licencia: licN != null && licN <= DIAS_LICENCIA, papeleta: paps.length > 0, libre: true },
             datos: {
                 nombre: capital(nombreCorto(v.conductor)), placa: v.placa, hoy: hoy.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''),
                 horario: (ct && ct.datos && ct.datos.c && ct.datos.c.horario) || (v.ficha && v.ficha.horario) || '8 am a 12 pm',
-                documentos: docs.map(d => `${d.nombre} (${venceTxt(d.dias, d.fecha)})`).join(', '), contrato: ctFin ? venceTxt(ctDias, ctFin) : '',
+                documentos: docs.map(d => `${d.nombre} (${venceTxt(d.dias, d.fecha)})`).join(', '), contrato: ctFin ? venceTxt(ctDias, ctFin) : '', licencia: licN != null ? venceTxt(licN, licF + 'T12:00') : '',
                 papeletas: paps.map(r => `${r.entidad && r.entidad !== 'Otra' ? r.entidad + ' ' : ''}${soles(r.monto)} del ${fDia(r.fecha)}`).join(', '),
             },
         };
@@ -8804,7 +8837,7 @@
                 err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
                 React.createElement(Btn, { className: "w-full", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Guardar'))));
     }
-    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirTerminar, onTerminarAbierto, abrirAnterior, onAnteriorAbierto }) {
+    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirRenovar, onRenovarAbierto, abrirTerminar, onTerminarAbierto, abrirAnterior, onAnteriorAbierto }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
@@ -8838,6 +8871,9 @@
             return toast('Necesita conexión a internet para trabajar con contratos.'); if (!renov && abierto)
             return setOcupada(true); if (faltan.length)
             return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
+        useEffect(() => { if (!abrirRenovar)
+            return; onRenovarAbierto && onRenovarAbierto(); const x = vigente || (ultimoFirmado && ultimoFirmado.estado === 'firmado' ? ultimoFirmado : null); if (x)
+            nuevo(x); }, [abrirRenovar]); // desde el aviso de contrato por vencer del Resumen
         const borrar = async (c) => { if (!window.confirm(`¿Borrar el borrador ${c.codigo}? Esta acción no se puede deshacer.`))
             return; const { error } = await sb.from('contratos').delete().eq('id', c.id); if (error)
             toast('No se pudo borrar');
@@ -9217,7 +9253,7 @@
         const [tipo, setTipo] = useState(tipoIni || 'dni');
         const [dni, setDni] = useState(dniIni || '');
         const ok = docValido(tipo, dni);
-        const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
+        const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null, licVence: licDe(renov) });
         const [err, setErr] = useState('');
         const [confirmar, setConfirmar] = useState(false);
         const previos = useMemo(() => (todos || []).filter(x => x.datos && x.datos.c && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))), [todos]);
@@ -9244,6 +9280,8 @@
                 return setErr(otraUnidadTxt(otra, tipo));
             if (!f.licencia)
                 return setErr('Indique el estado de la licencia según el MTC.');
+            if (f.licencia === 'Vigente' && esISO(f.licVence) && licDias(f.licVence) < 0)
+                return setErr('Marcó la licencia como vigente, pero esa fecha ya pasó. Revise la fecha o el estado.');
             if (!f.papeletas)
                 return setErr('Indique si tiene papeletas impagas.');
             if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50))
@@ -9329,6 +9367,8 @@
                         React.createElement("select", { value: f.categoria, onChange: e => setF({ ...f, categoria: e.target.value }), className: inputCls },
                             React.createElement("option", { value: "" }, "\u2014"),
                             ['A-I', 'A-IIa', 'A-IIb', 'A-IIIa', 'A-IIIb', 'A-IIIc'].map(x => React.createElement("option", { key: x }, x)))),
+                    React.createElement(Field, { label: "La licencia vence el", hint: f.licencia === 'Vigente' && !esISO(f.licVence) ? 'Si la anota, la app avisa antes de que venza.' : undefined },
+                        React.createElement("input", { type: "date", value: f.licVence || '', onChange: e => { setF({ ...f, licVence: e.target.value }); setErr(''); }, className: inputCls })),
                     React.createElement(Field, { label: "Puntos acumulados" },
                         React.createElement("input", { inputMode: "numeric", value: f.puntos, onChange: e => setF({ ...f, puntos: e.target.value.replace(/\D/g, '').slice(0, 3) }), className: inputCls, placeholder: "0" }))),
                 React.createElement("div", null,
@@ -9366,6 +9406,55 @@
     }
     // Datos que Cobranzas necesita de cada contrato vigente: día libre (obligatorio) y fecha de nacimiento (si se sabe)
     // Día libre y nacimiento de un contrato: los del contrato o, si se completaron después de firmar, los guardados aparte (c.cob)
+    // 24 dic 2026: vencimiento de la licencia de conducir. Se anota al verificar al conductor (datos.verif.licVence); si se corrige o se agrega después de firmar, va aparte (c.cob.licencia)
+    const DIAS_LICENCIA = 30;
+    const licDe = c => (c && c.cob && c.cob.licencia && c.cob.licencia.vence) || (c && c.datos && c.datos.verif && c.datos.verif.licVence) || '';
+    const licDias = f => esISO(f) ? Math.round((iniDia(f) - iniDia(fechaISO(new Date()))) / DIA_MS) : null;
+    function LicenciaForm({ ct, toast, onClose, onListo }) {
+        const antes = licDe(ct);
+        const [f, setF] = useState(antes);
+        const [motivo, setMotivo] = useState('');
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState(false);
+        const guardar = async () => {
+            if (!esISO(f) || f < '2000-01-01' || f > '2060-01-01')
+                return setErr('Escriba la fecha en que vence la licencia.');
+            if (f === antes)
+                return setErr('No cambió la fecha.');
+            if (antes && !motivo)
+                return setErr('Elija el motivo del cambio.');
+            if (!navigator.onLine)
+                return setErr('Necesita conexión a internet.');
+            setErr('');
+            setBusy(true);
+            try {
+                await cambiarFilaCtr(ct, (p0, email, ahora) => ({ licencia: { vence: f, por: email, registrado: ahora, ...(antes ? { motivo } : {}), hist: [...((p0.licencia && p0.licencia.hist) || []), ...(antes ? [{ vence: antes, hasta: ahora, cambio: email }] : [])] } }));
+                toast('Vencimiento de la licencia guardado');
+                onListo && onListo();
+                onClose();
+            }
+            catch (e) {
+                setErr('No se pudo guardar (revise su conexión).');
+                setBusy(false);
+            }
+        };
+        return (React.createElement(Sheet, { title: "Licencia de conducir", onClose: onClose, icon: IdCard },
+            React.createElement("p", { className: "text-sm text-slate-700" },
+                ct.conductor || (ct.datos && ct.datos.c && ct.datos.c.nombre),
+                " \u00B7 contrato ",
+                ct.codigo,
+                ". El contrato firmado no cambia."),
+            React.createElement(Field, { label: "\u00BFCu\u00E1ndo vence su licencia?", hint: "Es la fecha que figura en la licencia o en la consulta del MTC." },
+                React.createElement("input", { type: "date", value: f, onChange: e => { setF(e.target.value); setErr(''); }, className: inputCls })),
+            antes && React.createElement(Field, { label: "Motivo del cambio" },
+                React.createElement("select", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls },
+                    React.createElement("option", { value: "" }, "Elija\u2026"),
+                    React.createElement("option", null, "Renov\u00F3 su licencia"),
+                    React.createElement("option", null, "Fecha mal escrita"))),
+            esISO(f) && licDias(f) < 0 && React.createElement("p", { className: "text-sm font-semibold text-red-700" }, "Con esa fecha la licencia ya est\u00E1 vencida."),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Guardar')));
+    }
     const cobC = c => ({ ...((c && c.datos && c.datos.c) || {}), ...Object.fromEntries(['libre', 'nac'].filter(k => c && c.cob && c.cob[k]).map(k => [k, c.cob[k]])) });
     const faltaCob = c => { if (!(c && c.datos && c.datos.c))
         return null; const d = cobC(c); return { libre: !d.libre, nac: !d.nac }; };
@@ -9457,6 +9546,21 @@
         if (hay < tot)
             x.garPrev = { monto: hay, total: tot };
         return x;
+    }
+    // 24 dic 2026: documentos de la unidad vencidos (o que vencen en 15 días), avisados ANTES de firmar y no recién en la checklist. No frena: a veces se renuevan el mismo día
+    function DocsUnidadAviso({ v, records }) {
+        const docs = useMemo(() => analizar(v, records || []).docs.filter(d => !d.na && !d.auto && !d.pendienteRT), [v, records]);
+        const mal = docs.filter(d => d.dias == null || d.dias < 0), pronto = docs.filter(d => d.dias != null && d.dias >= 0 && d.dias <= DIAS_AVISO);
+        if (!mal.length && !pronto.length)
+            return null;
+        return (React.createElement("div", { className: `rounded-xl border-2 p-3 text-sm ${mal.length ? 'bg-red-50 border-red-300 text-red-900' : 'bg-amber-50 border-amber-300 text-amber-950'}`, "data-t": "docs-unidad" },
+            React.createElement("p", { className: "font-semibold" }, mal.length ? 'Antes de firmar: la unidad no tiene todo al día' : 'La unidad tiene documentos por vencer'),
+            React.createElement("ul", null, [...mal, ...pronto].map(d => React.createElement("li", { key: d.key },
+                "\u2022 ",
+                React.createElement("b", null, d.nombre),
+                ": ",
+                d.dias == null ? 'sin fecha registrada' : d.dias < 0 ? `vencido desde el ${fCorta(d.fecha)}` : d.dias === 0 ? 'vence hoy' : `vence el ${fCorta(d.fecha)}`))),
+            mal.length > 0 && React.createElement("p", { className: "mt-1" }, "Renu\u00E9velo o corrija su fecha en el Resumen del veh\u00EDculo. Puede seguir con el contrato.")));
     }
     function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
         const [nuevoCond, setNuevoCond] = useState(false);
@@ -9901,12 +10005,14 @@
                 ". ",
                 l))),
             paso === 'cargando' && React.createElement("p", { className: "text-center text-slate-600 py-10" }, "Cargando borrador\u2026"),
+            (paso === 'verificar' || paso === 'arrendador') && React.createElement(DocsUnidadAviso, { v: v, records: records }),
             paso === 'verificar' && React.createElement(VerificarConductor, { placa: v.placa, dniIni: c.dni, tipoIni: tipoDocDe(c), renov: renov, todos: todos, records: records, toast: toast, valor: verif, onSeguir: (vf, dni, tipo, previo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c))
                     setC(x => ({ ...x, dni, tipoDoc: tipo })); rellenar(previo, dni); setErr(''); setPaso('datos'); } }),
             paso === 'datos' && React.createElement(React.Fragment, null,
                 verif && React.createElement("div", { className: `rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}` },
                     "Verificaci\u00F3n: licencia ",
                     React.createElement("b", null, verif.licencia),
+                    esISO(verif.licVence) ? ` (vence el ${fCorta(verif.licVence + 'T12:00')})` : '',
                     verif.categoria ? ' · ' + verif.categoria : '',
                     verif.puntos !== '' && verif.puntos != null ? ` · ${verif.puntos} puntos` : '',
                     " \u00B7 papeletas impagas: ",
