@@ -161,13 +161,27 @@ html[data-tema=oscuro] .papel{background-color:#fff}html[data-tema=oscuro] .pape
 <style>
 /* Placa tipo PERÚ (24 dic, elegida por Jefferson): blanca; la grande lleva la franja azul */
 .placa{display:inline-block;white-space:nowrap;flex-shrink:0;font:800 15px/1.35 "Exo 2",Inter,sans-serif;letter-spacing:.05em;color:#111;background:#fff;border:1.5px solid #8b8b86;border-radius:6px;padding:1px 7px}
-.placa-g{position:relative;overflow:hidden;font-size:28px;line-height:1.15;padding:15px 14px 1px;border-radius:8px}
+/* Arte del banner y adornos por fecha (fiestas.js pone --arte, --tira y --saludo) */
+.banner-ficha,.cab-pajor{isolation:isolate;margin-bottom:8px}
+@media(min-width:640px){.cab-pajor nav{background:transparent}}
+@media(max-width:639px){.banner-ficha,.cab-pajor{position:relative}}
+.banner-ficha::before,html[data-fiesta] .cab-pajor::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--arte,none) right center/cover no-repeat;opacity:.62;-webkit-mask-image:linear-gradient(90deg,transparent 34%,#000 82%);mask-image:linear-gradient(90deg,transparent 34%,#000 82%)}
+html[data-fiesta] .cab-pajor::before{opacity:.42;-webkit-mask-image:linear-gradient(90deg,transparent 45%,#000 85%);mask-image:linear-gradient(90deg,transparent 45%,#000 85%)}
+@media(max-width:639px){.banner-ficha::before{opacity:.5;-webkit-mask-image:linear-gradient(200deg,#000,transparent 72%);mask-image:linear-gradient(200deg,#000,transparent 72%)}}
+/* El encabezado termina en un difuminado, sin raya (24 dic) */
+.banner-ficha::after,.cab-pajor::after,.cab-suave::after{content:"";position:absolute;left:0;right:0;top:100%;height:22px;pointer-events:none;background:linear-gradient(#000,rgba(0,0,0,.74) 18%,rgba(0,0,0,.42) 42%,rgba(0,0,0,.16) 68%,transparent)}
+html[data-fiesta] .banner-ficha::after,html[data-fiesta] .cab-pajor::after{background:var(--tira) left top/98px 18px repeat-x,linear-gradient(#000,rgba(0,0,0,.74) 18%,rgba(0,0,0,.42) 42%,rgba(0,0,0,.16) 68%,transparent)}
+html[data-fiesta] .saludo-fiesta::before{content:var(--saludo);display:inline-block;vertical-align:middle;margin-left:10px;padding:3px 10px;border-radius:99px;background:#000;color:#ecc35e;font:600 12px/1.4 Inter,sans-serif;letter-spacing:0;white-space:nowrap}
+@media(max-width:639px){html[data-fiesta] .saludo-fiesta.arriba{display:none}}@media(min-width:640px){html[data-fiesta] .saludo-fiesta:not(.arriba){display:none}html[data-fiesta] .saludo-fiesta.arriba::before{margin-left:4px;background:rgba(236,195,94,.14)}}
+@media print{.banner-ficha::before,.cab-pajor::before,.banner-ficha::after,.cab-pajor::after{display:none!important}}
+.placa-g{position:relative;overflow:hidden;font-size:28px;line-height:1.15;padding:15px 14px 4px;border-radius:8px}
 .placa-g::before{content:"PERÚ";position:absolute;top:0;left:0;right:0;height:13px;background:#1e3a8a;color:#fff;font:700 9px/13px Inter,sans-serif;letter-spacing:.3em;text-align:center;text-indent:.3em}
 </style>
+<script src="/fiestas.js?v=371da35736"></script>
 </head>
 <body>
 <div id="root"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#e3b54a;font-family:Inter,sans-serif">Cargando Pajor Flota…</div></div>
-<script src="/app.js?v=0c46e8fd5d"></script>
+<script src="/app.js?v=3da63994d9"></script>
 <script>if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}</script>
 </body>
 </html>

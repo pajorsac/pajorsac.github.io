@@ -2665,7 +2665,7 @@
             setBusy(false);
         };
         return (React.createElement("div", { className: esCob ? 'h-[100dvh] flex flex-col overflow-hidden pb-[calc(54px+env(safe-area-inset-bottom))] sm:pb-0' : 'min-h-[100dvh]' },
-            React.createElement("header", { className: "shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]" },
+            React.createElement("header", { className: "cab-pajor shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20" },
                 React.createElement("div", { className: "max-w-[1440px] mx-auto flex items-center justify-between gap-2" },
                     React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                         React.createElement("img", { src: LOGO, alt: "Pajor", className: "w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" }),
@@ -2673,7 +2673,8 @@
                             React.createElement("p", { className: "text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap" }, "PAJOR SAC"),
                             React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                                 React.createElement("h1", { className: "font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0" }, "Control de flota"),
-                                React.createElement("span", { className: "nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre)))),
+                                React.createElement("span", { className: "nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre),
+                                React.createElement("span", { className: "saludo-fiesta arriba" })))),
                     React.createElement("div", { className: "flex items-center gap-2" },
                         React.createElement("span", { className: "hidden sm:inline" },
                             React.createElement(OfflineBadge, { online: online })),
@@ -3177,7 +3178,9 @@
         return (React.createElement("section", { className: "space-y-4" },
             React.createElement("div", { className: "flex flex-col lg:flex-row lg:items-end justify-between gap-3" },
                 React.createElement("div", null,
-                    React.createElement("h2", { className: "font-display font-bold text-2xl tracking-tight" }, "Resumen de la flota"),
+                    React.createElement("h2", { className: "font-display font-bold text-2xl tracking-tight" },
+                        "Resumen de la flota",
+                        React.createElement("span", { className: "saludo-fiesta" })),
                     React.createElement("p", { className: "text-sm text-slate-500 first-letter:uppercase" },
                         fLarga(Date.now()),
                         " \u00B7 ",
@@ -3287,7 +3290,7 @@
             React.createElement(Copy, { className: "w-5 h-5 text-[#e3b54a]" }));
         const close = () => setModal(null);
         return (React.createElement("div", { className: "min-h-[100dvh] pb-12" },
-            bajo && React.createElement("div", { className: "sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white border-b-2 border-[#c9962b] px-3 h-14 flex items-center gap-2 shadow-lg" },
+            bajo && React.createElement("div", { className: "cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 h-14 flex items-center gap-2" },
                 React.createElement("button", { onClick: onBack, "aria-label": "Volver a la flota", className: "min-h-[44px] min-w-[44px] -ml-2 inline-flex items-center justify-center" },
                     React.createElement(ChevronLeft, { className: "w-6 h-6 text-[#e3b54a]" })),
                 React.createElement(Plate, { placa: v.placa }),
@@ -3296,7 +3299,7 @@
                     fmt(v.kmActual),
                     " ",
                     React.createElement("span", { className: "text-xs font-sans font-normal text-zinc-400" }, "km"))),
-            React.createElement("header", { className: "bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]" },
+            React.createElement("header", { className: "banner-ficha bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20" },
                 React.createElement("div", { className: "max-w-[1440px] mx-auto" },
                     React.createElement("div", { className: "flex items-center justify-between gap-2" },
                         React.createElement("button", { onClick: onBack, className: "min-h-[44px] pr-3 rounded-lg font-semibold inline-flex items-center gap-1" },

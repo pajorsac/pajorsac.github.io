@@ -13,4 +13,7 @@ n=$(grep -o "pajor-v[0-9]*" sw.js | head -1 | sed 's/pajor-v//'); sed -i "s/pajo
 node srv/gen_unidad.js
 u=$(cat unidad-calc.js unidad.js | sha1sum | cut -c1-10)
 sed -i -E "s#<script src=\"/unidad-calc\.js[^\"]*\"></script>#<script src=\"/unidad-calc.js?v=$u\"></script>#; s#<script src=\"/unidad\.js[^\"]*\"></script>#<script src=\"/unidad.js?v=$u\"></script>#" unidad.html
+# Arte del banner y adornos por fecha (lo usan las dos páginas)
+f=$(sha1sum fiestas.js | cut -c1-10)
+sed -i -E "s#<script src=\"/fiestas\.js[^\"]*\"></script>#<script src=\"/fiestas.js?v=$f\"></script>#" index.html unidad.html
 echo "app.js v=$v"
