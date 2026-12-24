@@ -1610,7 +1610,7 @@ function CobranzasModulo({ visible, vista, onVista, onResumen, onOpen }) {
         const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
         const base = {}; filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
         const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [], leido: Date.now(),
-          abrirVehiculo: (placa, foco) => cb.current.onOpen(placa, foco),
+          abrirVehiculo: (placa, foco) => { window.focus(); cb.current.onOpen(placa, foco); }, volver: () => { window.focus(); volverAtras(); }, // el teclado pasa del marco a la página (si no, Esc y los atajos quedaban sin efecto)
           alPintar: () => { const w = ventana(); if (!w) return; if (cargado.current && visto.current && w.COB.UI.vista !== quiere.current) cb.current.onVista(w.COB.UI.vista); try { cb.current.onResumen(w.COB.resumen()); } catch (e) {} } };
         // Guarda en la base solo lo que cambió (una fila por registro). Si falla (sin internet), avisa y reintenta solo.
         const enviar = async () => {
@@ -1692,11 +1692,21 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
   const TABS = verCob ? TABS_PANEL : TABS_PANEL.filter(t => t[0] !== 'conductores' && t[0] !== 'cobranzas'); const enMas = ['presupuestos', 'gastos']; // en el celular, Presupuestos y Gastos se abren desde Más
   const [cobSub, setCobSub] = useState('cobranza'); const [cobRes, setCobRes] = useState(null);
   const esCob = verCob && ['conductores', 'cobranzas', 'ajustes', 'guia'].includes(tab); const cobVista = tab === 'conductores' ? 'conductores' : COB_EXTRA[tab] ? tab : cobSub;
-  const irCob = (vista, uid) => { if (vista === 'mas') return cambiarTab('mas'); if (vista === 'conductores' || COB_EXTRA[vista]) cambiarTab(vista); else { setCobSub(vista); cambiarTab('cobranzas'); }
+  const irCob = (vista, uid) => { if (vista === 'mas') return cambiarTab('mas'); if (vista === 'conductores' || COB_EXTRA[vista]) cambiarTab(vista); else cambiarTab('cobranzas', vista);
     if (uid) { window.__COB_ABRIR = uid; setPedidoCob(n => n + 1); } };
   // Al entrar a Cobranzas o Conductores se vuelve a leer la base (pudo cambiar un contrato, una papeleta o algo de otra persona); no se recarga si hay algo sin guardar
   const [cobRev, setCobRev] = useState(0); const [, setPedidoCob] = useState(0);
-  function cambiarTab(k) { const B = window.__COB_BASE; if (verCob && !esCob && (k === 'conductores' || k === 'cobranzas' || COB_EXTRA[k]) && B && Date.now() - B.leido > 1500 && !(B.sinGuardar && B.sinGuardar())) setCobRev(n => n + 1); setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); }
+  function cambiarTab(k, sub, volviendo) {
+    if (!volviendo && (k !== tab || (sub && sub !== cobSub))) { PASOS.push([tab, cobSub]); if (PASOS.length > 30) PASOS.shift(); }
+    if (k === 'inicio') PASOS.length = 0;
+    if (sub) setCobSub(sub);
+    const B = window.__COB_BASE; if (verCob && !esCob && (k === 'conductores' || k === 'cobranzas' || COB_EXTRA[k]) && B && Date.now() - B.leido > 1500 && !(B.sinGuardar && B.sinGuardar()) && !(B.escribiendo && B.escribiendo())) setCobRev(n => n + 1); setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); }
+  useVolver(() => {
+    if (menu) return setMenu(false);
+    if (esCob) { const f = document.querySelector('iframe[title=Cobranzas]'), w = f && f.contentWindow; if (w && w.COB && w.COB.esc && w.COB.esc()) return; } // cierra lo que esté abierto dentro de Cobranzas
+    if (tab === 'inicio') return;
+    const [k, sub] = PASOS.pop() || ['inicio']; cambiarTab(k, sub, true);
+  });
   useEffect(() => { if (pedirMasiva) { setModal('masiva'); onMasiva && onMasiva(); } }, [pedirMasiva]); // atajo Alt + R
 
   const excel = async () => {
@@ -2078,6 +2088,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const ctVigente = useMemo(() => { if (!v || !v.conductor) return null; const hoy = fechaISO(new Date()); return (contratos || []).find(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor) === norm(v.conductor)) || null; }, [v, contratos]); // también vencido sin terminar
   const ctActual = useMemo(() => { if (!v) return null; const hoy = fechaISO(new Date()); return (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0] || null; }, [v, contratos]);
   const bajo = useBajo(190);
+  useVolver(onBack);
   if (!v) return null;
   const copiarPlaca = <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} title="Copiar placa" aria-label="Copiar placa" className="shrink-0 w-11 h-11 rounded-lg bg-white/10 inline-flex items-center justify-center hover:bg-white/20"><Copy className="w-5 h-5 text-[#e3b54a]" /></button>;
   const close = () => setModal(null);
@@ -6190,13 +6201,31 @@ function AltaForm({ db, onClose, onSave }) {
 /* ---------- atajos de teclado ---------- */
 // "/" o Ctrl+K: buscador de la pestaña (si no tiene, el buscador general de vehículos). Esc: cierra o borra.
 // Alt + número: cambia de pestaña. "?": lista de atajos. "/" y "?" no actúan mientras se escribe en una casilla.
-function useAtajos(setAtajo) {
+// Esc sin nada abierto: vuelve atrás (24 dic 2026). De la ficha a la pantalla de donde se vino; entre pestañas, a la anterior y al final Inicio.
+// Si hay algo escrito sin guardar, avisa y pide Esc otra vez.
+const PASOS = []; // pestañas visitadas, para volver
+const volverAtras = () => window.dispatchEvent(new CustomEvent('pj-volver'));
+const useVolver = f => { const r = useRef(f); r.current = f; useEffect(() => { const k = () => r.current(); window.addEventListener('pj-volver', k); return () => window.removeEventListener('pj-volver', k); }, []); };
+function useAtajos(setAtajo, avisar) {
   useEffect(() => {
     const visible = el => !!(el && el.offsetParent);
+    let escrito = null, aviso = 0, cerro = 0; // última casilla donde se escribió (no cuentan los buscadores ni las ventanas)
+    const alEscribir = e => { const t = e.target; if (t && t.matches && t.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=month]):not([type=file])') && !t.closest('[data-buscador],.sheet')) escrito = t; };
+    window.addEventListener('input', alEscribir);
+    const alEsc = (e, escribe) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (document.querySelector('.sheet,[role=dialog],[role=alertdialog],.fixed.inset-0')) { cerro = Date.now(); return; } // la ventana abierta se cierra sola
+      if (Date.now() - cerro < 400) return; // doble toque de Esc al cerrar una ventana: no salir también de la pantalla
+      e.preventDefault();
+      if (escribe) return escribe.blur();
+      if (visible(escrito) && String(escrito.value || '').trim() && Date.now() - aviso > 4000) { aviso = Date.now(); return avisar('Hay algo escrito sin guardar. Presione Esc otra vez para salir.'); }
+      escrito = null; aviso = 0; volverAtras();
+    };
     const k = e => {
       if (e.defaultPrevented || !document.querySelector('[data-atajo-tab]')) return; // solo dentro de la app (no en el inicio de sesión)
       const t = e.target, escribe = t.closest && t.closest('input,textarea,select,[contenteditable="true"]');
       const hayVentana = !!document.querySelector('.sheet');
+      if (e.key === 'Escape') return alEsc(e, escribe);
       const ctrlK = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'k';
       if (ctrlK || (e.key === '/' && !escribe && !e.ctrlKey && !e.metaKey && !e.altKey)) {
         e.preventDefault();
@@ -6213,7 +6242,7 @@ function useAtajos(setAtajo) {
       }
       if (e.key === '?' && !escribe && !e.ctrlKey && !e.metaKey && !hayVentana) { e.preventDefault(); setAtajo('ayuda'); }
     };
-    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+    window.addEventListener('keydown', k); return () => { window.removeEventListener('keydown', k); window.removeEventListener('input', alEscribir); };
   }, []);
 }
 function BuscadorGeneral({ db, onOpen, onClose }) {
@@ -6229,7 +6258,7 @@ function BuscadorGeneral({ db, onOpen, onClose }) {
 }
 function ListaAtajos({ ficha, esGer, onClose }) {
   const tabs = ficha ? ['Resumen', 'Historial', 'Conductores', 'Gastos', ...(esGer ? ['Contrato'] : [])] : TABS_PANEL.map(t => t[1]);
-  const filas = [['/ o Ctrl + K', 'Abre el buscador de la pantalla donde está (Vehículos, Gastos, Presupuestos, "¿Quién manejaba?" o la ventana de Revisiones / KM). Si no tiene, abre el buscador general de vehículos.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra las sugerencias. Si no hay, borra la búsqueda o cierra la ventana.'], ...tabs.map((t, i) => [`Alt + ${i + 1}`, `Ir a ${t}`]), ['Alt + R', 'Abre "Revisiones / KM de la flota" (desde cualquier pantalla)'], ['?', 'Muestra esta lista']];
+  const filas = [['/ o Ctrl + K', 'Abre el buscador de la pantalla donde está (Vehículos, Gastos, Presupuestos, "¿Quién manejaba?" o la ventana de Revisiones / KM). Si no tiene, abre el buscador general de vehículos.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra la ventana o las sugerencias, o borra la búsqueda. Si no hay nada abierto, vuelve atrás: de la ficha a la pantalla anterior y de una pestaña a la anterior, hasta Inicio.'], ...tabs.map((t, i) => [`Alt + ${i + 1}`, `Ir a ${t}`]), ['Alt + R', 'Abre "Revisiones / KM de la flota" (desde cualquier pantalla)'], ['?', 'Muestra esta lista']];
   return (
     <Sheet title="Atajos de teclado" onClose={onClose}>
       <table className="w-full text-sm"><tbody>{filas.map(([k, d]) => <tr key={k} className="border-b border-slate-100 last:border-0"><td className="py-2 pr-3 align-top nowrap"><kbd className="k">{k}</kbd></td><td className="py-2">{d}</td></tr>)}</tbody></table>
@@ -6254,9 +6283,9 @@ function App() {
   const [msg, setMsg] = useState(null);
   const [clave, setClave] = useState(false);
   const [atajo, setAtajo] = useState(null); // 'buscar' (buscador general) o 'ayuda' (lista de atajos)
-  useAtajos(setAtajo);
   useEffect(() => { if (atajo === 'masiva' && view.name === 'vehiculo') volverPanel(); }, [atajo]);
   const toast = t => { setMsg(t); clearTimeout(window.__pjT); window.__pjT = setTimeout(() => setMsg(null), 3000); };
+  useAtajos(setAtajo, toast);
   const [avisos, setAvisos] = useState([]); const vistas = useRef(null);
   useEffect(() => {
     if (!db) return;
