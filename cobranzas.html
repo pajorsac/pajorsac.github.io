@@ -39,7 +39,7 @@ main{padding:18px max(2vw,12px) 60px;max-width:1440px;margin:0 auto}
 .card h2{font-size:20px;font-weight:800;margin-bottom:10px}
 .mut{color:var(--mut)}.sm{font-size:13px}.nw{white-space:nowrap}.r{text-align:right}
 .big{font:800 clamp(30px,5vw,44px)/1 "Exo 2",sans-serif}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+.seg .i{margin-right:6px!important}.ficha .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:699px){.ficha .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
 .kpi{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}
 .kpi b{display:block;font:800 26px/1.1 "Exo 2",sans-serif;white-space:nowrap}
 .bar{height:14px;border-radius:99px;background:var(--line);overflow:hidden;display:flex}
@@ -50,7 +50,10 @@ main{padding:18px max(2vw,12px) 60px;max-width:1440px;margin:0 auto}
 .list{display:flex;flex-direction:column}
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:12px 0;border-top:1px solid var(--line);align-items:center}
 .item:first-child{border-top:0}
-.plate{display:inline-block;white-space:nowrap;font:800 15px "Exo 2",sans-serif;background:#fff;color:#111;border:2px solid #111;border-radius:6px;padding:0 6px;letter-spacing:.5px}
+/* Placa tipo PERÚ (24 dic, elegida por Jefferson): blanca; la grande lleva la franja azul */
+.plate{display:inline-block;white-space:nowrap;flex-shrink:0;font:800 15px/1.35 "Exo 2",Inter,sans-serif;letter-spacing:.05em;color:#111;background:#fff;border:1.5px solid #8b8b86;border-radius:6px;padding:1px 7px}
+.placa-big .plate{position:relative;overflow:hidden;font-size:28px;line-height:1.15;padding:15px 14px 1px;border-radius:8px}
+.placa-big .plate::before{content:"PERÚ";position:absolute;top:0;left:0;right:0;height:13px;background:#1e3a8a;color:#fff;font:700 9px/13px Inter,sans-serif;letter-spacing:.3em;text-align:center;text-indent:.3em}
 .chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;white-space:nowrap}
 .c-ok{background:var(--okb);color:var(--ok)}.c-warn{background:var(--warnb);color:var(--warn)}.c-bad{background:var(--badb);color:var(--bad)}.c-blue{background:var(--blueb);color:var(--blue)}.c-mut{background:var(--line);color:var(--mut)}
 .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -226,7 +229,12 @@ kbd.k{display:inline-block;font:700 12px/1.6 ui-monospace,Menlo,monospace;border
 table.atajos td{padding:7px 8px;vertical-align:middle}
 #hbar::-webkit-scrollbar{height:16px}#hbar::-webkit-scrollbar-track{background:var(--soft)}#hbar::-webkit-scrollbar-thumb{background:#8f8a7e;border-radius:8px;border:3px solid var(--soft)}#hbar::-webkit-scrollbar-thumb:hover{background:var(--gold2)}
 @media(max-width:600px){.xl .fix{min-width:150px}.plan-w{scroll-padding-left:160px}}
-body.fusion .top .row{display:none}body.fusion .top{padding-top:6px}body.fusion .rolbadge{display:none}/* diseño nuevo de la página (14 dic): solo colores y bordes; el contenido es el mismo */body.fusion{--bg:#f4f4f2;background:#f4f4f2;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}body.fusion .top{background:#fff;color:#111;border-bottom:1px solid #e2e2de;padding-top:0}body.fusion .tabs{margin-top:0}body.fusion .tabs button{color:#57534e}body.fusion .tabs button:hover{color:#111}body.fusion .tabs button[aria-selected=true]{color:#111;border-color:#c9962b}body.fusion .b-gold{background:#fff;color:#111;border:1px solid #cbd5e1}body.fusion .b-gold:hover{border-color:#64748b}@media (max-width:640px){body.fusion .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}body.fusion .tabs button{padding:8px 2px;min-height:52px;font-size:12.5px}}
+body.fusion .top .row{display:none}body.fusion .top{padding-top:6px}body.fusion .rolbadge{display:none}/* diseño nuevo de la página (14 dic): solo colores y bordes; el contenido es el mismo */body.fusion{--bg:#f4f4f2;background:#f4f4f2;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}body.fusion .top{display:none}body.fusion main{padding:12px 16px 40px}@media(min-width:1024px){body.fusion main{padding-inline:32px}}
+body.fusion h1,body.fusion h2,body.fusion h3,body.fusion .big,body.fusion .kpi b{font-family:Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.011em}body.fusion .h1{font-size:20px}body.fusion .card h2{font-size:18px}body.fusion .kpi b{font-size:24px}body.fusion .card,body.fusion .kpi{border:1px solid #e4e4e0;border-radius:16px}
+:root[data-theme=dark] body.fusion .card,:root[data-theme=dark] body.fusion .kpi{border-color:#33322e}
+.cond{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}.cond>.ficha{display:none}.cond.v>.ficha{display:block}.cond.v>.lista{display:none}.cond .lista{padding:0;overflow:hidden}.cond .lc{padding:12px 14px;border-bottom:1px solid var(--line)}.cond .lr{display:grid;grid-template-columns:4.75rem minmax(0,1fr) auto;gap:2px 8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 14px;min-height:56px}.cond .lr:hover{background:var(--soft)}.cond .lr[aria-current=true]{background:var(--soft);box-shadow:inset 3px 0 0 #c9962b}.cond .lr b{font-weight:600}.cond .lr .d{text-align:right;white-space:nowrap;font-weight:600}
+@media(min-width:1000px){.cond{grid-template-columns:340px minmax(0,1fr);align-items:start}.cond>.ficha,.cond.v>.ficha,.cond.v>.lista{display:block}.cond .vol{display:none}.cond .lista{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}}
+@media(min-width:1000px) and (max-width:1350px){.cond .grid.two{grid-template-columns:minmax(0,1fr)}}body.fusion .tabs{margin-top:0}body.fusion .tabs button{color:#57534e}body.fusion .tabs button:hover{color:#111}body.fusion .tabs button[aria-selected=true]{color:#111;border-color:#c9962b}body.fusion .b-gold{background:#fff;color:#111;border:1px solid #cbd5e1}body.fusion .b-gold:hover{border-color:#64748b}@media (max-width:640px){body.fusion .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}body.fusion .tabs button{padding:8px 2px;min-height:52px;font-size:12.5px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <style id="modo-oscuro">/* modo oscuro (23 dic): el encabezado y los botones del diseño nuevo */
@@ -806,19 +814,20 @@ function cargarFus() {
 // Primera vez: los pagos de ejemplo del prototipo, enlazados a los contratos de ejemplo de la flota
 // Página real: Cobranzas empieza VACÍA (sin datos de ejemplo). Las cuentas bancarias se cargan en Ajustes; las plataformas GPS son las mismas del prototipo.
 function semillaFus(hoy) { const d = demo(hoy); return { v: d.v, hoy, unidades: [], cuentas: [], movs: [], n: 0, estados: [], log: [], recibo: d.recibo, gps: d.gps, fusion: 1, real: 1, mapa: {}, flotaHechos: {} }; }
-function panelFlota() {
+function panelFlota(corto) {
   if (!FUS) return '';
   const it = []; const U = id => unid(id);
   FLOTA.pendCambio.forEach(p => { const u = U(p.de); it.push(`<div class="alert c-warn"><span>▲</span><div><b>Cambio de unidad por contrato nuevo:</b> ${esc(u.conductor)} firmó contrato en <span class="plate">${p.nueva.placa}</span> desde el ${fL(p.fecha)}. Falta pasar su cuenta de ${u.placa}. <button class="btn b-dark sm" data-x="cambio" data-u="${u.id}">Hacer el cambio</button></div></div>`); });
   FLOTA.sinLiquidar.forEach(id => { const u = U(id); it.push(`<div class="alert c-warn"><span>▲</span><div><b>Contrato terminado en la flota:</b> <span class="plate">${u.placa}</span> ${esc(u.conductor)} devolvió la unidad el ${fL(u.terminado.fecha)} (${esc(u.terminado.motivo || '')}). Falta la liquidación final. <button class="btn b-dark sm" data-x="liq" data-u="${u.id}">Hacer la liquidación</button></div></div>`); });
   FLOTA.esperaCambio.forEach(id => { const u = U(id); it.push(`<div class="alert c-blue" data-fusion="espera"><span>●</span><div><b>Cambio de unidad en camino:</b> <span class="plate">${u.placa}</span> ${esc(u.conductor)} terminó su contrato el ${fL(u.terminado.fecha)} por cambio de unidad. Falta firmar el contrato de la unidad nueva en la flota; al firmarlo aparecerá aquí "Hacer el cambio". Si al final no cambia de unidad, <button class="b-link sm" data-x="liq" data-u="${u.id}">haga la liquidación</button>.</div></div>`); });
-  FLOTA.vencidos.forEach(id => { const u = U(id); it.push(`<div class="alert c-warn" data-fusion="vencido"><span>▲</span><div><b>Contrato vencido sin renovar:</b> <span class="plate">${u.placa}</span> ${esc(u.conductor)} · venció el ${fL(u.ctrVence)} (hace ${diff(HOY, u.ctrVence)} día(s)). La renta se sigue cobrando con la última tarifa; renueve el contrato en la ficha del vehículo o termínelo si ya devolvió la unidad.</div></div>`); });
+  if (!corto) FLOTA.vencidos.forEach(id => { const u = U(id); it.push(`<div class="alert c-warn" data-fusion="vencido"><span>▲</span><div><b>Contrato vencido sin renovar:</b> <span class="plate">${u.placa}</span> ${esc(u.conductor)} · venció el ${fL(u.ctrVence)} (hace ${diff(HOY, u.ctrVence)} día(s)). La renta se sigue cobrando con la última tarifa; renueve el contrato en la ficha del vehículo o termínelo si ya devolvió la unidad.</div></div>`); });
   FLOTA.mant.forEach(m => it.push(`<div class="alert c-blue"><span>●</span><div><b>Mantenimiento en la flota:</b> <span class="plate">${m.placa}</span> el ${fL(m.fecha)} · ${esc(m.t)}. Si la unidad estuvo parada, regístrelo. <button class="btn b-line sm" data-x="fparada" data-u="${m.uid}" data-r="${m.id}">Registrar unidad parada</button> <button class="b-link sm" data-x="fnoparada" data-r="${m.id}">No estuvo parada</button></div></div>`));
   FLOTA.dupDanos.forEach(d => it.push(`<div class="alert c-warn" data-fusion="dupdanos"><span>▲</span><div><b>¿Es el mismo golpe?</b> <span class="plate">${d.placa}</span> ${esc(unid(d.uid).conductor)}: ${esc(d.det)}. Ya tiene un daño del choque del ${fL(d.fechaChoque)} («${esc(d.choque)}»). <button class="btn b-dark sm" data-x="fdupmismo" data-r="${esc(d.key)}">Es el mismo: no crear otra deuda</button> <button class="b-link sm" data-x="fdupotro" data-r="${esc(d.key)}">Es otro daño: anotarlo aparte</button></div></div>`));
   FLOTA.choques.forEach(c => it.push(`<div class="alert c-warn" data-fusion="choque"><span>▲</span><div><b>Choque registrado en la flota:</b> <span class="plate">${c.placa}</span> el ${fL(c.fecha)} · ${esc(c.t)} · conductor ${esc(unid(c.uid).conductor)}. ¿Se le cobra? <button class="btn b-dark sm" data-x="fchoque" data-u="${c.uid}" data-r="${c.id}">Sí: anotar daño por valorar</button> <button class="b-link sm" data-x="fnochoque" data-r="${c.id}">No se le cobra</button></div></div>`));
   FLOTA.descargo.forEach(r => it.push(`<div class="alert c-blue" data-fusion="descargo"><span>●</span><div><b>Papeleta en descargo (reclamo):</b> <span class="plate">${r.placa}</span> del ${fL(r.fecha)} · ${esc(r.t)}. Aún no se cobra. Si el reclamo sale en contra, márquela "Pendiente de pago" en la flota y pasará sola a su deuda.</div></div>`));
   FLOTA.revisar.forEach(r => it.push(`<div class="alert c-warn"><span>▲</span><div><b>Por revisar:</b> <span class="plate">${r.placa}</span> ${esc(r.t)}</div></div>`));
-  if (FLOTA.sinContrato.length) it.push(`<div class="alert c-blue"><span>●</span><div><b>${FLOTA.sinContrato.length} vehículo(s) con conductor en la flota, pero sin contrato en la app:</b> ${FLOTA.sinContrato.map(v => `<span class="plate">${v.placa}</span> ${esc(v.conductor)}`).join(' · ')}. No se les cobra hasta que tengan contrato.</div></div>`);
+  if (!corto && FLOTA.sinContrato.length) it.push(`<div class="alert c-blue"><span>●</span><div><b>${FLOTA.sinContrato.length} vehículo(s) con conductor en la flota, pero sin contrato en la app:</b> ${FLOTA.sinContrato.map(v => `<span class="plate">${v.placa}</span> ${esc(v.conductor)}`).join(' · ')}. No se les cobra hasta que tengan contrato.</div></div>`);
+  if (corto) return it.join('');
   return `<section class="card" data-fusion="panel"><h3 style="margin-top:0">Desde la flota <span class="sm mut">(contratos, papeletas, actas, choques y mantenimientos)</span></h3>${it.join('') || '<p class="sm mut">Todo lo de la flota ya está al día en Cobranzas.</p>'}</section>`;
 }
 
@@ -984,6 +993,32 @@ function metricas(dias, fin = AYER) {
   return { ds, esperado, cobrado, aplicado, pend, rec: esperado ? aplicado / esperado * 100 : 0, prom: cobrado / dias, porDia };
 }
 const delta = (a, b) => { if (!b) return ''; const p = (a - b) / b * 100; return `<span class="sm" style="color:${p >= 0 ? 'var(--ok)' : 'var(--bad)'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(1)} %</span> <span class="sm mut">vs. período anterior</span>`; };
+// Lo que hay que resolver (avisos de la flota + avisos de cuentas), arriba de la Planilla. Los contratos vencidos y por subir ya salen en Inicio › Contratos.
+function porDecidir() {
+  const l = [], U = id => unid(id), A = (grupo, uid, det, cif, nivel = 'ambar', ficha = false) => { const u = U(uid); l.push({ grupo, uid, placa: u.placa, nombre: u.conductor, det, cif, nivel, ficha }); };
+  FLOTA.pendCambio.forEach(p => { const u = U(p.de); l.push({ grupo: 'Cambio de unidad', uid: p.de, placa: u.placa, nombre: u.conductor, det: `pasa a ${p.nueva.placa}`, cif: 'Hacer', nivel: 'ambar' }); });
+  FLOTA.sinLiquidar.forEach(id => A('Falta la liquidación', id, 'devolvió el ' + fC(U(id).terminado.fecha), 'Hacer'));
+  FLOTA.esperaCambio.forEach(id => A('Cambio de unidad en camino', id, 'falta su contrato nuevo', 'Ver'));
+  FLOTA.choques.forEach(c => A('Choque: ¿se le cobra?', c.uid, `${fC(c.fecha)} · ${c.t}`, 'Decidir'));
+  FLOTA.dupDanos.forEach(d => A('¿Es el mismo golpe?', d.uid, d.det, 'Decidir'));
+  FLOTA.mant.forEach(m => A('¿La unidad estuvo parada?', m.uid, `${fC(m.fecha)} · ${m.t}`, 'Decidir'));
+  FLOTA.revisar.forEach(r => l.push({ grupo: 'Por revisar', placa: r.placa, nombre: r.t, det: '', cif: 'Ver', nivel: 'ambar' }));
+  todas().forEach(c => { c.porValorar.forEach(x => A('Daño sin monto', c.u.id, `${CATS[x.m.cat]} del ${fC(x.m.fecha)}`, `${x.dias} d`, x.dias >= 7 ? 'rojo' : 'ambar', true)); if (c.favorQuieto > 0.004) A('Saldo a favor sin decidir', c.u.id, '', S(c.favorQuieto), 'ambar', true); });
+  todas().forEach(c => c.alertas.filter(a => a.tipo === 'retirado').forEach(() => A('Retirado con deuda: recordarle', c.u.id, '', S(c.deuda), 'ambar', true)));
+  return l;
+}
+function resumenInicio() {
+  const cs = todas(), k = cs.filter(c => !c.u.fin || c.u.fin >= AYER), toca = r2(k.reduce((a, c) => a + (c.rentaAyer ? c.rentaAyer.monto : 0) + c.cuotaAyer, 0)), falta = r2(k.reduce((a, c) => a + c.pendAyer, 0));
+  const deb = cs.filter(c => c.deuda > 0.004).sort((a, b) => b.deuda - a.deuda), ver = pagosVivos().filter(p => !p.anulado && !p.revision && p.verif === 'por_verificar').sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const gar = st.unidades.filter(u => u.retiro && u.retiro.garDev && u.retiro.garDev.monto > 0.004 && !u.retiro.garDev.devuelta).map(u => ({ uid: u.id, placa: u.placa, nombre: u.conductor, monto: u.retiro.garDev.monto, vence: fC(u.retiro.garDev.vence), dias: diff(u.retiro.garDev.vence, HOY) })).sort((a, b) => a.dias - b.dias);
+  return { dia: fS(AYER), toca, falta, cubierto: r2(toca - falta), nFalta: k.filter(c => c.pendAyer > 0.004).length, deudores: deb.slice(0, 3).map(c => ({ uid: c.u.id, placa: c.u.placa, nombre: c.u.conductor, monto: c.deuda })), nDeud: deb.length, deuda: r2(deb.reduce((a, c) => a + c.deuda, 0)),
+    porVer: ver.slice(0, 3).map(p => ({ id: p.id, placa: unid(p.uid).placa, nombre: unid(p.uid).conductor, medio: `${p.medio} · ${fC(p.fecha)}`, monto: p.monto })), nVer: ver.length, montoVer: r2(ver.reduce((a, p) => a + p.monto, 0)), garantias: gar, decidir: porDecidir() };
+}
+function avisosPlanilla() {
+  const cs = todas(), n = porDecidir().length + FLOTA.descargo.length; if (!FUS || !n) return '';
+  const T = ['valorar', 'retirado', 'garantia', 'favor'], av = cs.map(c => ({ ...c, alertas: c.alertas.filter(a => T.includes(a.tipo)) }));
+  return `<details class="card" style="margin-bottom:14px" ${UI.decAb ? 'open' : ''} data-dec><summary style="cursor:pointer;font-weight:700;min-height:28px">Por decidir <span class="chip c-warn">${n}</span></summary><div style="margin-top:10px">${panelFlota(true)}${av.some(c => c.alertas.length) ? alertasHtml(av, 30) : ''}</div></details>`;
+}
 function vPanel() {
   const [pIni, pFin] = periodo(), P = diff(pFin, pIni) + 1, m = metricas(P, pFin), mPrev = metricas(P, addD(pIni, -1)), cs = todas();
   const hayPrev = UI.periodo !== 'todo';
@@ -997,7 +1032,7 @@ function vPanel() {
   const p7 = proy(7), p30 = proy(30);
   chartData.panel = { m, evol };
   const barras = (l, color) => { const mx = Math.max(...l.map(x => x.v), 1); return l.map(x => `<div class="hb"><span>${x.l}</span><div class="bar" style="height:10px"><i style="width:${x.v / mx * 100}%;background:${color}"></i></div><b class="nw">${S(x.v)}</b></div>`).join(''); };
-  return panelFlota() + `<div class="row-h"><h2 class="h1">Situación de la cobranza</h2><button class="btn b-gold" data-x="reportes">${ic('excel')}Descargar reportes</button></div>
+  return `<div class="row-h"><h2 class="h1">Situación de la cobranza</h2><button class="btn b-gold" data-x="reportes">${ic('excel')}Descargar reportes</button></div>
   <div class="row-h" style="margin-top:-6px"><span></span><div class="seg">${PERIODOS.map(([k, t]) => `<button aria-pressed="${String(UI.periodo) === String(k)}" data-x="periodo" data-p="${k}">${t}</button>`).join('')}</div></div>
   ${UI.periodo === 'rango' ? `<div class="acts" style="justify-content:flex-start;margin:-2px 0 10px"><label class="f" style="margin:0">Desde<input type="date" data-x="pDesde" value="${pIni}" max="${AYER}"></label><label class="f" style="margin:0">Hasta<input type="date" data-x="pHasta" value="${pFin}" max="${AYER}" min="${pIni}"></label></div>` : ''}
   <p class="sm mut" style="margin:-4px 0 12px">Del ${fL(pIni)} al ${fL(pFin)} (${P} día${P === 1 ? '' : 's'}) · los días se cuentan por el día de servicio (lo que hoy se cobra corresponde a ayer). Todo queda guardado: puede consultar cualquier fecha.</p>
@@ -1009,7 +1044,6 @@ function vPanel() {
     <div class="kpi"><span class="sm mut">Promedio diario recaudado</span><b>${S(m.prom)}</b></div>
     <div class="kpi"><span class="sm mut">Deuda total hoy</span><b style="color:${deudaTot ? 'var(--bad)' : 'inherit'}">${S(deudaTot)}</b><span class="sm mut">renta + deudas extra</span></div>
   </div>
-  ${(() => { const av = cs.flatMap(c => c.alertas.filter(a => ['valorar', 'retirado', 'garantia', 'favor'].includes(a.tipo)).map(a => ({ ...a, c }))); return av.length ? `<section class="card" style="margin-top:16px"><h2>${ic('deudores')} Avisos que requieren acción</h2>${alertasHtml(cs.map(c => ({ ...c, alertas: c.alertas.filter(a => ['valorar', 'retirado', 'garantia', 'favor'].includes(a.tipo)) })), 10)}</section>` : ''; })()}
   <div class="grid two" style="margin-top:16px">
     <section class="card"><h2>${ic('reportes')} Recaudado vs. lo que debía entrar</h2><div class="fig" data-chart="diario" style="min-height:260px"></div><p class="sm mut"><span class="lg" style="background:var(--gold)"></span> recaudado (por fecha de depósito) · <span class="lg ln"></span> debía entrar (tarifas del día)</p></section>
     <section class="card"><h2>${ic('conductores')} Conductores por estado</h2>${Object.keys(ESTADOS).map(k => { const n = cnt(k); return `<div class="hb"><span>${chipE(k)}</span><div class="bar" style="height:10px"><i style="width:${n / Math.max(cs.length, 1) * 100}%;background:var(--${ESTADOS[k][1] === 'mut' ? 'mut' : ESTADOS[k][1]})"></i></div><b>${n}</b></div>`; }).join('')}
@@ -1055,7 +1089,7 @@ function vCobranza() {
   const pct = toca ? Math.min(100, (toca - faltaAyer) / toca * 100) : 100;
   const cab = `<div class="row-h"><h2 class="h1">Cobranza de hoy, ${fS(HOY)}</h2><div class="seg" data-tour="subtabs">${[['planilla', 'Planilla del día', 'editar'], ['cuadro', 'Cuadro del mes', 'tabla'], ['cierre', 'Cierre del día', 'caja']].map(([k, t, i]) => `<button aria-pressed="${UI.sub === k}" data-x="sub" data-s="${k}">${ic(i)}${t}</button>`).join('')}</div></div>`;
   if (UI.sub === 'cierre') return cab + vCaja(); // el cierre de caja ahora vive aquí (antes era otra pestaña)
-  return `${cab}
+  return `${cab}${UI.sub === 'planilla' ? avisosPlanilla() : ''}
   <p class="sm mut" style="margin:-4px 0 12px" data-tour="ayer">${ic('reloj')} Hoy se cobra el <b>${fS(AYER)}</b> (pagan hasta las 11 p. m. y se registra al día siguiente).</p>
   <div class="kpis" data-tour="cob-kpis"><div class="kpi"><span class="sm mut">Tocaba por el ${fC(AYER)}</span><b>${S(toca)}</b></div><div class="kpi"><span class="sm mut">Falta del ${fC(AYER)}</span><b style="color:${faltaAyer ? 'var(--warn)' : 'var(--ok)'}">${S(faltaAyer)}</b></div><div class="kpi"><span class="sm mut">Registrado hoy</span><b style="color:var(--ok)">${S(cobradoHoy)}</b></div><div class="kpi"><span class="sm mut">Atrasos de días anteriores</span><b style="color:${atras ? 'var(--bad)' : 'inherit'}">${S(atras)}</b></div></div>
   <div class="bar" style="margin:12px 0 16px" role="meter" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="Avance de la cobranza del día"><i style="width:${pct}%;background:var(--ok)"></i></div>
@@ -1274,14 +1308,24 @@ function accionesFicha(u, c) {
   if (k === 'retiro') return wrap(`${A('pago', 'plus', 'Registrar pago', 'b-gold')}${esGer() ? A('extra', 'choque', 'Deuda extra') : ''}${A('wsp', 'wsp', 'Mensaje')}${A('mas-acc', 'mas', 'Más')}`);
   return `<div class="acts" style="justify-content:flex-start;margin-top:12px" data-tour="acciones"><button class="btn b-gold" data-x="pago" data-u="${u.id}">${ic('plus')}Registrar pago</button><button class="btn b-line" data-x="extra" data-u="${u.id}">${ic('choque')}Deuda extra</button>${FUS ? `<button class="btn b-line" data-x="ajdeuda" data-u="${u.id}">Ajustar deuda</button>` : ''}<button class="btn b-line" data-x="ajuste" data-u="${u.id}">${ic('media')}Media cuenta</button><button class="btn b-line" data-x="wsp" data-u="${u.id}">${ic('wsp')}Mensaje</button><button class="btn ${c.estado === 'bloqueado' ? 'b-line' : 'b-line bl'}" data-x="bloqueo" data-u="${u.id}">${ic(c.estado === 'bloqueado' ? 'abierto' : 'candado')}${c.estado === 'bloqueado' ? 'Desbloquear' : 'Bloquear'}</button><button class="btn b-line" data-x="mas-acc" data-u="${u.id}">${ic('mas')}Más</button></div>`;
 }
-function vConductores() {
+const LCOND = [['todos', 'Todos'], ['deben', 'Deben'], ['aldia', 'Al día'], ['fuera', 'Retirados']];
+function listaCond() {
+  const f = UI.lCond || 'todos', cs = todas(), ret = c => !!cierreU(c.u), pasa = { todos: c => cierreU(c.u) !== 'cambio', deben: c => c.deuda > 0.004 && cierreU(c.u) !== 'cambio', aldia: c => !ret(c) && c.deuda <= 0.004, fuera: ret };
+  const l = cs.filter(pasa[f]).sort((a, b) => ret(a) - ret(b) || b.deuda - a.deuda || a.u.conductor.localeCompare(b.u.conductor)), sin = FUS && f === 'todos' ? FLOTA.sinContrato : [];
+  return `<aside class="card lista"><div class="lc"><label class="f" style="margin:0">${ic('buscar')} Buscar placa o conductor ${KBD}<input id="selq" data-buscador="conductor" autocomplete="off" placeholder="Ej.: BKL o Jorge" aria-label="Buscar conductor por placa o nombre"></label>
+    <div class="seg" style="margin-top:10px">${LCOND.map(([k, t]) => `<button aria-pressed="${f === k}" data-x="lcond" data-v="${k}" style="min-height:36px;font-size:14px">${t} ${cs.filter(pasa[k]).length}</button>`).join('')}</div></div>
+    ${l.map(c => `<button class="lr" data-x="ver" data-u="${c.u.id}" aria-current="${c.u.id === UI.sel}"><b class="nw">${c.u.placa}</b><span>${esc(c.u.conductor)}<br>${chipE(c.estado)}</span><span class="d" style="color:${c.deuda > 0.004 ? 'var(--bad)' : 'var(--ok)'}">${S(c.deuda)}</span></button>`).join('') || '<p class="mut sm" style="padding:0 14px">Nadie en este filtro.</p>'}
+    ${sin.length ? `<p class="sm mut" style="padding:12px 14px 6px;margin:0"><b>Sin contrato en la página (${sin.length})</b><br>No se les cobra hasta subirlo.</p>${sin.map(v => `<button class="lr" data-x="irveh" data-p="${esc(v.placa)}"><b class="nw">${v.placa}</b><span>${esc(v.conductor)}</span><span class="d" style="color:var(--gold2)">Subir</span></button>`).join('')}` : ''}</aside>`;
+}
+function vConductores() { if (!unid(UI.sel)) return `<div class="cond">${listaCond()}</div>`; return `<div class="cond${UI.verFicha ? ' v' : ''}">${listaCond()}<div class="ficha"><button class="b-link vol" data-x="lvolver" style="min-height:44px;font-weight:700">‹ Conductores</button>${fichaCond()}</div></div>`; }
+function fichaCond() {
   const u = unid(UI.sel), corte = UI.corte, c = cu(u, corte), pasado = corte !== HOY;
   const ms = st.movs.filter(m => m.uid === u.id);
   const msAnt = (() => { const ids = new Set(anterioresU(st, u).map(x => x.id)); return st.movs.filter(m => ids.has(m.uid) && !m.anulado && (m.registrado || m.fecha).slice(0, 10) <= corte); })();
   const extras = ms.filter(m => m.tipo === 'cargo' && !m.anulado && m.fecha <= corte);
   const proxL = []; for (let d = corte; d <= addD(corte, 40) && proxL.length < 6; d = addD(d, 1)) { const l = diaLibre(u, d); if (l) proxL.push([d, l]); }
     return `<section class="card" style="margin-bottom:16px"><div class="acts" style="justify-content:space-between;align-items:end">
-    <label class="f" style="margin:0;flex:1 1 260px">${ic('buscar')} Conductor (escriba placa o nombre) ${KBD}<input id="selq" data-buscador="conductor" autocomplete="off" value="${u.placa} · ${esc(u.conductor)}" aria-label="Buscar conductor por placa o nombre"></label>
+    <div style="flex:1 1 240px"><h2 style="font-size:22px;margin:0 0 6px">${esc(u.conductor)}</h2><div class="acts" style="justify-content:flex-start">${plU(u)}${FUS && !cierreU(u) ? `<button class="b-link sm" data-x="irveh" data-p="${esc(u.placa)}" data-f="">Ver vehículo</button><button class="b-link sm" data-x="irveh" data-p="${esc(u.placa)}">Ver contrato</button>` : ''}</div></div>
     <label class="f" style="margin:0;flex:0 1 220px">Ver la situación al<input type="date" data-x="corte" value="${corte}" max="${HOY}" min="${u.inicio}"></label></div>
     ${avisoUnidad(u)}${pasado ? '' : avisoParada(c)}
     ${pasado ? `<p class="note">Está viendo cómo estaba la cuenta el <b>${fL(corte)}</b>, con los movimientos de esa fecha. <button class="b-link" data-x="corte-hoy">Volver a hoy</button></p>` : ''}
@@ -1297,7 +1341,7 @@ function vConductores() {
   <div class="grid two" style="margin-top:16px"><section class="card"><div class="row-h"><h2 style="margin:0">Cuenta</h2><div class="seg">${[['dias', 'Día por día'], ['linea', 'Línea de tiempo']].map(([k, t]) => `<button aria-pressed="${UI.fichaVista === k}" data-x="fvista" data-v="${k}">${t}</button>`).join('')}</div></div>
     ${UI.fichaVista === 'dias' ? diaPorDia(c) : lineaTiempo(u, corte)}</section>
   <section class="card"><h2>Ficha</h2>
-    <div class="dl"><span>Conductor</span><b>${esc(u.conductor)}</b><span>Placa</span><b>${u.placa}</b><span>Tarifa diaria</span><b>${S(c.tarifa)}${u.tarifas.length > 1 ? ` <span class="sm mut">(antes ${u.tarifas.slice(0, -1).map(t => S(t.monto)).join(', ')})</span>` : ''}</b><span>En esta unidad desde</span><b>${fL(u.inicio)} · ${diff(corte, u.inicio)} días</b>${u.antig && u.antig < u.inicio ? `<span>Con PAJOR desde</span><b>${fL(u.antig)}</b>` : ''}<span>Día libre semanal</span><b>${diff(corte, u.antig || u.inicio) >= 7 ? (u.libre === 'sab' ? 'Sábado' : 'Domingo') : 'Aún no (primera semana)'}</b><span>Cumpleaños</span><b>${u.nac ? fC(u.nac) : 'No registrado'}${diff(corte, u.antig || u.inicio) < 365 ? ' <span class="sm mut">(libre desde el 1.er año)</span>' : ''}</b><span>Total generado</span><b>${S(c.generado)}</b><span>Total depositado</span><b>${S(c.totalPagado)}</b><span>GPS (bloqueo)</span><b>${esc(plat(u).nombre)}</b><span>Garantía</span><b>${S(u.garantia)}${c.garUsada ? ` · disponible ${S(c.garDisp)}` : ''}</b><span>Teléfono</span><b>${u.tel}</b></div>
+    <div class="dl"><span>Conductor</span><b>${esc(u.conductor)}</b><span>Placa</span><b>${u.placa}</b><span>Tarifa diaria</span><b>${S(c.tarifa)}${u.tarifas.length > 1 ? ` <span class="sm mut">(antes ${u.tarifas.slice(0, -1).map(t => S(t.monto)).join(', ')})</span>` : ''}</b><span>En esta unidad desde</span><b>${fL(u.inicio)} · ${diff(corte, u.inicio)} días</b>${u.antig && u.antig < u.inicio ? `<span>Con PAJOR desde</span><b>${fL(u.antig)}</b>` : ''}<span>Día libre semanal</span><b>${diff(corte, u.antig || u.inicio) >= 7 ? (u.libre === 'sab' ? 'Sábado' : 'Domingo') : 'Aún no (primera semana)'}</b><span>Cumpleaños</span><b>${u.nac ? fC(u.nac) : 'No registrado'}${diff(corte, u.antig || u.inicio) < 365 ? ' <span class="sm mut">(libre desde el 1.er año)</span>' : ''}</b><span>Total generado</span><b>${S(c.generado)}</b><span>Total depositado</span><b>${S(c.totalPagado)}</b><span>GPS (bloqueo)</span><b>${esc(plat(u).nombre)}</b><span>Garantía</span><b>${S(u.garantia)}${c.garUsada ? ` · disponible ${S(c.garDisp)}` : ''}</b><span>Teléfono</span><b>${u.tel}</b><span>Unidades que manejó</span><b>${cadenaU(st, u).map(x => `${x.placa} <span class="sm mut">(${fC(x.inicio)}${x.fin ? ' al ' + fC(x.fin) : ' a hoy'})</span>`).join('<br>')}</b></div>
     ${(() => { const os = c.obls.concat(c.futuras || []); const canc = m => { const l = os.filter(o => o.ref === m.id); if (!l.length || l.some(o => o.falta > 0.004)) return null; return l.flatMap(o => o.apl.map(a => a.cuando || a.fechaPago)).filter(Boolean).sort().pop() || m.fecha; };
       const hist = extras.filter(m => { const f = canc(m); return f && diff(corte, f) > 30; }), vis = extras.filter(m => !hist.includes(m));
       return (vis.length ? `<div data-tour="extras"><h3>${ic('choque')} Deudas extra</h3>${vis.map(m => extraHtml(m, c, u)).join('')}</div>` : '') + (hist.length ? `<details class="sm" style="margin:6px 0"><summary><b>Historial de deudas pagadas (${hist.length})</b> <span class="mut">· canceladas hace más de 30 días</span></summary>${hist.map(m => `<div class="mut sm" style="margin-top:4px">Cancelada el ${fC(canc(m))}</div>` + extraHtml(m, c, u)).join('')}</details>` : ''); })()}
@@ -1633,7 +1677,7 @@ function abrirReportes() {
 
 /* ===================== AJUSTES ===================== */
 function vAjustes() {
-  return `<div class="row-h"><h2 class="h1">Ajustes</h2></div>
+  return `${FUS ? '' : '<div class="row-h"><h2 class="h1">Ajustes</h2></div>'}
   <div class="grid two"><section class="card"><h2>Destinos: cuentas de PAJOR</h2><p class="sm mut" style="margin-top:-6px">Cada pago guarda a qué cuenta llegó. Las cuentas temporales tienen fecha de fin.</p>
     ${st.cuentas.map(c => { const l = pagosVivos().filter(p => !p.anulado && !p.revision && p.cuenta === c.id); const vig = !c.hasta || c.hasta >= HOY; return `<div class="item"><span><b>${c.banco}</b> · ${esc(c.tipo)} <span class="chip c-${vig ? 'ok' : 'mut'}">${vig ? 'vigente' : 'cerrada'}</span><br><span class="sm">${esc(c.numero)} · ${esc(c.titular)} · ${c.moneda}</span><br><span class="sm mut">Del ${fC(c.desde)}${c.hasta ? ' al ' + fC(c.hasta) : ' en adelante'} · ${esc(c.nota || '')}</span></span><span class="r"><b class="nw">${S(l.reduce((a, p) => a + p.monto, 0))}</b><br><span class="sm mut">${l.length} pagos</span>${vig && c.hasta == null && esGer() ? `<br><button class="b-link sm" data-x="cerrar-cta" data-c="${c.id}">Cerrar cuenta</button>` : ''}</span></div>`; }).join('')}
     <button class="btn b-line" style="margin-top:10px" data-x="nueva-cta">Agregar cuenta</button></section>
@@ -1679,7 +1723,7 @@ const LECCIONES = [
 ];
 function vGuia() {
   const fuera = ['Modo práctica', 'Ver cómo se reparte un pago (ejemplo de Mario)', 'Quién puede hacer qué']; // 4e: solo eran del prototipo
-  return `<div class="row-h"><h2 class="h1">Guía de uso</h2></div><p class="mut" style="margin:-4px 0 14px">Qué hace cada función. Todo lo que se registra queda con el nombre de quien lo hizo y la fecha, y se puede corregir con un motivo.</p>
+  return `${FUS ? '' : '<div class="row-h"><h2 class="h1">Guía de uso</h2></div>'}<p class="mut" style="margin:0 0 14px">Qué hace cada función. Todo lo que se registra queda con el nombre de quien lo hizo y la fecha, y se puede corregir con un motivo.</p>
   <div class="lecciones">${LECCIONES.filter(l => !fuera.includes(l[0])).map(([t, d], i) => `<section class="card lec"><span class="num">${i + 1}</span><div><h2>${t}</h2><p>${d}</p></div></section>`).join('')}</div>`;
 }
 
@@ -1934,7 +1978,7 @@ function formExtra(uid) {
   if (frenoCerrada(uid, 'extra')) return;
   const u = unid(uid), c = cu(u);
   abrir(`<h3>Deuda extra</h3><p class="mut"><span class="plate">${u.placa}</span> ${esc(u.conductor)} · tarifa ${S(c.tarifa)} · garantía disponible ${S(c.garDisp)}</p><form id="fe">
-  ${FUS ? '<p class="sm note">Las papeletas se registran en la flota (Combustible / Papeletas) y pasan solas a la deuda del conductor.</p>' : ''}<label class="f">Tipo<select id="cat">${Object.entries(CATS).filter(([k]) => k !== 'unidad_ant' && !(FUS && k === 'papeleta')).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+  ${FUS ? '<p class="sm note">Las papeletas se registran en la ficha del vehículo (Papeletas) y pasan solas a la deuda del conductor.</p>' : ''}<label class="f">Tipo<select id="cat">${Object.entries(CATS).filter(([k]) => k !== 'unidad_ant' && !(FUS && k === 'papeleta')).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
   <label class="f chk"><input type="checkbox" id="sinM"> El monto aún no se conoce (falta la valoración de los daños)</label>
   <div class="g2"><label class="f" id="lmonto">Monto total (S/) <span class="req">*</span><input id="monto" type="number" inputmode="decimal" min="1" step="0.5"></label><label class="f">Fecha del hecho<input id="fecha" type="date" value="${HOY}" max="${HOY}"></label></div>
   <label class="f">¿Qué pasó? <span class="req">*</span><textarea id="det" rows="2" maxlength="240" placeholder="Ej.: papeleta por exceso de velocidad en la Panamericana"></textarea></label>
@@ -2124,9 +2168,9 @@ function elegirConductor(v, aproximado) {
   const t = String(v || '').replace(' (unidad cerrada)', '').trim(), q = t.toLowerCase(); if (!q) return;
   let u = st.unidades.find(x => `${x.placa} · ${x.conductor}` === t);
   if (!u && aproximado) { const l = st.unidades.filter(x => (x.placa + ' ' + x.conductor).toLowerCase().includes(q.split(' · ')[0])); u = l.find(x => !x.fin) || l[0]; if (!u) return toast('No encontré ese conductor.'); }
-  if (u && u.id !== UI.sel) { UI.sel = u.id; UI.corte = HOY; render(); }
+  if (u) { UI.sel = u.id; UI.verFicha = true; UI.corte = HOY; render(); }
 }
-const VISTAS = { panel: ['Inicio', vPanel, 'inicio'], cobranza: ['Cobranza', vCobranza, 'cobranza'], conductores: ['Conductores', vConductores, 'conductores'], deudores: ['Deudores', vDeudores, 'deudores'], pagos: ['Pagos', vPagos, 'pagos'], ajustes: ['Ajustes', vAjustes, 'ajustes'], guia: ['Guía', vGuia, 'guia'] };
+const VISTAS = { panel: ['Reportes', vPanel, 'reportes'], cobranza: ['Cobranza', vCobranza, 'cobranza'], conductores: ['Conductores', vConductores, 'conductores'], deudores: ['Deudores', vDeudores, 'deudores'], pagos: ['Pagos', vPagos, 'pagos'], ajustes: ['Ajustes', vAjustes, 'ajustes'], guia: ['Guía', vGuia, 'guia'] };
 // ===== Modo práctica =====
 function fechasUI() { Object.assign(UI, { corte: HOY, dIni: addD(HOY, -10), pDesde: addD(AYER, -29), pHasta: AYER, rDesde: addD(HOY, -30), rHasta: AYER, cajaD: HOY, mes: AYER.slice(0, 7), resaltar: new Set() }); UI.pf = { ...UI.pf, desde: addD(HOY, -30), hasta: HOY }; Object.keys(borr).forEach(k => delete borr[k]); if (!unid(UI.sel)) UI.sel = st.unidades[0].id; if (MODO === 'practica') UI.periodo = 'todo'; if (!unid(UI.repU)) UI.repU = st.unidades[0].id; }
 function barraPractica() {
@@ -2151,8 +2195,9 @@ function render() { if (!unid(UI.sel) && st.unidades.length) UI.sel = st.unidade
   const caja0 = document.querySelector('.plan-w, .cuadro-w'), pos = caja0 ? [caja0.className, caja0.scrollTop, caja0.scrollLeft] : null; // al refrescar, la tabla se queda donde estaba
   $('#app').innerHTML = VISTAS[UI.vista][1](); dibujar(); filtrarFilas();
   const caja1 = document.querySelector('.plan-w, .cuadro-w'); if (pos && caja1 && caja1.className === pos[0]) { caja1.scrollTop = pos[1]; caja1.scrollLeft = pos[2]; }
-  hbarSync();
+  hbarSync(); if (FUS && FUS.alPintar && window.COB) FUS.alPintar();
 }
+document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-dec]')) UI.decAb = e.target.open; }, true);
 document.addEventListener('click', e => {
   if ($('#res') && !e.target.closest('.busca')) $('#res').hidden = true;
   const b = e.target.closest('[data-x]'); if (!b) { if (e.target.id === 'dlg') cerrar(); return; }
@@ -2172,7 +2217,8 @@ document.addEventListener('click', e => {
     obsq: () => { $('#a').value = b.dataset.t; },
     resultado: () => { const m = st.movs.find(z => z.id === b.dataset.m); abrir(`<h3>Resultado del seguimiento</h3><p class="sm">${esc(m.accion)}</p><form id="frs"><label class="f">¿Qué pasó? <span class="req">*</span><input id="a" maxlength="160" placeholder="Ej.: pagó S/ 130 y promete el resto el viernes"></label><div class="acts" style="margin-top:10px"><button type="button" class="btn b-line" data-x="cerrar">Cancelar</button><button class="btn b-dark">Guardar</button></div></form>`); $('#frs').onsubmit = ev => { ev.preventDefault(); const t = $('#a').value.trim(); if (t.length < 3) return; m.resultado = t + ' · ' + UI.rol + ' · ' + fC(HOY); guardar(); cerrar(); render(); toast('Resultado anotado'); }; },
     menu: () => { const u = unid(uid); abrir(`<h3>${u.placa} · ${esc(u.conductor)}</h3><div class="list">${[['pago', 'Registrar pago con todos los datos', 'plus'], ['ajuste', 'Media cuenta o exonerar (uno o varios días)', 'media'], ['extra', 'Deuda extra (choque, papeleta…)', 'choque'], ['obs', 'Observación', 'nota'], ['seguim', 'Agendar seguimiento', 'calendario'], ['wsp', 'Mensaje con su estado de cuenta', 'wsp'], ['bloqueo', 'Bloquear o desbloquear (GPS)', 'candado'], ['ver', 'Abrir su ficha', 'usuario']].filter(([k]) => !cierreU(u) || (cierreU(u) === 'retiro' ? !['ajuste', 'bloqueo'].includes(k) && (k !== 'extra' || esGer()) : ['obs', 'ver'].includes(k))).map(([k, t, i]) => `<button class="btn b-line izq" data-x="${k}" data-u="${uid}">${ic(i)}${t}</button>`).join('')}</div>`); },
-    ver: () => { cerrar(); UI.vista = 'conductores'; UI.sel = uid; UI.corte = HOY; render(); scrollTo(0, 0); },
+    lcond: () => { UI.lCond = b.dataset.v; render(); }, lvolver: () => { UI.verFicha = false; render(); scrollTo(0, 0); }, irveh: () => FUS && FUS.abrirVehiculo && FUS.abrirVehiculo(b.dataset.p, b.dataset.f == null ? (FLOTA.sinContrato.some(v => v.placa === b.dataset.p) ? 'anterior' : 'contrato') : undefined),
+    ver: () => { cerrar(); UI.vista = 'conductores'; UI.verFicha = true; UI.sel = uid; UI.corte = HOY; render(); scrollTo(0, 0); },
     'ver-pago': () => { UI.vista = 'pagos'; UI.pf = { ...UI.pf, q: b.dataset.op, desde: addD(HOY, -400), hasta: HOY, estado: '' }; render(); },
     wsp: () => { const t = msgConductor(cu(unid(uid))); abrir(`<h3>Mensaje para el conductor</h3><pre class="copy">${esc(t)}</pre><div class="acts"><button class="btn b-line" data-x="cerrar">Cerrar</button><button class="btn b-dark" data-x="copiar" data-t="${esc(t)}">Copiar mensaje</button></div>`); },
     copiar: () => copiar(b.dataset.t), fvista: () => { UI.fichaVista = b.dataset.v; render(); }, fdver: () => { UI.fdVer = b.dataset.v; render(); }, 'corte-hoy': () => { UI.corte = HOY; render(); },
@@ -2242,7 +2288,7 @@ $('#modoBtn').addEventListener('click', cambiarModo);
 $('#rol').addEventListener('change', e => { UI.rol = e.target.value; render(); toast(`Ahora usa la app como ${UI.rol}`); });
 $('#reset').addEventListener('click', () => { st = demo(HOY); prepararSt(); bueno = null; Object.keys(borr).forEach(k => delete borr[k]); UI.resaltar = new Set(); UI.concRes = ''; UI.concTxt = ''; guardar(); render(); toast('Demo reiniciada'); });
 if (FUS) { sincronizarFlota(); if (!window.__PRUEBA_MANUAL) { document.body.classList.add('fusion'); UI.rol = FUS.usuario || 'Usuario'; } UI.sel = st.unidades.some(u => u.id === UI.sel) ? UI.sel : (st.unidades[0] || {}).id; UI.repU = UI.sel; irDesdeFlota(); FUS.alCambiar = (FUS.alCambiar || []).filter(f => !f.cob); const f = t => { if (t !== 'cobranzas') { sincronizarFlota(); memo.clear(); render(); } }; f.cob = 1; FUS.alCambiar.push(f); addEventListener('pagehide', () => { FUS.alCambiar = (FUS.alCambiar || []).filter(x => x !== f); }); f.vivo = () => document.body && document.defaultView && !document.defaultView.closed; }
-window.COB = { get st() { return st; }, get FLOTA() { return FLOTA; }, cu: u => cu(u), unid: id => unid(id), get HOY() { return HOY; }, get AYER() { return AYER; }, get UI() { return UI; }, render: () => render(), sync: () => sincronizarFlota(), limpiar: () => memo.clear(), guardar: () => guardar(), guardarUltimas: () => guardarFus.ultimas };
+window.COB = { resumen: resumenInicio, abrir: id => { UI.vista = 'conductores'; UI.sel = id; UI.verFicha = true; UI.corte = HOY; render(); scrollTo(0, 0); }, get st() { return st; }, get FLOTA() { return FLOTA; }, cu: u => cu(u), unid: id => unid(id), get HOY() { return HOY; }, get AYER() { return AYER; }, get UI() { return UI; }, render: () => render(), sync: () => sincronizarFlota(), limpiar: () => memo.clear(), guardar: () => guardar(), guardarUltimas: () => guardarFus.ultimas };
 guardar(); render();
 
 /* ===================== RECORRIDO GUIADO ===================== */
