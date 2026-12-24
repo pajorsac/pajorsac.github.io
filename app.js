@@ -9078,6 +9078,27 @@
     const ctDeOtroConductor = (lista, placa, doc) => ctsAbiertos(lista).find(x => x.placa === placa && !mismoDoc(docCt(x), doc)) || null;
     const otroConductorTxt = ct => `La unidad ${ct.placa} todavía tiene abierto el contrato de ${ct.datos.c.nombre} (${ct.codigo}). Primero termínelo en Contrato → «El conductor deja la unidad».`;
     const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
+    // 24 dic 2026 (pedido de Jefferson): conductor que ya estuvo → su contrato nuevo (misma u otra unidad) se rellena con sus datos y las fotos de su documento y licencia.
+    // Nunca se copian la firma, la huella ni las condiciones (renta, garantía, plazo, inicio, día y horario de inspección): son de cada contrato.
+    const CAMPOS_COND = ['nombre', 'civil', 'domicilio', 'cel', 'ref', 'refRel', 'nac', 'libre'];
+    const COND_VACIO = { nombre: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', nac: '', libre: '' };
+    const claveCond = x => docCt(x).toUpperCase().replace(/[^A-Z0-9]/g, '') || norm((x.datos && x.datos.c && x.datos.c.nombre) || '');
+    function datosConductorPrevio(cts, doc) {
+        const c = {};
+        CAMPOS_COND.forEach(k => { for (const x of cts) {
+            const val = (k === 'cel' && x.cob && x.cob.celActual && x.cob.celActual.cel) || cobC(x)[k];
+            if (val) {
+                c[k] = val;
+                break;
+            }
+        } });
+        const docsDe = x => (x.datos && x.datos.docs) || {};
+        const todo = cts.find(x => mismoDoc(docCt(x), doc) && !faltaDocCond(docsDe(x)));
+        const lic = todo || cts.find(x => !docsDe(x).juntas && (docsDe(x).licHoja || (docsDe(x).licA && docsDe(x).licR))); // cambió de documento: solo sirve la licencia
+        const docs = todo ? { ...docsDe(todo) } : lic ? Object.fromEntries(['licHoja', 'licA', 'licR'].filter(k => docsDe(lic)[k]).map(k => [k, docsDe(lic)[k]])) : {};
+        const subida = /-(\d{13})\.\w+"/.exec(JSON.stringify(docs));
+        return { c, docs, de: { codigo: cts[0].codigo, placa: cts[0].placa, doc: docCt(cts[0]), para: doc, fotos: todo ? 'todo' : lic ? 'licencia' : '', ...(lic ? { fotosDe: lic.codigo, fotosFecha: subida ? fechaISO(new Date(Number(subida[1]))) : lic.inicio } : {}) } };
+    }
     function VerificarConductor({ placa, dniIni, tipoIni, renov, todos, records, toast, valor, onSeguir }) {
         const [tipo, setTipo] = useState(tipoIni || 'dni');
         const [dni, setDni] = useState(dniIni || '');
@@ -9085,9 +9106,19 @@
         const [f, setF] = useState(() => valor || { licencia: '', categoria: '', puntos: '', papeletas: '', nota: '', captura: null });
         const [err, setErr] = useState('');
         const [confirmar, setConfirmar] = useState(false);
-        const cts = ok ? (todos || []).filter(x => x.datos && x.datos.c && mismoDoc(x.datos.c.dni, dni) && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))) : [];
+        const previos = useMemo(() => (todos || []).filter(x => x.datos && x.datos.c && x.estado !== 'borrador').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio))), [todos]);
+        const [usar, setUsar] = useState(true);
+        const [busca, setBusca] = useState('');
+        const [antes, setAntes] = useState(null);
+        const [garAntes, setGarAntes] = useState(null); // antes: persona elegida por nombre porque cambió de documento
+        const directos = ok ? previos.filter(x => mismoDoc(x.datos.c.dni, dni)) : [];
+        const cts = directos.length ? directos : ok && antes ? previos.filter(x => claveCond(x) === antes) : [];
+        const porNombre = norm(busca).trim().length >= 3 ? previos.filter((x, i) => norm(busca).trim().split(/\s+/).every(p => norm(x.datos.c.nombre || '').includes(p)) && previos.findIndex(y => claveCond(y) === claveCond(x)) === i).slice(0, 5) : [];
+        const docAntes = cts[0] && !mismoDoc(docCt(cts[0]), dni) ? docCt(cts[0]) : '';
+        useEffect(() => { setGarAntes(null); if (!docAntes)
+            return; let vivo = true; garantiaPorDevolver(docAntes).then(g => vivo && setGarAntes(g)); return () => { vivo = false; }; }, [docAntes]);
         const nombre = cts[0] ? cts[0].datos.c.nombre : '';
-        const otra = ok ? ctEnOtraUnidad(todos, placa, dni) : null;
+        const otra = ok ? ctEnOtraUnidad(todos, placa, dni) || ctEnOtraUnidad(todos, placa, docAntes) : null;
         const paps = nombre ? (records || []).filter(r => r.tipo === 'papeleta' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
         const papPend = paps.filter(papPendiente);
         const devs = nombre ? (records || []).filter(r => r.tipo === 'entrega' && r.modo === 'devolucion' && !r.anulado && norm(r.conductor) === norm(nombre)) : [];
@@ -9103,19 +9134,46 @@
                 return setErr('Indique si tiene papeletas impagas.');
             if (!forzar && (f.licencia !== 'Vigente' || f.papeletas === 'Sí' || Number(f.puntos) >= 50))
                 return setConfirmar(true);
-            onSeguir({ ...f, dni, ...(tipo !== 'dni' ? { tipoDoc: tipo } : {}), fecha: new Date().toISOString() }, dni, tipo);
+            onSeguir({ ...f, dni, ...(tipo !== 'dni' ? { tipoDoc: tipo } : {}), fecha: new Date().toISOString() }, dni, tipo, !renov && usar && cts.length ? datosConductorPrevio(cts, dni) : null);
         };
         const B = (val, sel, set) => React.createElement("button", { key: val, type: "button", onClick: () => { set(val); setErr(''); }, className: `min-h-[48px] px-3 rounded-xl border-2 font-semibold text-sm ${sel === val ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, val);
         return (React.createElement("div", { className: "space-y-4" },
             React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "1. Documento del conductor"),
-                React.createElement(TipoDocSelect, { value: tipo, onChange: t => { setTipo(t); setDni(limpiarDoc(t, dni)); setErr(''); } }),
-                React.createElement("input", { "aria-label": 'N.º de ' + DOC_CORTO[tipo], inputMode: tipo === 'dni' ? 'numeric' : 'text', value: dni, onChange: e => { setDni(limpiarDoc(tipo, e.target.value)); setErr(''); }, className: inputCls + ' text-2xl font-display font-extrabold tracking-widest uppercase', placeholder: tipo === 'dni' ? '00000000' : 'Letras y números' }),
+                React.createElement(TipoDocSelect, { value: tipo, onChange: t => { setTipo(t); setDni(limpiarDoc(t, dni)); setAntes(null); setErr(''); } }),
+                React.createElement("input", { "aria-label": 'N.º de ' + DOC_CORTO[tipo], inputMode: tipo === 'dni' ? 'numeric' : 'text', value: dni, onChange: e => { setDni(limpiarDoc(tipo, e.target.value)); setAntes(null); setErr(''); }, className: inputCls + ' text-2xl font-display font-extrabold tracking-widest uppercase', placeholder: tipo === 'dni' ? '00000000' : 'Letras y números' }),
                 renov && React.createElement("p", { className: "text-sm text-slate-600" }, "Renovaci\u00F3n: conviene revisar de nuevo su licencia y r\u00E9cord.")),
             ok && React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-2" },
                 React.createElement("h3", { className: "font-display font-extrabold text-lg" }, "2. Su historial en Pajor"),
-                !cts.length ? React.createElement("p", { className: "text-slate-600" }, "Sin contratos anteriores con este documento en la app.") : React.createElement(React.Fragment, null,
+                !cts.length ? React.createElement(React.Fragment, null,
+                    React.createElement("p", { className: "text-slate-600" }, "Sin contratos anteriores con este documento en la app."),
+                    !renov && React.createElement("div", { className: "space-y-2", "data-t": "buscar-nombre" },
+                        React.createElement(Field, { label: "\u00BFYa estuvo con otro documento (por ejemplo, CPP)? B\u00FAsquelo por nombre" },
+                            React.createElement("input", { value: busca, onChange: e => setBusca(e.target.value), className: inputCls, placeholder: "Nombre o apellido", autoComplete: "off" })),
+                        porNombre.map(x => React.createElement("button", { key: claveCond(x), type: "button", onClick: () => { setAntes(claveCond(x)); setBusca(''); setUsar(true); }, className: "w-full text-left min-h-[48px] rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm" },
+                            React.createElement("b", null, x.datos.c.nombre),
+                            React.createElement("br", null),
+                            DOC_CORTO[tipoDocDe(x.datos.c)],
+                            " ",
+                            docCt(x) || '—',
+                            " \u00B7 ",
+                            x.placa)),
+                        norm(busca).trim().length >= 3 && !porNombre.length && React.createElement("p", { className: "text-sm text-slate-600" }, "No hay nadie con ese nombre en los contratos de esta base."))) : React.createElement(React.Fragment, null,
                     React.createElement("p", { className: "font-semibold" }, nombre),
+                    docAntes && React.createElement("p", { className: "text-sm rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-950 p-2" },
+                        "Antes usaba el documento ",
+                        React.createElement("b", null, docAntes),
+                        ". Confirme que es la misma persona. ",
+                        React.createElement("button", { type: "button", onClick: () => setAntes(null), className: "underline font-semibold" }, "No es")),
+                    garAntes && React.createElement("p", { className: "text-sm rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-950 p-2" },
+                        "Tiene ",
+                        React.createElement("b", null, soles(garAntes.monto)),
+                        " de garant\u00EDa por devolver con su documento anterior. Aqu\u00ED no se descuenta sola: v\u00E9alo en Cobranzas."),
+                    !renov && !otra && React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-emerald-300 bg-emerald-50 text-emerald-900 cursor-pointer", "data-t": "usar-datos" },
+                        React.createElement("input", { type: "checkbox", checked: usar, onChange: e => setUsar(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                        React.createElement("span", { className: "text-sm" },
+                            React.createElement("b", null, "Ya estuvo con nosotros: usar sus datos."),
+                            " Se rellenan sus datos y las fotos de su documento y licencia. La firma y la huella se toman de nuevo.")),
                     otra && React.createElement("p", { role: "alert", className: "rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900" },
                         otraUnidadTxt(otra, tipo),
                         " Si ya lo terminaron desde otro equipo, actualice la p\u00E1gina."),
@@ -9278,7 +9336,7 @@
         const f = fichaVacia(v);
         // Renovación: toma lo último guardado aparte (día libre, nacimiento, celular nuevo y renta vigente al terminar), no solo lo del contrato anterior
         const base = renov && renov.datos ? { ...cobC(renov), ...(renov.cob && renov.cob.celActual ? { cel: renov.cob.celActual.cel } : {}), ...(renov.cob && renov.cob.tarifas ? { renta: rentaVigente(renov, renov.fin) } : {}) } : null;
-        const iniC = base ? { ...base, inicio: renov.fin } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '1000', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
+        const iniC = base ? { ...base, inicio: renov.fin, copiadoDe: undefined } : { nombre: '', dni: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', renta: '', garantia: '1000', plazo: 6, unidad: 'meses', inicio: fechaISO(new Date()), dia: v.diaRevision == null ? 2 : v.diaRevision, horario: f.horario };
         const [paso, setPaso] = useState(id ? 'cargando' : 'verificar');
         const [row, setRow] = useState(null);
         const [verif, setVerif] = useState(null);
@@ -9421,12 +9479,29 @@
             return '';
         } }, [row, c]);
         const set = k => e => setC({ ...c, [k]: e.target.value });
+        // Rellena con los datos de su contrato anterior. Si se vuelve a «Verificar» con la misma persona no pisa lo ya corregido; si es otra, no queda nada de la anterior.
+        const rellenar = (previo, dni) => {
+            if (renov)
+                return;
+            const de = c.copiadoDe;
+            if (previo) {
+                if (de && de.codigo === previo.de.codigo && mismoDoc(de.para, dni))
+                    return;
+                setC(x => ({ ...x, ...COND_VACIO, ...previo.c, copiadoDe: previo.de }));
+                if (de || Object.keys(previo.docs).length)
+                    setDocs(previo.docs);
+            }
+            else if (de) {
+                setC(x => { const y = { ...x, ...COND_VACIO }; delete y.copiadoDe; return y; });
+                setDocs({});
+            }
+        };
         const validar = () => {
             if (c.nombre.trim().split(/\s+/).length < 2)
                 return 'Escriba el nombre completo del conductor.';
             if (!docValido(tipoDocDe(c), c.dni))
                 return docError(tipoDocDe(c));
-            const otra = ctEnOtraUnidad(todos, v.placa, c.dni);
+            const otra = ctEnOtraUnidad(todos, v.placa, c.dni) || (c.copiadoDe && ctEnOtraUnidad(todos, v.placa, c.copiadoDe.doc));
             if (otra)
                 return otraUnidadTxt(otra, tipoDocDe(c));
             const ocupa = ctDeOtroConductor(todos, v.placa, c.dni);
@@ -9592,7 +9667,8 @@
                 const vig = await sb.from('contratos').select('placa, codigo, estado, inicio, datos').in('estado', ['firmado', 'terminado']);
                 if (vig.error)
                     throw vig.error;
-                const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni);
+                const cop = row.datos.c.copiadoDe;
+                const otra = ctEnOtraUnidad(vig.data, v.placa, row.datos.c.dni) || (cop && ctEnOtraUnidad(vig.data, v.placa, cop.doc));
                 if (otra)
                     return setErr(otraUnidadTxt(otra, tipoDocDe(row.datos.c)));
                 const ocupa = ctDeOtroConductor(vig.data, v.placa, row.datos.c.dni);
@@ -9676,16 +9752,19 @@
             return '—';
         } })();
         const titulo = renov ? `Renovar contrato · ${v.placa}` : `Nuevo contrato · ${v.placa}`;
+        const arriba = useRef(null); // cada paso empieza desde arriba (si no, no se ve el aviso de que se copiaron los datos)
+        useEffect(() => { const z = arriba.current && arriba.current.closest('.overflow-y-auto'); if (z)
+            z.scrollTop = 0; }, [paso]);
         const PASOS_F = [['verificar', 'Verificar'], ['datos', 'Datos'], ['arrendador', 'Firma Pajor'], ['conductor', 'Firma conductor'], ['listo', 'Listo']];
         const idx = { verificar: 0, datos: 1, arrendador: 2, entregar: 3, conductor: 3, listo: 4, cargando: 1 }[paso];
         return (React.createElement(Pantalla, { titulo: titulo, sub: row ? row.codigo : 'Borrador nuevo', onClose: cerrar, pie: busy ? React.createElement("p", { className: "text-center font-semibold py-3" }, busy) : err ? React.createElement("p", { className: "text-red-700 font-semibold text-center py-2" }, err) : null },
-            React.createElement("ol", { className: "flex gap-1" }, PASOS_F.map(([k, l], i) => React.createElement("li", { key: k, className: `flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}` },
+            React.createElement("ol", { ref: arriba, className: "flex gap-1" }, PASOS_F.map(([k, l], i) => React.createElement("li", { key: k, className: `flex-1 text-center text-xs font-semibold py-2 rounded-lg ${i === idx ? 'bg-black text-[#ecc35e]' : i < idx ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}` },
                 i + 1,
                 ". ",
                 l))),
             paso === 'cargando' && React.createElement("p", { className: "text-center text-slate-600 py-10" }, "Cargando borrador\u2026"),
-            paso === 'verificar' && React.createElement(VerificarConductor, { placa: v.placa, dniIni: c.dni, tipoIni: tipoDocDe(c), renov: renov, todos: todos, records: records, toast: toast, valor: verif, onSeguir: (vf, dni, tipo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c))
-                    setC(x => ({ ...x, dni, tipoDoc: tipo })); setPaso('datos'); } }),
+            paso === 'verificar' && React.createElement(VerificarConductor, { placa: v.placa, dniIni: c.dni, tipoIni: tipoDocDe(c), renov: renov, todos: todos, records: records, toast: toast, valor: verif, onSeguir: (vf, dni, tipo, previo) => { setVerif(vf); if ((dni && dni !== c.dni) || tipo !== tipoDocDe(c))
+                    setC(x => ({ ...x, dni, tipoDoc: tipo })); rellenar(previo, dni); setErr(''); setPaso('datos'); } }),
             paso === 'datos' && React.createElement(React.Fragment, null,
                 verif && React.createElement("div", { className: `rounded-xl border-2 p-3 text-sm ${verif.licencia === 'Vigente' ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300'}` },
                     "Verificaci\u00F3n: licencia ",
@@ -9695,13 +9774,22 @@
                     " \u00B7 papeletas impagas: ",
                     React.createElement("b", null, verif.papeletas),
                     " ",
-                    React.createElement("button", { onClick: () => setPaso('verificar'), className: "underline text-[#a87a1c] font-semibold ml-1" }, "cambiar")),
+                    React.createElement("button", { onClick: () => { setErr(''); setPaso('verificar'); }, className: "underline text-[#a87a1c] font-semibold ml-1" }, "cambiar")),
                 renov && React.createElement("div", { className: "rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900" },
                     "Renovaci\u00F3n de ",
                     React.createElement("b", null, renov.codigo),
                     ": se copiaron los datos del conductor y el nuevo plazo empieza el ",
                     fCorta(renov.fin + 'T12:00'),
                     ", cuando vence el anterior. Revise renta, garant\u00EDa y plazo."),
+                !renov && c.copiadoDe && React.createElement("div", { className: "rounded-xl bg-emerald-50 border-2 border-emerald-300 p-3 text-sm text-emerald-900", "data-t": "copiado" },
+                    React.createElement("b", null, "Ya estuvo con nosotros:"),
+                    " se copiaron sus datos de ",
+                    c.copiadoDe.codigo,
+                    " (",
+                    c.copiadoDe.placa,
+                    "). Confirme con el conductor su domicilio, celular y referencia. ",
+                    React.createElement("button", { type: "button", onClick: () => rellenar(null), className: "underline font-semibold" }, "Empezar en blanco"),
+                    !mismoDoc(c.dni, c.copiadoDe.para) && React.createElement("p", { className: "mt-2 font-semibold text-red-700" }, "Cambi\u00F3 el n\u00FAmero de documento: revise que los datos y las fotos sean de la misma persona.")),
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement("h3", { className: "font-display font-extrabold" }, "Arrendatario (conductor)"),
                     React.createElement(Field, { label: "Nombre completo" },
@@ -9728,6 +9816,13 @@
                     React.createElement("p", { className: "text-sm text-slate-600" },
                         "Fotos o escaneos legibles. Van como anexos del contrato (una hoja para el DNI y otra para la licencia) y se guardan con \u00E9l en Google Drive.",
                         renov && renov.datos && renov.datos.docs ? ' Se copiaron las del contrato anterior; cámbielas si renovó algún documento.' : ''),
+                    !renov && c.copiadoDe && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950", "data-t": "fotos-copiadas" }, c.copiadoDe.fotos ? React.createElement(React.Fragment, null,
+                        c.copiadoDe.fotos === 'todo' ? 'Se copiaron las fotos' : 'Se copió solo la licencia',
+                        " de ",
+                        c.copiadoDe.fotosDe,
+                        ", del ",
+                        React.createElement("b", null, fCorta(c.copiadoDe.fotosFecha + 'T12:00')),
+                        ". Compruebe que la licencia siga vigente y cambie lo que haya renovado.") : 'Sus contratos anteriores no tienen estas fotos en la página: súbalas ahora.'),
                     React.createElement(DocsConductor, { docs: docs, setDocs: setDocs, placa: v.placa, dni: c.dni, toast: toast })),
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement("h3", { className: "font-display font-extrabold" }, "Condiciones"),
