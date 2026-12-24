@@ -1707,6 +1707,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
           onEstado={k => { setFil(k); setProb(''); setQ(''); cambiarTab('vehiculos'); }}
           acciones={<>
             <button onClick={() => setModal('masiva')} className="min-h-[44px] px-4 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:bg-zinc-900 col-span-2 sm:col-span-1"><ListChecks className="w-4 h-4" />Registrar revisiones / KM</button>
+            <button onClick={() => setModal('avisar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500"><MessageCircle className="w-4 h-4 text-[#1fa855]" />Avisar a conductores</button>
             <button onClick={excel} disabled={busy} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><FileSpreadsheet className="w-4 h-4 text-slate-600" />{busy ? 'Generando…' : 'Reporte Excel'}</button>
           </>}
           arriba={<EntregasEnCurso db={db} onOpen={onOpen} toast={toast} online={online} />}
@@ -1789,6 +1790,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
         </div>}
       </main>
 
+      {modal === 'avisar' && <AvisarConductores data={data} contratos={contratos} acceso={acceso} online={online} toast={toast} onOpen={p => { setModal(null); onOpen(p); }} onClose={() => setModal(null)} />}
       {modal === 'masiva' && <LecturaMasiva db={db} data={data} toast={toast} onSaveUno={rec => api.addLecturas([rec])} onClose={papAntes => setModal(papAntes && papAntes.length ? { papFaltan: papAntes } : null)} onSave={(recs, papAntes) => { api.addLecturas(recs); const pap = [...(papAntes || []), ...recs.filter(r => r.rv && r.rv.papeletas === 'tiene').map(r => r.placa)]; setModal(pap.length ? { papFaltan: pap } : null); toast(`${recs.length} registro${recs.length === 1 ? '' : 's'} guardado${recs.length === 1 ? '' : 's'}`); }} />}
       {modal && modal.papFaltan && <Sheet title="Falta registrar papeletas" icon={Receipt} onClose={() => setModal(null)}>
         <p className="text-sm text-slate-700">Las revisiones se guardaron. En estas unidades se marcó <b>"Tiene papeletas nuevas"</b>: registre cada papeleta (entidad, monto y responsable).</p>
@@ -2138,7 +2140,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3">
           <div className={`grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2`}>
             {esGer && <BtnLapiz nombre="Editar vehículo" oscuro onClick={() => setModal('editar')} />}
-            {v.telefono && <a href={waLink(v.telefono, `Hola ${(v.conductor || '').split(' ')[0]}, te escribimos de Pajor SAC sobre la unidad ${v.placa}.`)} target="_blank" rel="noopener" className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" />Conductor</a>}
+            {v.conductor && <button onClick={() => setModal('mensaje')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" />Mensaje</button>}
             <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><Copy className="w-4 h-4 shrink-0" /><span className="sm:hidden">Copiar</span><span className="hidden sm:inline nowrap">Copiar placa</span></button>
             {v.conductor && <button onClick={() => setModal('histcond')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><History className="w-4 h-4 shrink-0 text-[#a87a1c]" /><span className="sm:hidden">Historial</span><span className="hidden sm:inline nowrap">Enviar historial</span></button>}
           </div>
@@ -2228,6 +2230,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
       {modal === 'lectura' && <LecturaForm v={v} db={db} toast={toast} onClose={close} onSave={rec => { api.addLecturas([rec]); if (rec.rv && rec.rv.papeletas === 'tiene') { setModal('pap'); toast('Revisión guardada. Ahora registre la papeleta.'); } else { close(); toast(rec.revision ? 'Revisión guardada' : 'Lectura guardada'); } }} />}
       {modal === 'mant' && <MantForm v={v} onClose={close} onSave={rec => { api.addMant(rec); close(); toast(rec.estado === 'pendiente' ? 'Presupuesto enviado para aprobación' : 'Mantenimiento guardado'); if (rec.estado !== 'pendiente' && !rec.docKey && v.conductor && online && sb && celConductor(v, ctVigente || ctActual)) setAvisoCond({ pieza: rec.pieza || '' }); }} />}
+      {modal === 'mensaje' && <MensajeConductorSheet v={v} a={a} contratos={contratos} acceso={acceso} toast={toast} onClose={close} />}
       {modal === 'histcond' && <HistorialConductorSheet v={v} cel={celConductor(v, ctVigente || ctActual)} online={online} toast={toast} onClose={close} />}
       {(modal === 'comb' || modal === 'pap') && <CombForm v={v} a={a} db={db} tabInicial={modal === 'pap' ? 'pap' : 'comb'} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Registro guardado'); }} />}
       {modal && modal.papPeriodo && <CombForm v={v} a={a} db={db} tabInicial="pap" periodo={modal.papPeriodo} onClose={close} onSave={rec => { api.addRecord(rec); close(); toast('Papeleta guardada · responsable: ' + (rec.conductor || '—')); }} />}
@@ -4402,6 +4405,130 @@ function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
     </div>
   );
 }
+/* ---------- Avisos por WhatsApp (23 dic 2026, en las dos bases; cada base tiene sus textos y sus marcas) ----------
+   Mensajes listos con los datos de cada unidad (se pueden cambiar antes de enviar) y lista de a quiénes les toca cada aviso.
+   La página arma el texto y abre WhatsApp; enviar siempre lo hace la persona. */
+const DIAS_AVISO = 15; // documentos y contratos: con cuántos días de anticipación se avisa
+const MENSAJES_WA = [
+  { k: 'revhoy', t: 'Revisión de hoy', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Le recordamos que hoy, {hoy}, le toca traer la unidad {placa} a su revisión. Horario: {horario}. Gracias por su puntualidad.' },
+  { k: 'revatr', t: 'Revisión atrasada', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene su revisión pendiente. Por favor, coordine con nosotros para traerla lo antes posible. Gracias.' },
+  { k: 'doc', t: 'Documento por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Le informamos sobre los documentos de la unidad {placa}: {documentos}. Por favor, coordine con nosotros para traer la unidad. Gracias.' },
+  { k: 'contrato', t: 'Contrato por vencer', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. Su contrato de la unidad {placa} {contrato}. Por favor, coordine con nosotros para ver su renovación. Gracias.' },
+  { k: 'papeleta', t: 'Papeleta pendiente', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC. La unidad {placa} tiene papeletas pendientes a su nombre: {papeletas}. Por favor, comuníquese con nosotros para coordinar el pago. Gracias.' },
+  { k: 'libre', t: 'Mensaje libre', txt: 'Buen día, {nombre}. Le saludamos de PAJOR SAC sobre la unidad {placa}. ' },
+];
+const DATOS_WA = [['nombre', 'primer nombre del conductor'], ['placa', 'placa de la unidad'], ['hoy', 'día y fecha de hoy'], ['horario', 'horario de inspección'], ['documentos', 'documentos por vencer o vencidos'], ['contrato', 'cuándo vence su contrato'], ['papeletas', 'sus papeletas pendientes']];
+const capital = s => String(s || '').toLowerCase().replace(/(^|[\s-])\p{L}/gu, x => x.toUpperCase());
+const fDia = d => new Date(d).toLocaleDateString('es-PE', { day: 'numeric', month: 'long' });
+const venceTxt = (dias, fecha) => dias < 0 ? `venció el ${fDia(fecha)}` : dias === 0 ? 'vence hoy' : `vence el ${fDia(fecha)}`;
+// Contrato abierto de ESTE conductor (nunca el de otra persona: su celular no debe recibir el aviso)
+const ctDelConductor = (v, contratos) => { const hoy = fechaISO(new Date()); return (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0] || null; };
+const celValido = tel => { const d = telDigits(tel); return d.length >= 10 && d.length <= 15 ? tel : ''; };
+function datosAviso(v, a, contratos) {
+  const ct = ctDelConductor(v, contratos); const hoy = new Date();
+  const docs = a.docs.filter(d => !d.na && d.fecha && d.dias != null && d.dias <= DIAS_AVISO);
+  // Vence = el fin más lejano de sus contratos firmados: si ya renovó (aunque empiece después), no se le avisa
+  const fines = (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.fin && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).map(c => c.fin).sort();
+  const ctFin = fines.length ? new Date(fines[fines.length - 1] + 'T12:00') : null; const ctDias = ctFin ? Math.round((startOfDay(ctFin) - startOfDay(hoy)) / DAY) : null;
+  const paps = a.recs.filter(r => r.tipo === 'papeleta' && !r.anulado && r.estadoPapeleta === 'Pendiente de pago' && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(v.conductor));
+  return {
+    cel: celValido(celConductor(v, ct)),
+    toca: { revhoy: a.tocaHoy, revatr: !a.tocaHoy && (a.diasDesdeRev == null || a.diasDesdeRev > 7), doc: docs.length > 0, contrato: ctDias != null && ctDias <= DIAS_AVISO, papeleta: paps.length > 0, libre: true },
+    datos: {
+      nombre: capital(nombreCorto(v.conductor)), placa: v.placa, hoy: hoy.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''),
+      horario: (ct && ct.datos && ct.datos.c && ct.datos.c.horario) || (v.ficha && v.ficha.horario) || '8 am a 12 pm',
+      documentos: docs.map(d => `${d.nombre} (${venceTxt(d.dias, d.fecha)})`).join(', '), contrato: ctFin ? venceTxt(ctDias, ctFin) : '',
+      papeletas: paps.map(r => `${r.entidad && r.entidad !== 'Otra' ? r.entidad + ' ' : ''}${soles(r.monto)} del ${fDia(r.fecha)}`).join(', '),
+    },
+  };
+}
+const armarAviso = (txt, datos) => String(txt || '').replace(/\{(\w+)\}/g, (x, k) => datos[k] != null && datos[k] !== '' ? datos[k] : DATOS_WA.some(d => d[0] === k) ? '____' : x);
+// Los textos y las marcas van en ajustes_app: un renglón por aviso (dos personas a la vez no se pisan) y cada cambio guarda el valor anterior
+async function cargarAvisos() {
+  const desde = fechaISO(new Date(Date.now() - 30 * DAY));
+  const [m, h] = await Promise.all([sb.from('ajustes_app').select('*').eq('clave', 'mensajes_wa').maybeSingle(), sb.from('ajustes_app').select('*').like('clave', 'aviso_wa:%').gte('clave', 'aviso_wa:' + desde).order('clave', { ascending: false })]);
+  if (m.error) throw m.error; if (h.error) throw h.error;
+  return { textos: (m.data && m.data.valor) || {}, avisos: (h.data || []).map(r => ({ clave: r.clave, ...r.valor })).filter(x => !x.anulado) };
+}
+const quienSoy = acceso => (acceso && (acceso.nombre || aUsuario(acceso.email || ''))) || '';
+async function guardarAjuste(clave, valor, acceso) { const { error } = await sb.from('ajustes_app').upsert({ clave, valor, actualizado_por: quienSoy(acceso), updated_at: new Date().toISOString() }); if (error) throw error; }
+function useAvisos(acceso, toast) {
+  const [x, setX] = useState(null); const [falla, setFalla] = useState(false);
+  const cargar = () => cargarAvisos().then(r => { setX(r); setFalla(false); }, () => setFalla(true));
+  useEffect(() => { if (sb) cargar(); else setFalla(true); }, []);
+  const texto = k => (x && x.textos[k]) || MENSAJES_WA.find(m => m.k === k).txt;
+  const marcar = async (v, k, anulado) => {
+    const dia = fechaISO(new Date()); const clave = `aviso_wa:${dia}:${k}:${v.placa}`; const valor = { dia, motivo: k, placa: v.placa, conductor: v.conductor, por: quienSoy(acceso), hora: hhmm(Date.now()), ...(anulado ? { anulado: true } : {}) };
+    setX(p => p && ({ ...p, avisos: [...p.avisos.filter(z => z.clave !== clave), ...(anulado ? [] : [{ clave, ...valor }])] }));
+    try { await guardarAjuste(clave, valor, acceso); } catch (e) { toast('No se pudo guardar la marca de avisado. Revise su conexión.'); cargar(); }
+  };
+  const ultimo = (v, k) => ((x && x.avisos) || []).filter(z => z.placa === v.placa && z.motivo === k && norm(z.conductor) === norm(v.conductor)).sort((p, q) => String(q.dia).localeCompare(String(p.dia)))[0] || null;
+  const guardarTexto = async (k, txt) => { const f = await cargarAvisos(); const textos = { ...f.textos }; if (txt) textos[k] = txt; else delete textos[k]; await guardarAjuste('mensajes_wa', textos, acceso); setX({ ...f, textos }); }; // relee antes de guardar: no pisa el texto que otro cambió
+  return { listo: !!x, falla, cargar, texto, propio: k => !!(x && x.textos[k]), marcar, ultimo, guardarTexto };
+}
+const avisadoTxt = u => !u ? '' : u.dia === fechaISO(new Date()) ? `Avisado hoy por ${u.por || '—'} · ${u.hora}` : `Último aviso: ${fCorta(u.dia + 'T12:00')} · ${u.por || '—'}`;
+const BtnWa = ({ cel, texto, onEnviar, children, className = '' }) => <a href={waLink(cel, texto)} target="pajor_whatsapp" onClick={onEnviar} className={`min-h-[44px] px-4 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 ${className}`}><MessageCircle className="w-4 h-4" />{children}</a>;
+function EditarMensajeListo({ m, av, toast, onListo }) {
+  const [txt, setTxt] = useState(av.texto(m.k)); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const raros = [...txt.matchAll(/\{([^}]*)\}/g)].map(x => x[1]).filter(k => !DATOS_WA.some(d => d[0] === k));
+  const guardar = async t => { if (t && !t.trim()) return setErr('El mensaje no puede quedar vacío.'); if (t && raros.length) return setErr(`No existe el dato {${raros[0]}}. Use los de la lista.`); setBusy(true); setErr(''); try { await av.guardarTexto(m.k, t && t.trim() !== m.txt.trim() ? t : null); toast(t ? 'Mensaje guardado para todos' : 'Volvió el mensaje original'); onListo(); } catch (e) { setErr('No se pudo guardar. Revise su conexión.'); setBusy(false); } };
+  return (
+    <div className="rounded-xl border-2 border-[#c9962b] bg-[#fbf6e9] p-3 space-y-2" data-t="editar-mensaje">
+      <Field label={`Mensaje listo: ${m.t}`}><textarea value={txt} onChange={e => setTxt(e.target.value)} rows={5} className={inputCls + ' py-2 h-auto'} /></Field>
+      <p className="text-xs text-slate-700">Lo que va entre llaves cambia solo en cada conductor. Toque para agregar:</p>
+      <div className="flex flex-wrap gap-1.5">{DATOS_WA.map(([k, d]) => <button key={k} type="button" title={d} onClick={() => setTxt(t => `${t.replace(/\s$/, '')} {${k}}`)} className="min-h-[36px] px-2.5 rounded-full border border-slate-300 bg-white text-xs font-semibold">{`{${k}}`}</button>)}</div>
+      {err && <p className="text-sm text-red-700 font-semibold">{err}</p>}
+      <div className="flex flex-wrap gap-2"><Btn onClick={() => guardar(txt)} disabled={busy}>{busy ? 'Guardando…' : 'Guardar para todos'}</Btn><Btn variant="ghost" onClick={onListo}>Cancelar</Btn>{av.propio(m.k) && <button type="button" onClick={() => guardar(null)} disabled={busy} className="min-h-[44px] px-2 text-sm underline">Volver al original</button>}</div>
+    </div>);
+}
+// Desde la ficha: un mensaje para el conductor de esta unidad
+function MensajeConductorSheet({ v, a, contratos, acceso, toast, onClose }) {
+  const av = useAvisos(acceso, toast); const D = useMemo(() => datosAviso(v, a, contratos), [v, a, contratos]);
+  const orden = [...MENSAJES_WA].sort((x, y) => (D.toca[y.k] && y.k !== 'libre' ? 1 : 0) - (D.toca[x.k] && x.k !== 'libre' ? 1 : 0));
+  const [k, setK] = useState(() => orden[0] && D.toca[orden[0].k] ? orden[0].k : 'libre'); const [txt, setTxt] = useState(null); const u = av.ultimo(v, k);
+  const listo = armarAviso(av.texto(k), D.datos); const final = txt == null ? listo : txt;
+  return (
+    <Sheet title={`Mensaje al conductor · ${v.placa}`} icon={MessageCircle} onClose={onClose}>
+      <p className="text-sm text-slate-700">Para <b>{v.conductor}</b>{D.cel ? ` · ${D.cel}` : ''}. Elija un mensaje y cámbielo si hace falta.</p>
+      <div className="flex flex-wrap gap-2" data-t="motivos">{orden.map(m => <button key={m.k} type="button" aria-pressed={k === m.k} onClick={() => { setK(m.k); setTxt(null); }} className={`min-h-[40px] px-3 rounded-full text-sm font-semibold border ${k === m.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{m.t}{m.k !== 'libre' && D.toca[m.k] ? ' · le toca' : ''}</button>)}</div>
+      <Field label="Mensaje"><textarea value={final} onChange={e => setTxt(e.target.value)} rows={7} className={inputCls + ' py-2 h-auto'} /></Field>
+      {/____/.test(final) && <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-2 text-amber-950">Este conductor no tiene ese dato: complete o borre lo que dice «____».</p>}
+      {u && <p className="text-sm font-semibold text-emerald-800">✓ {avisadoTxt(u)}</p>}
+      {!D.cel ? <p className="text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-amber-950"><b>Falta el celular del conductor.</b> Agréguelo con el lápiz de «Editar vehículo».</p>
+        : !final.trim() || /____/.test(final) ? <Btn className="w-full" disabled>Abrir WhatsApp</Btn> : <BtnWa cel={D.cel} texto={final} className="w-full min-h-[52px] text-base" onEnviar={() => { av.marcar(v, k); onClose(); }}>Abrir WhatsApp</BtnWa>}
+    </Sheet>);
+}
+// Desde Inicio: a quiénes les toca cada aviso, con su propio mensaje
+function AvisarConductores({ data, contratos, acceso, online, toast, onOpen, onClose }) {
+  const av = useAvisos(acceso, toast); const [k, setK] = useState(null); const [editar, setEditar] = useState(false); const [ver, setVer] = useState(null); const [cambios, setCambios] = useState({}); const [q, setQ] = useState('');
+  const filas = useMemo(() => data.filter(d => d.v.conductor).map(({ v, a }) => ({ v, D: datosAviso(v, a, contratos) })).sort((x, y) => x.v.placa.localeCompare(y.v.placa)), [data, contratos]);
+  const n = m => filas.filter(f => f.D.toca[m]).length; const sel = k || (MENSAJES_WA.find(m => m.k !== 'libre' && n(m.k)) || MENSAJES_WA[0]).k; const M = MENSAJES_WA.find(m => m.k === sel);
+  const nq = norm(q).replace(/-/g, ''); const toca = filas.filter(f => f.D.toca[sel] && (!nq || norm(f.v.placa + ' ' + f.v.conductor).replace(/-/g, '').includes(nq)));
+  const hoyAv = f => { const u = av.ultimo(f.v, sel); return u && u.dia === fechaISO(new Date()) ? u : null; };
+  const con = toca.filter(f => f.D.cel), faltan = con.filter(f => !hoyAv(f)), hechos = con.filter(hoyAv), sin = toca.filter(f => !f.D.cel);
+  const id = f => sel + ':' + f.v.placa; const texto = f => cambios[id(f)] != null ? cambios[id(f)] : armarAviso(av.texto(sel), f.D.datos);
+  const fila = f => { const u = av.ultimo(f.v, sel), hoy = hoyAv(f), t = texto(f), abierto = ver === id(f); return (
+    <div key={f.v.placa} data-t="aviso" className={`rounded-xl border-2 p-3 space-y-2 ${hoy ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white'}`}>
+      <div className="flex flex-wrap items-center gap-2"><Plate placa={f.v.placa} /><div className="flex-1 min-w-[150px]"><p className="font-semibold text-sm">{f.v.conductor}</p>{u && <p className={`text-xs font-semibold ${hoy ? 'text-emerald-800' : 'text-slate-500'}`}>{hoy ? '✓ ' : ''}{avisadoTxt(u)}</p>}</div>
+        {hoy ? <button onClick={() => av.marcar(f.v, sel, true)} className="min-h-[44px] px-2 text-sm underline">No lo envié</button> : t.trim() && !/____/.test(t) && <BtnWa cel={f.D.cel} texto={t} onEnviar={() => av.marcar(f.v, sel)}>Enviar</BtnWa>}</div>
+      {abierto ? <textarea aria-label={`Mensaje para ${f.v.placa}`} value={t} onChange={e => setCambios(c => ({ ...c, [id(f)]: e.target.value }))} rows={5} className={inputCls + ' py-2 h-auto text-sm'} /> : <button onClick={() => setVer(id(f))} className="block w-full text-left text-sm text-slate-600 line-clamp-2">{t} <span className="font-semibold text-[#7a5612] underline">Cambiar</span></button>}
+      {/____/.test(t) && <p className="text-xs font-semibold text-amber-800">Falta un dato: complete o borre lo que dice «____».</p>}
+    </div>); };
+  return (
+    <Pantalla titulo="Avisar a conductores" sub="Cada uno recibe su propio mensaje" onClose={onClose}>
+      {!online && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold">Sin internet: no se puede ver quién ya fue avisado.</p>}
+      {av.falla && <p className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm">No se pudo cargar quién ya fue avisado. <button onClick={av.cargar} className="underline font-semibold">Reintentar</button></p>}
+      <div className="flex flex-wrap gap-2" data-t="motivos">{MENSAJES_WA.map(m => <button key={m.k} aria-pressed={sel === m.k} onClick={() => { setK(m.k); setEditar(false); setVer(null); }} className={`min-h-[44px] px-3 rounded-full text-sm font-semibold border ${sel === m.k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{m.t} ({n(m.k)})</button>)}</div>
+      {editar ? <EditarMensajeListo key={sel} m={M} av={av} toast={toast} onListo={() => setEditar(false)} />
+        : <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-700" data-t="resumen-avisos">{toca.length === 0 ? 'Hoy no hay a quién avisar por este motivo.' : <><b>{faltan.length}</b> por avisar · <b>{hechos.length}</b> avisado{hechos.length === 1 ? '' : 's'} hoy{sin.length ? <> · <b className="text-amber-800">{sin.length} sin celular</b></> : ''}</>}</p><button onClick={() => setEditar(true)} disabled={!av.listo} className="min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1.5 disabled:opacity-50"><PenLine className="w-4 h-4" />Cambiar mensaje listo</button></div>}
+      {filas.length > 12 && <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar placa o conductor" aria-label="Buscar placa o conductor" className={inputCls} />}
+      {faltan.length > 0 && <p className="text-xs text-slate-500">Al tocar «Enviar» se abre WhatsApp con el mensaje escrito; allí toque enviar y vuelva por el siguiente.</p>}
+      <div className="space-y-2">{faltan.map(fila)}</div>
+      {hechos.length > 0 && <><h3 className="font-semibold text-sm text-slate-600 pt-2">Ya avisados hoy</h3><div className="space-y-2">{hechos.map(fila)}</div></>}
+      {sin.length > 0 && <section className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 space-y-1" data-t="sin-celular"><h3 className="font-semibold text-amber-950">Falta su celular ({sin.length})</h3><p className="text-sm text-amber-950">Toque la unidad y agréguelo con el lápiz de «Editar vehículo».</p>{sin.map(f => <button key={f.v.placa} onClick={() => onOpen(f.v.placa)} className="w-full text-left min-h-[44px] flex items-center gap-2"><Plate placa={f.v.placa} /><span className="text-sm font-semibold underline">{f.v.conductor}</span></button>)}</section>}
+    </Pantalla>);
+}
+
 /* ---------- Enlaces temporales para el conductor (página pública contrato.html) ---------- */
 const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 const urlEnlace = token => `${location.origin}/contrato.html?t=${token}${BASE.sfx ? '&b=' + BASE_ID : ''}`;
