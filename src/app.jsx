@@ -63,6 +63,10 @@ const Cylinder = ico([['ellipse', { cx: 12, cy: 5, rx: 9, ry: 3 }], 'M3 5v14a9 3
 const CircleDot = ico([C(12, 12, 10), C(12, 12, 4)]);
 const Cog = ico([C(12, 12, 3), 'M12 2v3', 'M12 19v3', 'M2 12h3', 'M19 12h3', 'm4.9 4.9 2.1 2.1', 'm17 17 2.1 2.1', 'm4.9 19.1 2.1-2.1', 'm17 7 2.1-2.1']);
 const Users = ico(['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', C(9, 7, 4), 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75']);
+const Key = ico(['m21 2-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4']);
+const Landmark = ico(['M3 22h18', 'M6 18v-7', 'M10 18v-7', 'M14 18v-7', 'M18 18v-7', 'M12 2l8 5H4Z', 'M4 18h16']);
+const Shield = ico(['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10']);
+const BookOpen = ico(['M12 7v14', 'M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z']);
 const Banknote = ico([['rect', { x: 2, y: 6, width: 20, height: 12, rx: 2 }], ['circle', { cx: 12, cy: 12, r: 2 }], 'M6 12h.01', 'M18 12h.01']); // Cobranzas
 const Wallet = ico(['M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1', 'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4']);
 const ESTADO_ICON = { verde: CheckCircle2, ambar: AlertTriangle, rojo: AlertOctagon };
@@ -896,7 +900,7 @@ const FechaField = ({ value, onChange, label = 'Fecha y hora del registro' }) =>
     <input type="datetime-local" value={value} max={toLocalInput(Date.now())} onChange={e => onChange(e.target.value)} className={inputCls} />
   </Field>
 );
-const Plate = ({ placa, big }) => <span className={`nowrap inline-block bg-white text-black border-2 border-black rounded-md font-plate font-extrabold tracking-wider shadow-[inset_0_5px_0_#1e3a8a] ${big ? 'text-2xl px-3 pt-2 pb-0.5' : 'text-sm px-2 pt-1.5 pb-0'}`}>{placa}</span>;
+const Plate = ({ placa, big }) => <span className={`placa ${big ? 'placa-g' : ''}`}>{placa}</span>;
 const Pill = ({ estado, children }) => { const I = ESTADO_ICON[estado]; return <span className={`nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${COLORS[estado].soft}`}><I className="w-3.5 h-3.5" />{children || COLORS[estado].label}</span>; };
 const haceTxt = d => d == null ? 'nunca' : d === 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`;
 const lecturaTxt = a => a.diasSinLectura == null ? 'Sin lecturas' : a.diasSinLectura === 0 ? 'Hoy ' + hhmm(a.ultima.t) : a.diasSinLectura === 1 ? 'Ayer' : `Hace ${a.diasSinLectura} días`;
@@ -1560,13 +1564,16 @@ function FiltroUnidades({ vehiculos, q, setQ, nombre, placeholder }) {
         {q ? <button type="button" onClick={() => setQ('')} aria-label="Limpiar búsqueda" className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center"><X className="w-5 h-5 text-slate-500" /></button> : <kbd className="kh absolute right-3 top-1/2 -translate-y-1/2" title="Atajo: / o Ctrl + K">/</kbd>}
       </div>
       {open && sug.length > 0 && !(sug.length === 1 && sug[0].placa === q) && <ul role="listbox" className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-xl border-2 border-black shadow-xl overflow-hidden">
-        {sug.map((v, i) => <li key={v.placa} role="option" aria-selected={i === idx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(v)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === idx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={v.placa} /><span className="text-sm text-slate-600 truncate">{[`${v.marca || ''} ${v.modelo || ''}`.trim(), v.conductor || 'Sin conductor'].filter(Boolean).join(' · ')}</span></button></li>)}
+        {sug.map((v, i) => <li key={v.placa} role="option" aria-selected={i === idx}><button type="button" onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIdx(i)} onClick={() => elegir(v)} className={`w-full text-left px-3 py-2 min-h-[48px] flex items-center gap-2 border-b border-slate-100 ${i === idx ? 'bg-[#fbf3df]' : ''}`}><Plate placa={v.placa} /><span className="text-sm truncate"><b className="font-semibold">{v.conductor || 'Sin conductor'}</b><span className="text-slate-600 ml-3">{`${v.marca || ''} ${v.modelo || ''}`.trim()}</span></span></button></li>)}
       </ul>}
     </div>
   );
 }
 const coincideUnidad = (v, q) => { const n = norm(q).replace(/[-\s]/g, '').trim(); return !n || [v.placa, v.conductor, v.propietario, `${v.marca} ${v.modelo}`].some(t => norm(t || '').replace(/[-\s]/g, '').includes(n)); };
-const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['presupuestos', 'Presupuestos', Receipt], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
+const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos', Car], ['conductores', 'Conductores', Users], ['cobranzas', 'Cobranzas', Banknote], ['presupuestos', 'Presupuestos', FileText], ['gastos', 'Gastos', Wallet], ['mas', 'Más', Settings2]];
+/* Una sola página: Conductores y Cobranzas son pestañas del menú; adentro usan el módulo de cobranzas, sin menú propio. */
+const COB_SUB = [['cobranza', 'Planilla', ListChecks], ['deudores', 'Deudores', AlertTriangle], ['pagos', 'Pagos', Landmark], ['panel', 'Reportes', BarChart3]];
+const COB_EXTRA = { ajustes: 'Ajustes de Cobranzas', guia: 'Guía de Cobranzas' };
 
 /* ---------- Cobranzas (paso 4a, 16 dic 2026) ----------
    El módulo vive en /cobranzas.html y se abre dentro de esta pestaña. Esta página le pasa lo que lee de la base (contratos y vehículos)
@@ -1576,7 +1583,13 @@ const TABS_PANEL = [['inicio', 'Inicio', ShieldAlert], ['vehiculos', 'Vehículos
    Mientras se prueba (hasta el inicio oficial), solo la ve Jefferson y solo en la base del Sr. Oscar. */
 const cobVisible = email => BASE_ID === 'oscar' && /^jefferson@/i.test(email || '');
 async function leerTodo(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) return out; } }
-function CobranzasModulo({ toast }) {
+function CobranzasModulo({ visible, vista, onVista, onResumen, onOpen }) {
+  const marco = useRef(null); const quiere = useRef(vista); quiere.current = vista; const visto = useRef(visible); visto.current = visible; const cb = useRef({}); cb.current = { onVista, onResumen, onOpen };
+  const ventana = () => { try { const w = marco.current && marco.current.contentWindow; return w && w.COB ? w : null; } catch (e) { return null; } };
+  const poner = () => { const w = ventana(); if (!w || w.COB.UI.vista === quiere.current) return; w.COB.UI.vista = quiere.current; w.COB.UI.verFicha = false; w.COB.render(); w.scrollTo(0, 0); };
+  const cargado = useRef(false); // hasta que el marco termina de cargar, su vista inicial no manda sobre el menú
+  const abrirPedido = () => { const w = ventana(); if (!w || !cargado.current || !window.__COB_ABRIR) return; const id = window.__COB_ABRIR; window.__COB_ABRIR = null; w.COB.abrir(id); };
+  useEffect(() => { poner(); abrirPedido(); });
   const [listo, setListo] = useState(false); const [err, setErr] = useState(''); const [estado, setEstado] = useState('ok'); const [n, setN] = useState(0);
   useEffect(() => {
     let vivo = true; let pend = false, corriendo = false, reintento = null;
@@ -1596,7 +1609,9 @@ function CobranzasModulo({ toast }) {
           return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}), ...(x.fuera ? { fueraCob: x.fuera } : {}) } }; });
         const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
         const base = {}; filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
-        const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [] };
+        const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [], leido: Date.now(),
+          abrirVehiculo: (placa, foco) => cb.current.onOpen(placa, foco),
+          alPintar: () => { const w = ventana(); if (!w) return; if (cargado.current && visto.current && w.COB.UI.vista !== quiere.current) cb.current.onVista(w.COB.UI.vista); try { cb.current.onResumen(w.COB.resumen()); } catch (e) {} } };
         // Guarda en la base solo lo que cambió (una fila por registro). Si falla (sin internet), avisa y reintenta solo.
         const enviar = async () => {
           if (corriendo) { pend = true; return; } corriendo = true; pend = false;
@@ -1623,15 +1638,17 @@ function CobranzasModulo({ toast }) {
     window.addEventListener('beforeunload', salir);
     return () => { vivo = false; clearTimeout(reintento); window.removeEventListener('beforeunload', salir); };
   }, []);
-  if (err) return <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-800 font-semibold">{err}</div>;
-  if (!listo) return <div className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-600">Cargando Cobranzas…</div>;
+  const extra = COB_EXTRA[vista];
   return (
-    <div className="space-y-2" data-t="cobranzas">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="px-2 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 font-semibold">En prueba: solo usted ve esta pestaña</span>
-        <span data-t="cob-estado" className={`px-2 py-1 rounded-lg border font-semibold ${estado === 'error' ? 'bg-red-50 border-red-300 text-red-800' : estado === 'guardando' ? 'bg-sky-50 border-sky-300 text-sky-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}`}>{estado === 'error' ? `No se pudo guardar (${n} cambio(s)): revise su conexión. Se reintenta solo; no cierre la página.` : estado === 'guardando' ? 'Guardando…' : 'Todo guardado'}</span>
+    <div data-t="cobranzas" className={visible ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
+      <div className="w-full max-w-[1440px] mx-auto px-4 lg:px-8 pt-4 pb-1 flex flex-col sm:flex-row sm:items-center gap-2">
+        {extra ? <div className="flex-1 flex items-center gap-2"><button onClick={() => onVista('mas')} className="min-h-[44px] pr-2 font-semibold text-sm inline-flex items-center gap-1"><ChevronLeft className="w-5 h-5 text-[#a87a1c]" />Más</button><h2 className="font-display font-bold text-xl">{extra}</h2></div>
+          : vista === 'conductores' ? <h2 className="flex-1 font-display font-bold text-2xl tracking-tight">Conductores</h2>
+          : <div role="tablist" aria-label="Cobranzas" className="flex-1 grid grid-cols-4 gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl">{COB_SUB.map(([k, l, I]) => <button key={k} role="tab" data-cob-sub={k} aria-selected={vista === k} onClick={() => onVista(k)} className={`min-h-[52px] sm:min-h-[48px] px-1 rounded-lg text-xs sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${vista === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" />{l}</button>)}</div>}
+        <span data-t="cob-estado" className={`${estado === 'ok' ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1 text-xs font-semibold px-2 py-1 rounded-lg ${estado === 'error' ? 'bg-red-50 text-red-800' : estado === 'guardando' ? 'bg-sky-50 text-sky-900' : 'text-emerald-700'}`}>{estado === 'error' ? `No se pudo guardar (${n} cambio(s)): revise su conexión. Se reintenta solo; no cierre la página.` : estado === 'guardando' ? 'Guardando…' : <><Check className="w-4 h-4" />Todo guardado</>}</span>
       </div>
-      <iframe title="Cobranzas" src="/cobranzas.html" className="w-full rounded-2xl border border-slate-200 bg-[#f4f4f2]" style={{ height: 'calc(100dvh - 190px)', minHeight: 560 }} />
+      {err ? <div className="m-4 rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-800 font-semibold">{err}</div> : !listo ? <p className="p-6 text-slate-600">Cargando…</p>
+        : <iframe ref={marco} title="Cobranzas" src="/cobranzas.html" onLoad={() => { poner(); cargado.current = true; abrirPedido(); const B = window.__COB_BASE; B && B.alPintar && B.alPintar(); }} className="block w-full flex-1 min-h-0 border-0 bg-[#f4f4f2]" />}
     </div>);
 }
 /* Modo oscuro (23 dic 2026): se guarda en este equipo (cada quien elige el suyo) y se avisa a Cobranzas y a otras pestañas abiertas por el evento "storage". */
@@ -1672,8 +1689,14 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
   const cuenta = e => data.filter(d => d.a.estadoGeneral === e).length;
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem('pajor_tab') || 'inicio'; } catch (e) { return 'inicio'; } });
   const [verCob, setVerCob] = useState(false); useEffect(() => { let v = true; sb && sb.auth.getUser().then(({ data }) => { if (v) setVerCob(cobVisible(data && data.user && data.user.email)); }).catch(() => {}); return () => { v = false; }; }, []);
-  const TABS = verCob ? [...TABS_PANEL.slice(0, 4), ['cobranzas', 'Cobranzas', Banknote], ...TABS_PANEL.slice(4)] : TABS_PANEL;
-  const cambiarTab = k => { setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); };
+  const TABS = verCob ? TABS_PANEL : TABS_PANEL.filter(t => t[0] !== 'conductores' && t[0] !== 'cobranzas'); const enMas = ['presupuestos', 'gastos']; // en el celular, Presupuestos y Gastos se abren desde Más
+  const [cobSub, setCobSub] = useState('cobranza'); const [cobRes, setCobRes] = useState(null);
+  const esCob = verCob && ['conductores', 'cobranzas', 'ajustes', 'guia'].includes(tab); const cobVista = tab === 'conductores' ? 'conductores' : COB_EXTRA[tab] ? tab : cobSub;
+  const irCob = (vista, uid) => { if (vista === 'mas') return cambiarTab('mas'); if (vista === 'conductores' || COB_EXTRA[vista]) cambiarTab(vista); else { setCobSub(vista); cambiarTab('cobranzas'); }
+    if (uid) { window.__COB_ABRIR = uid; setPedidoCob(n => n + 1); } };
+  // Al entrar a Cobranzas o Conductores se vuelve a leer la base (pudo cambiar un contrato, una papeleta o algo de otra persona); no se recarga si hay algo sin guardar
+  const [cobRev, setCobRev] = useState(0); const [, setPedidoCob] = useState(0);
+  function cambiarTab(k) { const B = window.__COB_BASE; if (verCob && !esCob && (k === 'conductores' || k === 'cobranzas' || COB_EXTRA[k]) && B && Date.now() - B.leido > 1500 && !(B.sinGuardar && B.sinGuardar())) setCobRev(n => n + 1); setTab(k); try { sessionStorage.setItem('pajor_tab', k); } catch (e) {} window.scrollTo(0, 0); }
   useEffect(() => { if (pedirMasiva) { setModal('masiva'); onMasiva && onMasiva(); } }, [pedirMasiva]); // atajo Alt + R
 
   const excel = async () => {
@@ -1690,8 +1713,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
   };
 
   return (
-    <div className="min-h-[100dvh]">
-      <header className="bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
+    <div className={esCob ? 'h-[100dvh] flex flex-col overflow-hidden pb-[calc(54px+env(safe-area-inset-bottom))] sm:pb-0' : 'min-h-[100dvh]'}>
+      <header className="shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20 border-b-2 border-[#c9962b]">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap">PAJOR SAC</p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span></div></div></div>
           <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
@@ -1703,16 +1726,17 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
               <button onClick={() => { setMenu(false); onExit(); }} className="w-full text-left px-3 min-h-[48px] hover:bg-slate-50 inline-flex items-center gap-2 text-red-700"><LogOut className="w-4 h-4" />Cerrar sesión</button>
             </div>}</div></div>
         </div>
-        <nav className={`fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid ${TABS.length > 5 ? 'grid-cols-6' : 'grid-cols-5'} lg:flex lg:gap-2`} aria-label="Secciones">
-          {TABS.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k; return (
-            <button key={k} onClick={() => cambiarTab(k)} data-atajo-tab={k} title={`${l} (Alt + ${TABS.findIndex(t => t[0] === k) + 1})`} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
+        <nav className={`fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid ${verCob ? 'grid-cols-5 sm:grid-cols-7' : 'grid-cols-5'} lg:flex lg:gap-2`} aria-label="Secciones">
+          {TABS.map(([k, l, I]) => { const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0; const on = tab === k || (k === 'mas' && !!COB_EXTRA[tab]); return (
+            <button key={k} onClick={() => cambiarTab(k)} data-atajo-tab={k} title={`${l} (Alt + ${TABS.findIndex(t => t[0] === k) + 1})`} aria-current={on ? 'page' : undefined} className={`relative min-h-[52px] lg:px-4 ${verCob && enMas.includes(k) ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}`}>
               <span className={`relative ${badge > 0 ? 'sm:mr-2' : ''}`}><I className="w-5 h-5 sm:w-5 sm:h-5" />{badge > 0 && <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">{badge}</span>}</span>
               {l}
               {on && <span className="absolute top-0 sm:top-auto sm:bottom-0 left-2 right-2 h-[3px] rounded-b sm:rounded-b-none sm:rounded-t bg-[#e3b54a]" />}
             </button>); })}
         </nav>
       </header>
-      <main className="max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-6 pb-28 sm:pb-12">
+      {verCob && <CobranzasModulo key={cobRev} visible={esCob} vista={cobVista} onVista={irCob} onResumen={setCobRes} onOpen={onOpen} />}
+      <main className={`${esCob ? 'hidden' : ''} max-w-[1440px] mx-auto px-4 lg:px-8 mt-4 space-y-6 pb-28 sm:pb-12`}>
         {tab === 'inicio' && <>
         <EstadoFlota data={data} contratos={contratos} onOpen={onOpen} toast={toast}
           onFiltrar={k => { setFil('todos'); setProb(k); setQ(''); cambiarTab('vehiculos'); }}
@@ -1723,7 +1747,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
             <button onClick={excel} disabled={busy} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><FileSpreadsheet className="w-4 h-4 text-slate-600" />{busy ? 'Generando…' : 'Reporte Excel'}</button>
           </>}
           arriba={<EntregasEnCurso db={db} onOpen={onOpen} toast={toast} online={online} />}
-          papeletas={<><ContratosPorSubir db={db} contratos={contratos} onOpen={onOpen} /><PapeletasInicio db={db} onOpen={onOpen} /><ParadasInicio db={db} contratos={contratos} onOpen={onOpen} /></>} />
+          db={db} cob={verCob ? { r: cobRes, ir: irCob } : null} />
         </>}
         {tab === 'vehiculos' && <>
         <section>
@@ -1748,10 +1772,10 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
               <button key={v.placa} onClick={() => onOpen(v.placa)} className="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-slate-400 hover:shadow-sm transition p-3 flex items-center gap-3">
                 <span className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center border ${COLORS[a.estadoGeneral].card}`}><EstadoIcon estado={a.estadoGeneral} className="w-6 h-6" /></span>
                 <div className="flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><Plate placa={v.placa} /><span className="text-sm text-slate-600">{[`${v.marca} ${v.modelo}`.trim(), v.conductor || 'Sin conductor', v.propietario].filter(Boolean).join(' · ')}</span></div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><Plate placa={v.placa} /><b className="text-[15px] font-semibold">{v.conductor || 'Sin conductor'}</b><span className="text-sm text-slate-600 flex flex-wrap gap-x-4"><span>{`${v.marca} ${v.modelo}`.trim()}</span>{v.propietario && <span>{v.propietario}</span>}</span></div>
                   {probAct && docDe(a, prob) && (() => { const d = docDe(a, prob); return <p className={`text-sm mt-1 font-bold ${COLORS[d.estado].text}`}>{d.nombre}: {d.pendienteRT ? `primera revisión técnica en ${d.primeraRT}` : d.dias == null ? 'sin fecha registrada' : d.dias < 0 ? `vencido hace ${-d.dias} ${-d.dias === 1 ? 'día' : 'días'} (${fCorta(d.fecha)})` : d.dias === 0 ? 'vence hoy' : `vence en ${d.dias} ${d.dias === 1 ? 'día' : 'días'} (${fCorta(d.fecha)})`}</p>; })()}
-                  <p className="text-sm mt-1"><b>{fmt(v.kmActual)} km</b> · <span className={COLORS[a.kmEstado].text + ' font-semibold'}>{periodoTxt(a)}</span></p>
-                  <p className="text-xs text-slate-600 mt-0.5"><span className={COLORS[a.revEstado].text + ' font-semibold'}>Revisión: {revTxt(a).toLowerCase()}</span>{a.peor ? ` · ${a.peor.nombre}: ${compTxt(a.peor)}` : ''}{a.peorDoc && a.peorDoc.estado !== 'verde' ? ` · ${a.peorDoc.corto}: ${a.peorDoc.dias == null ? 'sin fecha' : a.peorDoc.dias < 0 ? 'vencido' : a.peorDoc.dias + ' d'}` : ''}</p>
+                  <p className="text-sm mt-1 flex flex-wrap gap-x-4"><b>{fmt(v.kmActual)} km</b><span className={COLORS[a.kmEstado].text + ' font-semibold'}>{periodoTxt(a)}</span></p>
+                  <p className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-4"><span className={COLORS[a.revEstado].text + ' font-semibold'}>Revisión: {revTxt(a).toLowerCase()}</span>{a.peor && <span>{a.peor.nombre}: {compTxt(a.peor)}</span>}{a.peorDoc && a.peorDoc.estado !== 'verde' && <span>{a.peorDoc.corto}: {a.peorDoc.dias == null ? 'sin fecha' : a.peorDoc.dias < 0 ? 'vencido' : a.peorDoc.dias + ' d'}</span>}</p>
                 </div>
                 <ChevronRight className="w-6 h-6 text-slate-400" />
               </button>
@@ -1776,7 +1800,9 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
         </section>
         </>}
         {tab === 'gastos' && <GastosTab db={db} data={data} onOpen={onOpen} toast={toast} />}
-        {tab === 'cobranzas' && verCob && <CobranzasModulo toast={toast} />}
+        {tab === 'mas' && verCob && <section className="grid grid-cols-2 lg:grid-cols-2 gap-2">
+          {[['presupuestos', 'Presupuestos', FileText, pendientes.length, 'sm:hidden'], ['gastos', 'Gastos', Wallet, 0, 'sm:hidden'], ['ajustes', 'Ajustes de Cobranzas', Banknote, 0, ''], ['guia', 'Guía de Cobranzas', BookOpen, 0, '']].map(([k, l, I, b, c]) => <button key={k} data-t={'mas-' + k} onClick={() => cambiarTab(k)} className={`${c} min-h-[64px] px-3 sm:px-4 rounded-2xl bg-white border border-slate-200 hover:border-slate-400 text-left font-semibold text-sm flex items-center gap-2 sm:gap-3`}><I className="w-6 h-6 text-[#a87a1c] shrink-0" /><span className="flex-1">{l}</span>{b > 0 && <span className="shrink-0 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-xs font-bold inline-flex items-center justify-center">{b}</span>}<ChevronRight className={`w-5 h-5 text-slate-400 shrink-0 ${b > 0 ? 'hidden sm:block' : ''}`} /></button>)}
+        </section>}
         {tab === 'mas' && <div className="lg:columns-2 gap-6 [&>*]:break-inside-avoid [&>*]:mb-6">
         <section className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
           <h2 className="font-display font-extrabold text-lg flex items-center gap-2"><Download className="w-5 h-5 text-[#a87a1c]" />Exportar y respaldo</h2>
@@ -1860,32 +1886,6 @@ function EntregasEnCurso({ db, onOpen, toast, online }) {
     </section>
   );
 }
-// Paso 5 (17 dic): lista TEMPORAL de unidades con conductor y sin contrato en la app (contratos en papel por subir). Desaparece sola cuando no queda ninguna.
-function ContratosPorSubir({ db, contratos, onOpen }) {
-  const [todos, setTodos] = useState(false);
-  if (!contratos) return null; // aún no se cargan los contratos (o el usuario no los ve)
-  const lista = db.vehicles.filter(v => v.activo !== false && String(v.conductor || '').trim() && !contratos.some(c => c.placa === v.placa && c.estado === 'firmado')).sort((a, b) => String(a.placa).localeCompare(String(b.placa)));
-  if (!lista.length) return null;
-  const vis = todos ? lista : lista.slice(0, 6);
-  return (
-    <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-2" data-t="por-subir">
-      <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><FileText className="w-6 h-6 text-amber-700" />Contratos por subir <span className="text-base font-sans font-semibold text-slate-500">({lista.length})</span></h2>
-      <p className="text-sm text-slate-600">Unidades con conductor que aún no tienen contrato en la página: sin él, Cobranzas no puede cobrarles. Esta lista desaparece cuando se suben todos.</p>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">{vis.map(v => { const ant = puedeRegistrarAnterior(v.placa, contratos); return <button key={v.placa} onClick={() => onOpen(v.placa, ant ? 'anterior' : undefined)} className="text-left rounded-xl border border-slate-200 hover:border-amber-400 p-2 min-h-[48px] flex items-center justify-between gap-2"><span className="min-w-0"><b className="tracking-wide">{v.placa}</b><span className="block text-xs text-slate-600 truncate">{v.conductor}</span></span><span className="text-sm font-semibold text-[#7a5612] shrink-0">{ant ? 'Subir ›' : 'Ver ›'}</span></button>; })}</div>
-      {lista.length > 6 && <button onClick={() => setTodos(!todos)} className="text-sm underline font-semibold min-h-[40px]">{todos ? 'Ver menos' : `Ver las ${lista.length}`}</button>}
-    </section>);
-}
-function ParadasInicio({ db, contratos, onOpen }) {
-  const hoy = fechaISO(new Date());
-  const lista = db.vehicles.flatMap(v => paradaDe(v.placa, contratos).filter(p => p.abierta));
-  if (!lista.length) return null;
-  return (
-    <section className="bg-white rounded-2xl border-2 border-amber-300 p-4 space-y-2" data-t="paradas-inicio">
-      <h2 className="font-display font-extrabold text-xl flex items-center gap-2"><Wrench className="w-6 h-6 text-amber-700" />Unidades paradas</h2>
-      {lista.map(p => <button key={p.ct.id} onClick={() => onOpen(p.placa)} className="w-full text-left rounded-xl border border-slate-200 p-2 min-h-[44px]"><b>{p.placa}</b> · parada hace <b>{diasEntre(p.desde, hoy)}</b> día(s) (desde el {fCorta(p.desde + 'T12:00')}) · {p.motivo}</button>)}
-    </section>
-  );
-}
 function ParadaBanner({ v, contratos, recargar, toast }) {
   const hoy = fechaISO(new Date());
   const p = paradaDe(v.placa, contratos).filter(x => x.abierta).pop();
@@ -1908,38 +1908,6 @@ function ParadaBanner({ v, contratos, recargar, toast }) {
     </div>
   );
 }
-function PapeletasInicio({ db, onOpen }) {
-  const [ent, setEnt] = useState('todas'); const [n, setN] = useState(() => window.innerWidth < 640 ? 3 : 8);
-  const pend = db.records.filter(papPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-  if (!pend.length) return null;
-  const grupos = [...ENTIDADES, 'Sin entidad'].map(e => { const l = pend.filter(r => (r.entidad || 'Sin entidad') === e); return { e, n: l.length, v: l.reduce((s, r) => s + (Number(r.monto) || 0), 0) }; }).filter(g => g.n);
-  const lista = pend.filter(r => ent === 'todas' || (r.entidad || 'Sin entidad') === ent);
-  const total = pend.reduce((s, r) => s + (Number(r.monto) || 0), 0);
-  const placas = new Set(pend.map(r => r.placa)).size;
-  return (
-    <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h3 className="font-display font-semibold flex items-center gap-2"><Receipt className="w-5 h-5 text-[#a87a1c]" />Papeletas pendientes</h3>
-        <p className="text-sm text-slate-700"><b>{pend.length}</b> en <b>{placas}</b> unidad{placas === 1 ? '' : 'es'} · <b className="text-red-700">{soles(total)}</b></p>
-      </div>
-      <Deslizable foco={ent} fondo="#ffffff" className="flex flex-wrap gap-2 pb-1">
-        <button onClick={() => setEnt('todas')} className={`shrink-0 min-h-[36px] px-3 rounded-full text-xs font-semibold border ${ent === 'todas' ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>Todas ({pend.length})</button>
-        {grupos.map(g => <button key={g.e} onClick={() => setEnt(g.e)} className={`shrink-0 min-h-[36px] px-3 rounded-full text-xs font-semibold border ${ent === g.e ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{g.e} · {g.n} · {soles(g.v)}</button>)}
-      </Deslizable>
-      <div className="divide-y divide-slate-100">
-        {lista.slice(0, n).map(r => { const rp = r.responsable; return <button key={r.id} onClick={() => onOpen(r.placa)} className="w-full text-left py-2 flex items-start gap-3 min-h-[56px]">
-          <Plate placa={r.placa} />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm"><b>{r.entidad || 'Sin entidad'}</b> · {soles(r.monto)} · {fCorta(r.fecha)}{r.estadoPapeleta === 'En descargo' ? <span className="text-amber-700"> · en descargo</span> : ''}</p>
-            <p className="text-xs text-slate-600 break-words">{r.descripcion}</p>
-            <p className="text-xs">{rp && rp.nombre ? <>Responsable: <b>{rp.nombre}</b>{rp.tipo === 'mecanico' ? ' (mecánico)' : ''}{rp.ex ? <span className="text-amber-700 font-semibold"> · ex conductor</span> : ''}</> : <span className="text-amber-700 font-semibold">Responsable sin verificar: {r.conductor || '—'}</span>}</p>
-          </div>
-        </button>; })}
-      </div>
-      {lista.length > n && <button onClick={() => setN(n + 20)} className="w-full min-h-[44px] rounded-xl border-2 border-slate-200 text-sm font-semibold text-[#a87a1c]">Ver {Math.min(20, lista.length - n)} más (hay {lista.length} en total)</button>}
-    </section>
-  );
-}
 
 // 24 dic 2026: papeletas por pagar de la unidad, en su Resumen, separadas por responsable (quien manejaba ese día, que puede ser un ex conductor)
 function PapeletasUnidad({ v, records, onVer }) {
@@ -1958,46 +1926,95 @@ function PapeletasUnidad({ v, records, onVer }) {
   );
 }
 
-function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos, onEstado, acciones, arriba, papeletas }) {
-  const [abiertos, setAbiertos] = useState({}); const MAXV = 6;
-  const [ordT, setOrdT] = useState('gravedad'); const [soloAl, setSoloAl] = useState(true);
+/* Inicio (24 dic 2026): cada dato sale una sola vez. Todas las filas se leen igual: placa | detalle | cifra. */
+function CajaInicio({ icon: I, titulo, children, pie, onPie }) {
+  return <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col">
+    <h3 className="font-display font-semibold px-4 h-12 shrink-0 flex items-center gap-2 border-b border-slate-100"><I className="w-5 h-5 text-[#a87a1c] shrink-0" /><span>{titulo}</span></h3>
+    <div className="flex-1">{children}</div>
+    {pie && <button onClick={onPie} className="w-full text-left px-4 min-h-[44px] border-t border-slate-100 text-sm font-semibold text-[#a87a1c] hover:bg-slate-50">{pie} →</button>}
+  </section>;
+}
+const FilaInicio = ({ placa, det, sub, cif, nivel, onClick, cont }) => <button onClick={onClick} className={`w-full text-left px-4 py-2 min-h-[40px] grid grid-cols-[4.75rem_minmax(0,1fr)_auto] gap-x-2 items-baseline text-sm hover:bg-slate-50 ${cont ? '' : 'border-t border-slate-100'}`}>
+  <b className="font-semibold tracking-wide nowrap">{cont ? '' : placa}</b><span className="text-slate-600 leading-snug">{det}{sub && <span className="block text-xs text-slate-500">{sub}</span>}</span><b className={`font-semibold text-right nowrap ${nivel ? COLORS[nivel].text : 'text-slate-900'}`}>{cif}</b></button>;
+const VacioInicio = ({ children }) => <p className="px-4 py-3 text-sm text-slate-500 flex items-start gap-1.5"><Check className="w-4 h-4 mt-0.5 text-emerald-600 shrink-0" />{children}</p>;
+function CobranzaInicio({ cob }) {
+  const { r, ir } = cob;
+  return <section className="space-y-2" data-t="cobranza-inicio">
+    <h3 className="font-display font-bold text-lg">Cobranzas</h3>
+    {!r ? <p className="bg-white rounded-2xl border border-slate-200 px-4 py-6 text-sm text-slate-500">Cargando Cobranzas…</p> :
+    <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <CajaInicio icon={Banknote} titulo="Cobranza de hoy" pie="Ver planilla" onPie={() => ir('cobranza')}>
+        <div className="px-4 py-3"><p className="leading-none nowrap"><span className="text-2xl font-bold">{solesCorto(r.cubierto)}</span> <span className="text-sm text-slate-600">de {solesCorto(r.toca)}</span></p>
+          <div className="h-2 mt-3 rounded-full overflow-hidden bg-slate-100"><div className="h-full bg-emerald-500" style={{ width: (r.toca ? Math.min(100, r.cubierto / r.toca * 100) : 100) + '%' }} /></div>
+          <p className="text-sm text-slate-700 mt-2">{r.falta > 0 ? <>Falta <b className="text-red-800">{solesCorto(r.falta)}</b> de {r.nFalta} conductor{r.nFalta === 1 ? '' : 'es'}</> : 'Todos pagaron'}</p><p className="text-xs text-slate-500">Hoy se cobra el {r.dia}</p></div>
+      </CajaInicio>
+      <CajaInicio icon={AlertOctagon} titulo="Los que más deben" pie={r.nDeud > 3 ? `Ver los ${r.nDeud} · ${solesCorto(r.deuda)}` : 'Ver deudores'} onPie={() => ir('deudores')}>
+        {r.deudores.map(x => <FilaInicio key={x.uid} placa={x.placa} det={x.nombre} cif={solesCorto(x.monto)} nivel="rojo" onClick={() => ir('conductores', x.uid)} />)}{!r.deudores.length && <VacioInicio>Nadie debe.</VacioInicio>}
+      </CajaInicio>
+      <CajaInicio icon={Landmark} titulo="Por confirmar con el banco" pie={r.nVer > 3 ? `Ver los ${r.nVer} · ${solesCorto(r.montoVer)}` : 'Ver pagos'} onPie={() => ir('pagos')}>
+        {r.porVer.map(x => <FilaInicio key={x.id} placa={x.placa} det={x.nombre} sub={x.medio} cif={solesCorto(x.monto)} nivel="ambar" onClick={() => ir('pagos')} />)}{!r.porVer.length && <VacioInicio>Todos los pagos están confirmados.</VacioInicio>}
+      </CajaInicio>
+      <CajaInicio icon={Shield} titulo="Garantías por devolver" pie="Ver conductores" onPie={() => ir('conductores')}>
+        {r.garantias.map(x => <FilaInicio key={x.uid} placa={x.placa} det={x.nombre} sub={x.dias < 0 ? `venció hace ${-x.dias} d` : `hasta el ${x.vence}`} cif={solesCorto(x.monto)} nivel={x.dias < 0 ? 'rojo' : 'ambar'} onClick={() => ir('conductores', x.uid)} />)}{!r.garantias.length && <VacioInicio>No hay garantías por devolver.</VacioInicio>}
+      </CajaInicio>
+    </div>}
+  </section>;
+}
+const solesCorto = n => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: Number.isInteger(Number(n || 0)) ? 0 : 2, maximumFractionDigits: 2 });
+function EstadoFlota({ data, db, onOpen, toast, onFiltrar, contratos, onEstado, acciones, arriba, cob }) {
+  const [abiertos, setAbiertos] = useState({}); const MAXV = 3; const [filtro, setFiltro] = useState('todo');
   const docCorto = d => d.pendienteRT ? `${d.corto} 1.ª revisión (${d.primeraRT})` : d.na ? `${d.corto} no aplica` : d.dias == null ? `${d.corto} sin fecha` : d.dias < 0 ? `${d.corto} vencido` : d.dias === 0 ? `${d.corto} hoy` : `${d.corto} ${d.dias} d`;
-  const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; }, s: a => Math.max(...a.docs.filter(cond).map(d => d.dias == null ? 1e6 : -d.dias)) });
+  const docCifra = d => d.pendienteRT ? `desde ${d.primeraRT}` : d.dias == null ? 'sin fecha' : d.dias < 0 ? `hace ${-d.dias} d` : d.dias === 0 ? 'hoy' : `${d.dias} día${d.dias === 1 ? '' : 's'}`;
+  // f: texto para "Enviar resumen" (igual que siempre) · p: filas en pantalla [detalle, cifra]
+  const docInd = (k, titulo, cond, nivel) => ({ k, titulo, nivel, f: a => { const d = a.docs.filter(cond); return d.length ? d.map(docCorto).join(', ') : null; }, p: a => a.docs.filter(cond).map(d => [d.pendienteRT ? 'Primera revisión técnica' : d.nombre, docCifra(d)]), s: a => Math.max(...a.docs.filter(cond).map(d => d.dias == null ? 1e6 : -d.dias)) });
+  const hoyC = fechaISO(new Date()); const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
+  const ult = v => { const c = (contratos || []).filter(c => c.placa === v.placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0]; return c && c.estado === 'firmado' ? c : null; };
+  const comp = est => a => a.componentes.filter(x => x.estado === est).sort((x, y) => x.urg - y.urg).map(x => [x.nombre, compTxt(x)]);
   const GRUPOS = [
-    { t: 'Kilometraje y revisiones', icon: Gauge, items: [
-      { k: 'exceso', filtro: 'km', titulo: 'Excedió el límite en su última revisión', nivel: 'rojo', f: a => a.ultimoPeriodo && a.ultimoPeriodo.exceso > 0 ? `+${fmt(a.ultimoPeriodo.exceso)} km en ${a.ultimoPeriodo.dias}\u00a0d` : null, s: a => a.ultimoPeriodo ? a.ultimoPeriodo.exceso : 0 },
-      { k: 'ritmo', titulo: 'Va por encima de 200 km/día', nivel: 'ambar', f: a => a.enCurso && a.enCurso.exceso > 0 ? `${fmt(a.enCurso.km)}/${fmt(a.enCurso.limite)} km` : null, s: a => a.enCurso ? a.enCurso.exceso : 0 },
-      { k: 'toca', titulo: 'Le toca revisión hoy', nivel: 'ambar', f: a => a.tocaHoy && a.diasDesdeRev <= 7 ? `última ${haceTxt(a.diasDesdeRev)}` : null },
-      { k: 'atraso', filtro: 'rev', titulo: 'Revisión atrasada (más de 7 días)', nivel: 'rojo', f: a => a.diasDesdeRev == null ? 'sin revisiones' : a.diasDesdeRev > 7 ? `${a.diasDesdeRev} días` : null, s: a => a.diasDesdeRev == null ? 1e6 : a.diasDesdeRev },
+    { k: 'rev', t: 'Revisiones y KM', icon: Gauge, items: [
+      { k: 'exceso', filtro: 'km', titulo: 'Excedió el límite', nivel: 'rojo', f: a => a.ultimoPeriodo && a.ultimoPeriodo.exceso > 0 ? `+${fmt(a.ultimoPeriodo.exceso)} km en ${a.ultimoPeriodo.dias}\u00a0d` : null, p: a => [[`en ${a.ultimoPeriodo.dias} días`, `+${fmt(a.ultimoPeriodo.exceso)} km`]], s: a => a.ultimoPeriodo ? a.ultimoPeriodo.exceso : 0 },
+      { k: 'atraso', filtro: 'rev', titulo: 'Revisión atrasada (más de 7 días)', nivel: 'rojo', f: a => a.diasDesdeRev == null ? 'sin revisiones' : a.diasDesdeRev > 7 ? `${a.diasDesdeRev} días` : null, p: (a, v) => [[v.conductor || 'Sin conductor', a.diasDesdeRev == null ? 'nunca' : `${a.diasDesdeRev} días`]], s: a => a.diasDesdeRev == null ? 1e6 : a.diasDesdeRev },
+      { k: 'toca', titulo: 'Le toca revisión hoy', nivel: 'ambar', f: a => a.tocaHoy && a.diasDesdeRev <= 7 ? `última ${haceTxt(a.diasDesdeRev)}` : null, p: (a, v) => [[v.conductor || 'Sin conductor', `última ${haceTxt(a.diasDesdeRev)}`]] },
+      { k: 'ritmo', titulo: 'Va por encima de 200 km/día', nivel: 'ambar', f: a => a.enCurso && a.enCurso.exceso > 0 ? `${fmt(a.enCurso.km)}/${fmt(a.enCurso.limite)} km` : null, p: a => [[`límite a hoy ${fmt(a.enCurso.limite)} km`, `${fmt(a.enCurso.km)} km`]], s: a => a.enCurso ? a.enCurso.exceso : 0 },
     ] },
-    { t: 'Mantenimiento', icon: Wrench, items: [
-      { k: 'mant', filtro: 'mant', titulo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, s: a => -Math.min(...a.componentes.map(x => x.restante != null && x.restante < 0 ? x.restante / LIMITE_DIA : x.urg)) },
-      { k: 'prox', titulo: 'Mantenimiento próximo (< 1,000 km o 15 días)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, s: a => -Math.min(...a.componentes.map(x => x.urg)) },
-      { k: 'presup', titulo: 'Presupuestos por aprobar', nivel: 'ambar', f: a => a.pendientes.length ? a.pendientes.map(p => soles(p.costo)).join(', ') : null },
+    ...(Array.isArray(contratos) ? [{ k: 'ctr', t: 'Contratos', icon: FileText, items: [
+      { k: 'ctrv', foco: 'contrato', titulo: 'Vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, p: (a, v) => [[v.conductor || ult(v).conductor, `hace ${-dd(ult(v))} d`]], s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+      { k: 'ctrp', foco: 'contrato', titulo: 'Por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, p: (a, v) => [[v.conductor || ult(v).conductor, dd(ult(v)) === 0 ? 'hoy' : `${dd(ult(v))} días`]], s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+      { k: 'ctrs', titulo: 'Por subir', nota: 'Tienen conductor pero no contrato en la página: Cobranzas no puede cobrarles.', nivel: 'ambar', foco: v => puedeRegistrarAnterior(v.placa, contratos) ? 'anterior' : undefined, f: (a, v) => v.activo !== false && String(v.conductor || '').trim() && !contratos.some(c => c.placa === v.placa && c.estado === 'firmado') ? v.conductor : null, p: (a, v) => [[v.conductor, puedeRegistrarAnterior(v.placa, contratos) ? 'Subir' : 'Ver']] },
+    ] }] : []),
+    { k: 'mant', t: 'Mantenimiento', icon: Wrench, items: [
+      { k: 'mant', filtro: 'mant', titulo: 'Vencido', largo: 'Mantenimiento vencido', nivel: 'rojo', f: a => { const c = a.componentes.filter(x => x.estado === 'rojo'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, p: comp('rojo'), s: a => -Math.min(...a.componentes.map(x => x.restante != null && x.restante < 0 ? x.restante / LIMITE_DIA : x.urg)) },
+      { k: 'prox', titulo: 'Próximo (< 1,000 km o 15 días)', largo: 'Mantenimiento próximo (< 1,000 km o 15 días)', nivel: 'ambar', f: a => { const c = a.componentes.filter(x => x.estado === 'ambar'); return c.length ? c.map(x => `${x.nombre}: ${compTxt(x)}`).join(', ') : null; }, p: comp('ambar'), s: a => -Math.min(...a.componentes.map(x => x.urg)) },
+      { k: 'presup', titulo: 'Presupuestos por aprobar', nivel: 'ambar', f: a => a.pendientes.length ? a.pendientes.map(p => soles(p.costo)).join(', ') : null, p: a => a.pendientes.map(p => [p.pieza, soles(p.costo)]) },
+      { k: 'parada', titulo: 'Unidades paradas', nivel: 'ambar', f: (a, v) => { const p = paradaDe(v.placa, contratos).filter(x => x.abierta); return p.length ? p.map(x => `${x.motivo}, hace ${diasEntre(x.desde, hoyC)} d`).join(', ') : null; }, p: (a, v) => paradaDe(v.placa, contratos).filter(x => x.abierta).map(x => [`${x.motivo} · desde el ${fCorta(x.desde + 'T12:00')}`, `hace ${diasEntre(x.desde, hoyC)} d`]) },
+      { k: 'rend', titulo: 'Caída de rendimiento de combustible', nivel: 'ambar', f: a => a.alertaRend ? `−${Math.round(a.alertaRend.caida * 100)}%` : null, p: a => [['rinde menos que su promedio', `−${Math.round(a.alertaRend.caida * 100)}%`]] },
     ] },
-    { t: 'Documentos', icon: FileText, items: [
+    { k: 'docs', t: 'Documentos', icon: ShieldCheck, items: [
       docInd('docsv', 'Vencidos o sin fecha', d => !d.na && (d.dias == null || d.dias < 0), 'rojo'),
       docInd('hoy', 'Vencen hoy', d => d.dias === 0, 'rojo'),
       docInd('d7', 'Vencen en 7 días', d => d.dias != null && d.dias > 0 && d.dias <= 7, 'ambar'),
       docInd('d30', 'Vencen en 8 a 30 días', d => d.dias != null && d.dias > 7 && d.dias <= 30, 'ambar'),
     ] },
-    { t: 'Combustible y contratos', icon: ShieldAlert, items: [
-      { k: 'pap', titulo: 'Papeletas pendientes', nivel: 'rojo', f: a => { const p = a.recs.filter(papPendiente); return p.length ? `${soles(p.reduce((s, x) => s + (Number(x.monto) || 0), 0))} · ${[...new Set(p.map(x => x.entidad || 'sin entidad'))].join(', ')}` : null; } },
-      { k: 'rend', titulo: 'Caída de rendimiento de combustible', nivel: 'ambar', f: a => a.alertaRend ? `−${Math.round(a.alertaRend.caida * 100)}%` : null },
-      ...(Array.isArray(contratos) ? (() => {
-        const hoyC = fechaISO(new Date()); const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
-        const ult = v => { const c = contratos.filter(c => c.placa === v.placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0]; return c && c.estado === 'firmado' ? c : null; };
-        return [
-          { k: 'ctrv', foco: 'contrato', titulo: 'Contratos vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
-          { k: 'ctrp', foco: 'contrato', titulo: 'Contratos por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
-        ];
-      })() : []),
-    ] },
   ];
-  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a, d.v); return r ? { v: d.v, det: r, s: it.s ? it.s(d.a, d.v) : 0 } : null; }).filter(Boolean).sort((x, y) => y.s - x.s || x.v.placa.localeCompare(y.v.placa)) })) }));
+  const res = GRUPOS.map(g => ({ ...g, items: g.items.map(it => ({ ...it, hits: data.map(d => { const r = it.f(d.a, d.v); return r ? { v: d.v, a: d.a, det: r, s: it.s ? it.s(d.a, d.v) : 0 } : null; }).filter(Boolean).sort((x, y) => y.s - x.s || x.v.placa.localeCompare(y.v.placa)) })) }));
+  // Papeletas: un grupo por entidad, con quién es el responsable
+  const pend = db.records.filter(papPendiente).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)); const sumaP = l => l.reduce((s, r) => s + (Number(r.monto) || 0), 0);
+  const paps = [...ENTIDADES, 'Sin entidad'].map(e => ({ e, l: pend.filter(r => (r.entidad || 'Sin entidad') === e) })).filter(g => g.l.length);
+  const papTxt = r => { const rp = r.responsable; return rp && rp.nombre ? `${rp.nombre}${rp.tipo === 'mecanico' ? ' (mecánico)' : rp.ex ? ' (ex conductor)' : ''}` : `Responsable sin verificar${r.conductor ? ': ' + r.conductor : ''}`; };
+  const filasDe = it => it.hits.flatMap(h => it.p(h.a, h.v).map(([det, cif], n) => ({ key: h.v.placa + n, placa: h.v.placa, det, cif, cont: n > 0, abrir: () => onOpen(h.v.placa, typeof it.foco === 'function' ? it.foco(h.v) : it.foco) })));
+  const decidir = cob && cob.r ? cob.r.decidir : [];
+  const temas = [
+    ...res.map(g => ({ k: g.k, t: g.t, icon: g.icon, gr: g.items.filter(it => it.hits.length).map(it => ({ k: it.k, t: it.titulo, nota: it.nota, nivel: it.nivel, n: it.hits.length, filtro: it.filtro, filas: filasDe(it) })), sin: g.items.filter(it => !it.hits.length).map(it => (it.largo || it.titulo).replace(/ \(.*\)$/, '').toLowerCase()) })),
+    { k: 'pap', t: 'Papeletas', icon: Receipt, total: pend.length ? soles(sumaP(pend)) : '', sin: [], gr: paps.map(g => ({ k: 'pap' + g.e, t: `${g.e} · ${soles(sumaP(g.l))}`, nivel: 'rojo', n: g.l.length, filas: g.l.map(r => ({ key: r.id, placa: r.placa, det: papTxt(r), sub: `${fCorta(r.fecha)}${r.estadoPapeleta === 'En descargo' ? ' · en descargo' : ''}${r.descripcion ? ' · ' + r.descripcion : ''}`, cif: soles(r.monto), abrir: () => onOpen(r.placa) })) })) },
+    ...(cob ? [{ k: 'dec', t: 'Por decidir en Cobranzas', icon: Banknote, sin: [], gr: [...new Set(decidir.map(x => x.grupo))].map(t => { const l = decidir.filter(x => x.grupo === t); return { k: 'dec' + t, t, nivel: l[0].nivel, n: l.length, filas: l.map((x, i) => ({ key: x.placa + i, placa: x.placa, det: x.nombre, sub: x.det, cif: x.cif, abrir: () => x.uid && x.ficha ? cob.ir('conductores', x.uid) : cob.ir('cobranza') })) }; }) }] : []),
+  ].map(t => ({ ...t, gr: t.gr.slice().sort((x, y) => (x.nivel === 'rojo' ? 0 : 1) - (y.nivel === 'rojo' ? 0 : 1)) }));
+  const cuentaT = (t, niv) => t.gr.filter(g => g.nivel === niv).reduce((s, g) => s + g.n, 0);
+  const vistos = temas.filter(t => filtro === 'todo' || filtro === 'rojo' || t.k === filtro).map(t => filtro === 'rojo' ? { ...t, gr: t.gr.filter(g => g.nivel === 'rojo') } : t).filter(t => filtro !== 'rojo' || t.gr.length);
+  const sinCasos = temas.flatMap(t => t.sin);
   const total = data.length || 1;
   const c = e => data.filter(d => d.a.estadoGeneral === e).length;
-  const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n');
+  const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.largo || it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n') + `\n\n*Papeletas pendientes*\n${pend.length ? `🔴 ${pend.length} · ${soles(sumaP(pend))}: ` + pend.map(r => `${r.placa} (${r.entidad || 'sin entidad'} ${soles(r.monto)})`).join('; ') : '🟢 ninguna'}`;
+  const chip = (k, txt, n, niv) => <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} className={`shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 inline-flex items-center gap-1.5 ${filtro === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-900'}`}>{txt}{n > 0 && <span className={`min-w-[20px] h-5 px-1 rounded-full text-xs font-bold inline-flex items-center justify-center ${COLORS[niv].chip}`}>{n}</span>}</button>;
   return (
     <section className="space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
@@ -2018,87 +2035,26 @@ function EstadoFlota({ data, onOpen, toast, onFiltrar, contratos, onEstado, acci
         </div>
       </div>
       {arriba}
-      <h3 className="font-display font-bold text-lg pt-1">Para atender</h3>
-      <div className="lg:columns-2 2xl:columns-3 gap-3 [&>*]:break-inside-avoid [&>*]:mb-3">
-        {papeletas}
-        {res.map(g => ({ ...g, items: g.items.filter(it => it.k !== 'pap') })).map(g => { const I = g.icon; return (
-          <div key={g.t} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-            <h3 className="font-display font-semibold px-4 pt-3 pb-1 flex items-center gap-2"><I className="w-5 h-5 text-[#a87a1c]" />{g.t}</h3>
-            <div className="divide-y divide-slate-100">
-              {g.items.filter(it => it.hits.length).map(it => { const n = it.hits.length; const col = COLORS[it.nivel]; const ab = abiertos[it.k]; const vis = ab ? it.hits : it.hits.slice(0, MAXV); return (
-                <div key={it.k} className="px-4 py-2.5">
-                  <div className="flex items-center gap-2"><span className={`min-w-[28px] h-7 px-1.5 rounded-lg flex items-center justify-center text-sm font-bold ${col.chip}`}>{n}</span><span className="text-sm font-semibold flex-1 text-slate-900">{it.titulo}</span>{it.filtro && onFiltrar && <button onClick={() => onFiltrar(it.filtro)} className="shrink-0 min-h-[36px] px-2 text-xs font-semibold text-[#a87a1c] underline">Ver en lista</button>}</div>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 mt-1 pl-10">{vis.map(h => <button key={h.v.placa} onClick={() => onOpen(h.v.placa, it.foco)} className="min-h-[34px] px-1.5 -mx-1.5 rounded-md text-sm text-left flex items-center gap-2 hover:bg-slate-50"><EstadoIcon estado={it.nivel} className="w-3.5 h-3.5 shrink-0" /><b className="font-semibold tracking-wide nowrap shrink-0">{h.v.placa}</b><span className="text-slate-600 leading-snug py-1">{h.det}</span></button>)}</div>
-                  {n > MAXV && <button onClick={() => setAbiertos({ ...abiertos, [it.k]: !ab })} className="ml-10 mt-1 min-h-[36px] text-sm font-semibold text-[#a87a1c]">{ab ? 'Mostrar menos' : `Ver los ${n} (${n - MAXV} más)`}</button>}
-                </div>); })}
-              {g.items.some(it => !it.hits.length) && <p className="px-4 py-2.5 text-xs text-slate-500 flex items-start gap-1.5 bg-slate-50/60"><Check className="w-4 h-4 text-emerald-600 shrink-0" /><span>{g.items.every(it => !it.hits.length) ? 'Todo en orden.' : 'Sin casos: ' + g.items.filter(it => !it.hits.length).map(it => it.titulo.replace(/ \(.*\)$/, '').toLowerCase()).join(' · ')}</span></p>}
-            </div>
-          </div>); })}
+      {cob && <CobranzaInicio cob={cob} />}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-1">
+        <h3 className="font-display font-bold text-lg mr-2">Para atender</h3>
+        <div className="flex flex-wrap gap-2">{chip('todo', 'Todo', 0)}{chip('rojo', 'Solo vencido', temas.reduce((s, t) => s + cuentaT(t, 'rojo'), 0), 'rojo')}{temas.map(t => chip(t.k, t.k === 'dec' ? 'Por decidir' : t.t, 0))}</div>
       </div>
-      {(() => {
-        const mesAnio = f => new Date(f).toLocaleDateString('es-PE', { month: 'short', year: 'numeric' }).replace('.', '');
-        const docTxt = d => d.pendienteRT ? `1.ª RT ${d.primeraRT}` : d.na ? '' : d.dias == null ? 'Sin fecha' : d.dias < 0 ? `Vencido ${-d.dias} d` : d.dias === 0 ? 'Vence hoy' : d.dias <= 60 ? `${d.dias} días` : mesAnio(d.fecha);
-        const COLS = [['rev', 'Revisión'], ['km', 'KM / límite'], ['mec', 'Mecánico (más urgente)'], ...DOCS.map(d => [d[0], d[2]])];
-        const filas = data.map(({ v, a }) => {
-          const p = a.enCurso || a.ultimoPeriodo;
-          const cols = {
-            rev: { est: a.revEstado, txt: a.diasDesdeRev == null ? 'Sin revisiones' : a.diasDesdeRev > 7 ? haceTxt(a.diasDesdeRev) : a.tocaHoy ? 'Toca hoy' : haceTxt(a.diasDesdeRev), val: a.diasDesdeRev == null ? -1e6 : -a.diasDesdeRev },
-            km: { est: p ? a.kmEstado : 'na', txt: p ? `${fmt(p.km)} / ${fmt(p.limite)}` : '', sub: p ? `en ${p.dias} d` : '', val: p ? p.limite - p.km : 1e9 },
-            mec: { est: a.peor ? a.peor.estado : 'na', txt: a.peor ? `${a.peor.nombre}: ${compTxt(a.peor)}` : '', val: a.peor ? a.peor.urg : 1e9 },
-          };
-          a.docs.forEach(d => { cols[d.key] = { est: d.na ? 'na' : d.estado, txt: docTxt(d), val: d.na ? 1e9 : d.pendienteRT ? -1e5 : d.dias == null ? -1e6 : d.dias }; });
-          const vals = Object.values(cols);
-          return { v, a, cols, rojos: vals.filter(c => c.est === 'rojo').length, ambar: vals.filter(c => c.est === 'ambar').length };
-        });
-        const conAl = filas.filter(f => f.rojos + f.ambar > 0).length;
-        const vis = filas.filter(f => !soloAl || f.rojos + f.ambar > 0).sort((x, y) => ordT === 'placa' ? x.v.placa.localeCompare(y.v.placa) : ordT === 'gravedad' ? y.rojos - x.rojos || y.ambar - x.ambar || x.v.placa.localeCompare(y.v.placa) : x.cols[ordT].val - y.cols[ordT].val || x.v.placa.localeCompare(y.v.placa));
-        const chip = (on, txt, fn) => <button onClick={fn} aria-pressed={on} className={`shrink-0 min-h-[40px] px-2 sm:px-3 rounded-full text-[13px] sm:text-sm leading-tight font-semibold border-2 ${on ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{txt}</button>;
-        const celda = c => c.est === 'na' ? <td className="px-2 py-1.5 text-slate-300">—</td>
-          : c.est === 'verde' ? <td className="px-2 py-1.5 nowrap text-slate-700">{c.txt}{c.sub ? <span className="text-slate-400"> {c.sub}</span> : null}</td>
-          : <Cell estado={c.est}>{c.txt}{c.sub ? ' ' + c.sub : ''}</Cell>;
-        return (
-          <div className="space-y-2">
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-              <h3 className="font-display font-bold text-lg mr-auto w-full sm:w-auto">Detalle por unidad</h3>
-              <div className="grid grid-cols-2 sm:flex gap-2 w-full sm:w-auto">
-              {chip(soloAl, `Solo con alertas (${conAl})`, () => setSoloAl(true))}
-              {chip(!soloAl, `Todas (${filas.length})`, () => setSoloAl(false))}
-              <span className="w-px h-6 bg-slate-300 mx-1 hidden sm:block self-center" />
-              {chip(ordT === 'gravedad', 'Más graves primero', () => setOrdT('gravedad'))}
-              {chip(ordT === 'placa', 'Por placa', () => setOrdT('placa'))}
-            </div></div>
-            <p className="text-xs text-slate-500">Solo se colorea lo que necesita atención.<span className="hidden sm:inline"> Toque el título de una columna para ver primero lo más urgente de esa columna.</span></p>
-            <div className="sm:hidden space-y-2">
-              <label className="grid gap-1 text-sm"><span className="text-slate-600">Ver primero lo urgente en:</span>
-                <select value={ordT === 'gravedad' || ordT === 'placa' ? '' : ordT} onChange={e => setOrdT(e.target.value || 'gravedad')} className="flex-1 min-w-0 min-h-[44px] px-2 rounded-xl border-2 border-slate-300 bg-white text-sm">
-                  <option value="">Todo (más graves primero)</option>{COLS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select></label>
-              {vis.length === 0 && <p className="bg-white rounded-2xl border-2 border-slate-200 px-3 py-6 text-center text-slate-500">Ninguna unidad tiene alertas. Todo en orden.</p>}
-              {vis.map(({ v, cols }) => { const al = COLS.filter(([k]) => cols[k].est === 'rojo' || cols[k].est === 'ambar'); return (
-                <button key={v.placa} onClick={() => onOpen(v.placa)} className="w-full text-left bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2">
-                  <div className="flex items-center gap-2"><Plate placa={v.placa} /><span className="flex-1 min-w-0 truncate text-sm text-slate-600">{v.conductor}</span><ChevronRight className="w-5 h-5 text-slate-400 shrink-0" /></div>
-                  {al.length ? <div className="flex flex-wrap gap-1.5">{al.map(([k, l]) => { const c = cols[k]; const I = ESTADO_ICON[c.est]; return <span key={k} className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold ${COLORS[c.est].soft}`}><I className="w-3.5 h-3.5 shrink-0" />{l.replace(' (más urgente)', '')}: {c.txt}{c.sub ? ' ' + c.sub : ''}</span>; })}</div>
-                    : <p className="text-xs text-emerald-700 font-semibold flex items-center gap-1"><Check className="w-4 h-4" />Todo en orden</p>}
-                </button>); })}
-            </div>
-            <div className="hidden sm:block bg-white rounded-2xl border-2 border-slate-200 overflow-auto max-h-[75vh]">
-              <table className="w-full text-sm">
-                <thead><tr className="text-left text-xs text-slate-600">
-                  <th className="px-2 py-2 sticky left-0 top-0 z-20 bg-white border-b"><button onClick={() => setOrdT('placa')} className={`min-h-[36px] font-semibold ${ordT === 'placa' ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}`}>Placa</button></th>
-                  {COLS.map(([k, l]) => { const I = DOC_ICON[k]; return <th key={k} aria-sort={ordT === k ? 'ascending' : 'none'} className="px-2 py-2 sticky top-0 z-10 bg-white border-b nowrap"><button onClick={() => setOrdT(k)} className={`min-h-[36px] font-semibold inline-flex items-center gap-1 ${ordT === k ? 'text-black underline decoration-[#c9962b] decoration-2 underline-offset-4' : ''}`}>{I && <I className="w-3.5 h-3.5" />}{l}</button></th>; })}
-                </tr></thead>
-                <tbody>
-                  {vis.length === 0 && <tr><td colSpan={COLS.length + 1} className="px-3 py-6 text-center text-slate-500">Ninguna unidad tiene alertas. Todo en orden.</td></tr>}
-                  {vis.map(({ v, cols }) => (
-                    <tr key={v.placa} className="border-b last:border-0 hover:bg-amber-50/40">
-                      <td className="px-2 py-1.5 sticky left-0 bg-white"><button onClick={() => onOpen(v.placa)} className="text-left min-h-[44px] max-w-[190px]"><span className="block font-display font-extrabold tracking-wider nowrap underline decoration-[#c9962b] underline-offset-4">{v.placa}</span><span className="block text-xs text-slate-500 truncate">{v.conductor}</span></button></td>
-                      {COLS.map(([k]) => <React.Fragment key={k}>{celda(cols[k])}</React.Fragment>)}
-                    </tr>))}
-                </tbody>
-              </table>
-            </div>
-          </div>);
-      })()}
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3" data-t="para-atender">
+        {vistos.map(t => { const I = t.icon, nr = cuentaT(t, 'rojo'), na = cuentaT(t, 'ambar'); return (
+          <section key={t.k} className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col">
+            <h3 className="font-display font-semibold px-4 h-12 shrink-0 flex items-center gap-2"><I className="w-5 h-5 text-[#a87a1c] shrink-0" /><span>{t.t}</span>{nr > 0 && <span className={`min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center ${COLORS.rojo.chip}`}>{nr}</span>}{na > 0 && <span className={`min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center ${COLORS.ambar.chip}`}>{na}</span>}{t.total && <b className="ml-auto text-sm nowrap text-red-800">{t.total}</b>}</h3>
+            {t.gr.map(g => { const ab = abiertos[g.k]; const vis = ab ? g.filas : g.filas.slice(0, MAXV); const mas = g.filas.length - MAXV; return (
+              <div key={g.k} data-t={'grupo-' + g.k} className="border-t border-slate-200 pb-1">
+                <div className="px-4 pt-2.5 pb-1.5 flex items-center gap-2 text-[13px] font-semibold"><span className={`w-2 h-2 rounded-full shrink-0 ${COLORS[g.nivel].dot}`} /><span className={COLORS[g.nivel].text}>{g.t}</span><span className="text-slate-500 font-normal">{g.n}</span>{g.filtro && onFiltrar && <button onClick={() => onFiltrar(g.filtro)} className="ml-auto shrink-0 -my-2 min-h-[36px] text-xs font-semibold text-[#a87a1c] underline">Ver en lista</button>}</div>
+                {g.nota && <p className="px-4 pb-2 text-xs text-slate-500">{g.nota}</p>}
+                {vis.map(f => <FilaInicio key={f.key} {...f} nivel={g.nivel} onClick={f.abrir} />)}
+                {mas > 0 && <button onClick={() => setAbiertos({ ...abiertos, [g.k]: !ab })} className="w-full text-left px-4 min-h-[40px] border-t border-slate-100 text-sm font-semibold text-[#a87a1c] hover:bg-slate-50">{ab ? 'Mostrar menos' : `Ver ${mas} más`}</button>}
+              </div>); })}
+            {!t.gr.length && <div className="border-t border-slate-200"><VacioInicio>Todo en orden.</VacioInicio></div>}
+          </section>); })}
+      </div>
+      {filtro === 'todo' && sinCasos.length > 0 && <p className="text-xs text-slate-500 flex items-start gap-1.5"><Check className="w-4 h-4 text-emerald-600 shrink-0" /><span>Sin casos: {sinCasos.join(' · ')}</span></p>}
     </section>
   );
 }
@@ -2123,6 +2079,7 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   const ctActual = useMemo(() => { if (!v) return null; const hoy = fechaISO(new Date()); return (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.inicio <= hoy).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0] || null; }, [v, contratos]);
   const bajo = useBajo(190);
   if (!v) return null;
+  const copiarPlaca = <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} title="Copiar placa" aria-label="Copiar placa" className="shrink-0 w-11 h-11 rounded-lg bg-white/10 inline-flex items-center justify-center hover:bg-white/20"><Copy className="w-5 h-5 text-[#e3b54a]" /></button>;
   const close = () => setModal(null);
 
   return (
@@ -2142,14 +2099,16 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
           <div className="sm:hidden mt-2 space-y-3">
             <div className="flex items-center gap-3">
               <FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} />
-              <div className="min-w-0 flex-1"><Plate placa={v.placa} big />{(modelo || v.color) && <p className="mt-1.5 text-[15px] font-semibold text-white leading-tight">{modelo}{v.color && <span className="font-normal text-zinc-400">{modelo ? ' · ' : ''}{v.color}</span>}</p>}</div>
+              <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><Plate placa={v.placa} big />{copiarPlaca}</div></div>
             </div>
-            <div className="grid grid-cols-2 gap-2">{dato('KM actual', fmt(v.kmActual), true)}{dato('Conductor', v.conductor || 'Sin conductor')}</div>
+            <div className="grid grid-cols-2 gap-2">{dato('KM actual', fmt(v.kmActual), true)}{dato('Conductor', v.conductor || 'Sin conductor')}{modelo && dato('Vehículo', modelo)}{v.color && dato('Color', v.color)}</div>
             {(v.propietario || v.tarjeta) && <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-zinc-400">{v.propietario && <span>Propietario: <b className="text-zinc-200 font-semibold">{v.propietario}</b></span>}{v.tarjeta && v.tarjeta !== v.propietario && <span>Tarjeta a nombre de: <b className="text-zinc-200 font-semibold">{v.tarjeta}</b></span>}</div>}
           </div>); })()}
-          <div className="hidden sm:flex items-end justify-between mt-2 gap-3">
-            <div className="flex items-end gap-3 min-w-0"><FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} /><div className="min-w-0"><Plate placa={v.placa} big /><p className="text-zinc-300 text-sm mt-1">{[`${v.marca} ${v.modelo} ${v.anio}`.trim(), v.color].filter(Boolean).join(' · ')}{v.conductor ? ' · ' + v.conductor : ''}</p>{(v.propietario || v.tarjeta) && <p className="text-zinc-400 text-xs">{v.propietario ? 'Propietario: ' + v.propietario : ''}{v.tarjeta && v.tarjeta !== v.propietario ? (v.propietario ? ' · ' : '') + 'Tarjeta: ' + v.tarjeta : ''}</p>}</div></div>
-            <div className="hidden sm:block text-right"><p className="text-xs text-zinc-400">KM actual</p><p className="font-display font-extrabold text-2xl nowrap">{fmt(v.kmActual)}</p></div>
+          <div className="hidden sm:flex items-center mt-2 gap-5">
+            <FotoMini v={v} esGer={esGer} onClick={() => setVerFoto(fotoPrincipal(v) ? fotoPrincipal(v)[0] : 'frente')} />
+            <div className="flex-1"><div className="flex items-center gap-2"><Plate placa={v.placa} big />{copiarPlaca}</div>
+              <dl data-t="datos-unidad" className="mt-2 flex flex-wrap gap-x-8 gap-y-2">{[['Conductor', v.conductor || 'Sin conductor'], ['Vehículo', [v.marca, v.modelo, v.anio].filter(Boolean).join(' ')], ['Color', v.color], ['Propietario', v.propietario], ['Tarjeta a nombre de', v.tarjeta !== v.propietario ? v.tarjeta : '']].filter(x => x[1]).map(([t, x]) => <div key={t}><dt className="text-xs text-zinc-400">{t}</dt><dd className="text-[15px] font-semibold text-white leading-snug">{x}</dd></div>)}</dl></div>
+            <div className="shrink-0 text-right"><p className="text-xs text-zinc-400">KM actual</p><p className="font-display font-extrabold text-3xl nowrap">{fmt(v.kmActual)}</p></div>
           </div>
         </div>
       </header>
@@ -2161,28 +2120,25 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
         {pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" /><div className="flex-1 min-w-[200px] text-amber-950 text-sm"><p>Entrega a <b>{pendActa.conductor}</b> (contrato {pendActa.contrato})</p><p className="flex flex-wrap gap-x-3 mt-1 font-semibold"><span className="text-emerald-700">✓ Verificación</span><span className="text-emerald-700">✓ Contrato</span><span>○ Checklist</span><span>○ Video</span></p></div><button onClick={() => setModal({ entrega: { modo: 'entrega' } })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Hacer checklist de entrega</button></div>}
         {pendVideo && !pendActa && <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 flex flex-wrap items-center gap-3"><Camera className="w-6 h-6 text-amber-600 shrink-0" /><p className="flex-1 min-w-[200px] text-amber-950 text-sm">{pendVideo.videoPendiente ? <>El video de la {pendVideo.modo === 'devolucion' ? 'devolución' : 'entrega'} quedó guardado en la página pero <b>no llegó a Google Drive</b>.</> : <>{pendVideo.modo === 'devolucion' ? 'Devolución' : 'Entrega'} de {pendVideo.modo === 'devolucion' ? pendVideo.conductor : pendVideo.entregaA} ({fCorta(pendVideo.fecha)}): <span className="font-semibold">{pendVideo.modo !== 'devolucion' && <span className="text-emerald-700">✓ Contrato · </span>}<span className="text-emerald-700">✓ Checklist</span> · ○ Video</span></>}</p>
           {pendVideo.videoPendiente ? <button onClick={async () => { try { toast('Enviando el video a Drive…'); await reintentarVideo(pendVideo); toast('Video guardado en Google Drive'); } catch (e) { toast(e.message); } }} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Reintentar envío</button> : <button onClick={() => setModal({ video: pendVideo })} className="min-h-[44px] px-4 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm">Grabar video</button>}</div>}
-        <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <ActionBtn icon={CalendarCheck} title="Revisión / KM" sub={revTxt(a)} onClick={() => setModal('lectura')} hot={a.revEstado !== 'verde'} />
-          <ActionBtn icon={Wrench} title="Mantenimiento" sub="Taller y repuestos" onClick={() => setModal('mant')} />
-          <ActionBtn icon={Fuel} title="Combustible / Papeletas" sub="Incidencias" onClick={() => setModal('comb')} />
-          <ActionBtn icon={ArrowLeftRight} title="Entrega o devolución" sub="Acta de la unidad" onClick={() => setModal({ entrega: {} })} hot={!!pendActa} />
+        <section className="grid grid-cols-4 gap-2">
+          <ActionBtn icon={Gauge} title="Revisión" sub={'Registrar revisión o KM · ' + revTxt(a)} aviso={a.revEstado === 'verde' ? null : a.diasDesdeRev == null ? 'Sin datos' : a.diasDesdeRev > 7 ? 'Atrasada' : a.tocaHoy ? 'Toca hoy' : null} onClick={() => setModal('lectura')} hot={a.revEstado !== 'verde'} />
+          <ActionBtn icon={Wrench} title="Taller" sub="Registrar mantenimiento, taller y repuestos" onClick={() => setModal('mant')} />
+          <ActionBtn icon={Receipt} title="Papeletas" sub="Registrar papeleta o incidente" onClick={() => setModal('pap')} />
+          <ActionBtn icon={Key} title={pendActa || !v.conductor ? 'Entrega' : 'Devolución'} sub="Acta de entrega o devolución de la unidad" aviso={pendActa ? 'Pendiente' : null} onClick={() => setModal({ entrega: {} })} hot={!!pendActa} />
         </section>
         <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3">
-          <div className={`grid ${v.conductor ? 'grid-cols-2' : 'grid-flow-col auto-cols-fr'} sm:flex sm:flex-wrap gap-2`}>
-            {esGer && <BtnLapiz nombre="Editar vehículo" oscuro onClick={() => setModal('editar')} />}
-            {v.conductor && <button onClick={() => setModal('mensaje')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" />Mensaje</button>}
-            <button onClick={async () => toast((await copiar(v.placa)) ? `Placa ${v.placa} copiada` : 'No se pudo copiar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><Copy className="w-4 h-4 shrink-0" /><span className="sm:hidden">Copiar</span><span className="hidden sm:inline nowrap">Copiar placa</span></button>
-            {v.conductor && <button onClick={() => setModal('histcond')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 font-semibold text-sm inline-flex items-center justify-center gap-1.5 hover:border-slate-500"><History className="w-4 h-4 shrink-0 text-[#a87a1c]" /><span className="sm:hidden">Historial</span><span className="hidden sm:inline nowrap">Enviar historial</span></button>}
+          <div className="grid grid-flow-col auto-cols-fr sm:flex gap-2">
+            {[...(esGer ? [['Editar vehículo', PenLine, () => setModal('editar')]] : []), ...(v.conductor ? [['Mensaje al conductor', MessageCircle, () => setModal('mensaje')], ['Enviar historial al conductor', Send, () => setModal('histcond')]] : [])].map(([t, I, f]) => <button key={t} title={t} aria-label={t} onClick={f} className="min-h-[48px] sm:w-14 rounded-xl bg-white border border-slate-300 inline-flex items-center justify-center hover:border-slate-500"><I className="w-5 h-5 text-[#a87a1c]" /></button>)}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#a87a1c]" />Consultar papeletas <span className="font-normal text-slate-500 text-xs">(la placa se copia sola)</span></p>
-            <div className="grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={e => { copiarYa(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }} className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center gap-1 hover:border-slate-500">{n}<ExternalLink className="hidden sm:block w-3.5 h-3.5 shrink-0 text-slate-400" /></a>)}</div>
+            <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5" title="La placa se copia sola"><Search className="w-4 h-4 text-[#a87a1c]" />Papeletas en</p>
+            <div className="grid grid-cols-4 sm:flex gap-2 w-full sm:w-auto">{CONSULTA_PAPELETAS.map(([n, url]) => <a key={n} href={url} target="_blank" rel="noopener" onClick={e => { copiarYa(v.placa).then(ok => ok && toast(`Placa ${v.placa} copiada: péguela en ${n}`)); abrirConsulta(e, n, url); }} className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white font-semibold text-sm inline-flex items-center justify-center hover:border-slate-500">{n}</a>)}</div>
           </div>
         </section>
 
         <div className="pt-1">
-          <Deslizable foco={vtab} fondo="#ffffff" className={`grid grid-cols-3 sm:flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
-            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gráficos y gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I], n) => <button key={k} role="tab" data-atajo-tab={k} title={`${l} (Alt + ${n + 1})`} aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[52px] sm:min-h-[48px] px-1 sm:px-3 lg:px-1 rounded-lg text-xs sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="text-center leading-tight sm:whitespace-nowrap">{l}</span></button>)}
+          <Deslizable foco={vtab} fondo="#ffffff" className={`grid ${esGer ? 'grid-cols-5' : 'grid-cols-4'} sm:flex lg:grid ${esGer ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-1 bg-white border-2 border-slate-200 p-1 rounded-xl`} role="tablist">
+            {[['resumen', 'Resumen', Gauge], ['historial', 'Historial', History], ['conductores', 'Conductores', Users], ['graficos', 'Gastos', BarChart3], ...(esGer ? [['contrato', 'Contrato', FileText]] : [])].map(([k, l, I], n) => <button key={k} role="tab" data-atajo-tab={k} title={`${l} (Alt + ${n + 1})`} aria-selected={vtab === k} onClick={() => cambiarVtab(k)} className={`shrink-0 sm:flex-1 lg:flex-none min-h-[52px] sm:min-h-[48px] px-0 sm:px-3 lg:px-1 rounded-lg text-[11px] sm:text-sm font-semibold inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 ${vtab === k ? 'bg-black text-[#ecc35e]' : 'text-slate-600'}`}><I className="w-4 h-4 shrink-0" /><span className="text-center leading-tight sm:whitespace-nowrap">{l}</span></button>)}
           </Deslizable>
         </div>
 
@@ -2295,10 +2251,11 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
   );
 }
 
-const ActionBtn = ({ icon: I, title, sub, onClick, hot }) => (
-  <button onClick={onClick} className={`min-h-[104px] rounded-2xl p-3 text-left flex flex-col justify-between border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900'}`}>
-    <I className={`w-8 h-8 ${hot ? 'text-[#e3b54a]' : 'text-[#a87a1c]'}`} />
-    <span><span className="block font-display font-extrabold leading-tight">{title}</span><span className={`block text-xs ${hot ? 'text-zinc-300' : 'text-slate-600'}`}>{sub}</span></span>
+const ActionBtn = ({ icon: I, title, sub, aviso, onClick, hot }) => (
+  <button onClick={onClick} title={sub} aria-label={`${title}: ${sub}`} className={`relative min-h-[92px] sm:min-h-[100px] rounded-2xl px-1 pt-4 pb-3 flex flex-col items-center justify-center gap-2 border-2 active:scale-[.98] transition ${hot ? 'bg-black text-white border-black shadow-lg shadow-black/30 ring-1 ring-[#c9962b]' : 'bg-white border-slate-300 text-slate-900 hover:border-slate-500'}`}>
+    {aviso && <span className="absolute top-1 sm:top-2 inset-x-1 sm:left-auto sm:right-2 text-center rounded-full bg-red-600 text-white text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 leading-[18px]">{aviso}</span>}
+    <I className={`w-8 h-8 ${aviso ? 'mt-1 sm:mt-0' : ''} ${hot ? 'text-[#e3b54a]' : 'text-[#a87a1c]'}`} />
+    <span className="font-display font-extrabold text-[13px] sm:text-base leading-tight text-center">{title}</span>
   </button>
 );
 
@@ -3418,12 +3375,12 @@ function CombForm({ v, a, db, onClose, onSave, tabInicial, rec, periodo }) {
     guardar({ ...base(), ...rsp, tipo: 'incidente', tipoIncidente: tipoInc, descripcion: desc, foto });
   };
   return (
-    <Sheet title={`${rec ? 'Corregir ' + TIPO_LABEL[rec.tipo].toLowerCase() : 'Combustible e incidencias'} · ${v.placa}`} onClose={onClose} icon={Fuel}>
+    <Sheet title={`${rec ? 'Corregir ' + TIPO_LABEL[rec.tipo].toLowerCase() : 'Papeletas e incidentes'} · ${v.placa}`} onClose={onClose} icon={Receipt}>
       {rec && <CorrigeCabecera rec={rec} />}
       {periodo && <div data-t="pap-periodo" className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3 text-sm text-sky-950"><p>Papeleta del periodo de <b>{periodo.conductor}</b>: {segTxt(periodo)}.</p><p className="mt-1">Cambie la fecha y hora a las que figuran en la papeleta.</p>
         {!isNaN(t) && (t < periodo.desde || t > periodo.hasta) && <p className="mt-1 font-semibold text-amber-800">Esa fecha está fuera de este periodo: el responsable se calcula según la fecha (revíselo abajo).</p>}</div>}
       {!rec && !periodo && <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
-        {[['comb', 'Combustible'], ['pap', 'Papeleta'], ['inc', 'Incidente']].map(([k, l]) => <button key={k} onClick={() => { setTab(k); setErr(''); setDesc(''); }} className={`min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}`}>{l}</button>)}
+        {[['pap', 'Papeleta'], ['inc', 'Incidente'], ['comb', 'Combustible']].map(([k, l]) => <button key={k} onClick={() => { setTab(k); setErr(''); setDesc(''); }} className={`min-h-[48px] rounded-lg font-semibold text-sm ${tab === k ? 'bg-white shadow text-black' : 'text-slate-600'}`}>{l}</button>)}
       </div>}
       {tab === 'comb' && <>
         <div className="grid grid-cols-2 gap-3">
@@ -3669,7 +3626,7 @@ function EntregaForm({ v, records, esGer, usuario, nombreUsuario, inicial, onClo
   // 3) checklist completa
   const titulo = modo === 'entrega' ? `Checklist de entrega · ${persona || 'nuevo conductor'}` : `Checklist de devolución · ${persona}`;
   return (
-    <Pantalla placa={v.placa} titulo={titulo} sub={[v.marca, v.modelo, v.anio, v.color].filter(Boolean).join(' · ')} onClose={onClose} ancho
+    <Pantalla placa={v.placa} titulo={titulo} sub={[v.marca, v.modelo, v.anio, v.color && v.color.toLowerCase()].filter(Boolean).join(' ')} onClose={onClose} ancho
       pie={<div className="flex items-center gap-3"><div className="flex-1"><div className="h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-emerald-600 transition-all" style={{ width: `${hechos / CK_ITEMS.length * 100}%` }} /></div><p className="text-xs text-slate-600 mt-1">Revisados {hechos} de {CK_ITEMS.length}{err ? '' : hechos < CK_ITEMS.length ? ' · toque "Guardar" y le llevo al que falta' : ' · completo'}</p>{err && <p className="text-red-700 font-semibold text-sm">{err}</p>}</div><Btn className="text-lg px-6" onClick={submit}><Check className="w-5 h-5" />Guardar</Btn></div>}>
       {!ini.modo && !pend && <button type="button" onClick={() => { if (!hechos || window.confirm('¿Volver a elegir? Se borrará lo que marcó en este checklist.')) { descartar(); setModo(null); setSinCt(false); } }} className="self-start min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm">← Volver a elegir: entrega o devolución</button>}
       {recuperado && <div className="rounded-xl bg-sky-50 border-2 border-sky-300 p-3 text-sm flex flex-wrap items-center gap-3"><span className="flex-1 min-w-[200px]"><b>Se recuperó lo que había avanzado</b> ({new Date(recuperado).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}). Continúe donde se quedó.</span><button type="button" onClick={() => { if (window.confirm('¿Borrar lo avanzado y empezar el checklist de nuevo?')) descartar(); }} className="min-h-[40px] px-3 rounded-lg border-2 border-slate-300 bg-white font-semibold">Empezar de nuevo</button></div>}
@@ -4435,7 +4392,7 @@ function Pantalla({ titulo, sub, onClose, children, pie, ancho, placa }) {
   return (
     <div className="fixed inset-0 z-50 bg-[#f2f2f0] flex flex-col" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={avanzarConEnter}>
       <div className="bg-black text-white border-b-2 border-[#c9962b] px-4 py-3 flex items-center gap-3">
-        {placa ? <span className="shrink-0 nowrap rounded-md bg-white text-black border-2 border-zinc-300 px-2 py-0.5 font-display font-extrabold text-lg sm:text-xl tracking-wider leading-tight">{placa}</span> : <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />}
+        {placa ? <Plate placa={placa} big /> : <FileText className="w-6 h-6 text-[#e3b54a] shrink-0" />}
         <div className="flex-1 min-w-0"><h2 className="font-display font-extrabold text-base sm:text-lg leading-tight line-clamp-2 sm:line-clamp-none sm:truncate">{sinCortarPlaca(titulo)}</h2>{sub && <p className={`${placa ? 'text-sm text-white font-semibold' : 'text-xs text-zinc-300'} truncate`}>{sub}</p>}</div>
         <button onClick={onClose} className="min-h-[44px] px-3 rounded-lg bg-zinc-800 font-semibold text-sm">Cerrar</button>
       </div>
@@ -6271,12 +6228,12 @@ function BuscadorGeneral({ db, onOpen, onClose }) {
   );
 }
 function ListaAtajos({ ficha, esGer, onClose }) {
-  const tabs = ficha ? ['Resumen', 'Historial', 'Conductores', 'Gráficos y gastos', ...(esGer ? ['Contrato'] : [])] : TABS_PANEL.map(t => t[1]);
+  const tabs = ficha ? ['Resumen', 'Historial', 'Conductores', 'Gastos', ...(esGer ? ['Contrato'] : [])] : TABS_PANEL.map(t => t[1]);
   const filas = [['/ o Ctrl + K', 'Abre el buscador de la pantalla donde está (Vehículos, Gastos, Presupuestos, "¿Quién manejaba?" o la ventana de Revisiones / KM). Si no tiene, abre el buscador general de vehículos.'], ['↑ ↓ y Enter', 'Eligen una sugerencia y la abren.'], ['Esc', 'Cierra las sugerencias. Si no hay, borra la búsqueda o cierra la ventana.'], ...tabs.map((t, i) => [`Alt + ${i + 1}`, `Ir a ${t}`]), ['Alt + R', 'Abre "Revisiones / KM de la flota" (desde cualquier pantalla)'], ['?', 'Muestra esta lista']];
   return (
     <Sheet title="Atajos de teclado" onClose={onClose}>
       <table className="w-full text-sm"><tbody>{filas.map(([k, d]) => <tr key={k} className="border-b border-slate-100 last:border-0"><td className="py-2 pr-3 align-top nowrap"><kbd className="k">{k}</kbd></td><td className="py-2">{d}</td></tr>)}</tbody></table>
-      <p className="text-sm text-slate-600">{ficha ? 'Estos números son de las pestañas de la ficha. En la pantalla principal cambian a Inicio, Vehículos, Presupuestos, Gastos y Más.' : 'Dentro de la ficha de un vehículo, Alt + número cambia entre sus pestañas.'} "/" y "?" no hacen nada mientras escribe en una casilla; Ctrl + K y Alt + número sí. Solo sirven con teclado (computadora).</p>
+      <p className="text-sm text-slate-600">{ficha ? 'Estos números son de las pestañas de la ficha. En la pantalla principal cambian a las pestañas del menú.' : 'Dentro de la ficha de un vehículo, Alt + número cambia entre sus pestañas.'} "/" y "?" no hacen nada mientras escribe en una casilla; Ctrl + K y Alt + número sí. Solo sirven con teclado (computadora).</p>
       <Btn className="w-full" onClick={onClose}>Listo</Btn>
     </Sheet>
   );
