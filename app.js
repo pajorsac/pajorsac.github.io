@@ -2469,7 +2469,7 @@
             return out;
     } }
     /* ---------- Kardex del almacén (paso 1, 28 dic 2026) ----------
-       El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial. Paso 2: compras y devoluciones al proveedor (KdxCompra). Las salidas vienen después.
+       El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial. Paso 2: compras y devoluciones al proveedor (KdxCompra). Paso 3: salidas (KdxSalida), que crean solas el mantenimiento del auto.
        El conteo se guarda solo con la función kardex_contar de la base: corregirlo pide motivo y el anterior queda anulado, no borrado.
        Mientras se prueba, solo lo ve Jefferson. */
     const kdxVisible = email => BASE_ID === 'minaya' && /^jefferson@/i.test(email || '');
@@ -2477,8 +2477,37 @@
     const kdxNum = (t, d = 3) => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && (s.split('.')[1] || '').length <= d ? Number(s) : null; };
     const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${!m || Number(n) === 1 ? m || '' : m === 'galón' ? 'galones' : /[aeiou]$/.test(m) ? m + 's' : m + 'es'}`.trim();
     const kdxError = e => { const m = String((e && e.message) || ''); return /fetch|network|Load failed/i.test(m) ? 'Sin conexión: no se guardó. Vuelva a intentar cuando tenga señal.' : /duplicate|23505/.test(m + (e && e.code)) ? 'Ese código ya se usó. Vuelva a intentar.' : m || 'No se pudo guardar.'; };
+    // Productos parecidos aunque haya errores de tipeo (28 dic 2026): solo avisa, nunca impide crear. Los números (medidas, modelos) deben coincidir.
+    const kdxPalabras = t => norm(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !['de', 'del', 'la', 'el', 'para', 'con', 'y'].includes(w));
+    const kdxLetras = (a, b, max) => {
+        if (Math.abs(a.length - b.length) > max)
+            return max + 1;
+        let p2 = null, p = Array.from({ length: b.length + 1 }, (_, i) => i);
+        for (let i = 1; i <= a.length; i++) {
+            const c = [i];
+            for (let j = 1; j <= b.length; j++) {
+                c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                if (p2 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+                    c[j] = Math.min(c[j], p2[j - 2] + 1);
+            }
+            p2 = p;
+            p = c;
+        }
+        return p[b.length];
+    };
+    const kdxPalabraIgual = (a, b) => { if (a === b)
+        return 1; if (/\d/.test(a) || /\d/.test(b))
+        return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a)) ? .9 : 0; const c = Math.min(a.length, b.length); if (c >= 3 && (a.startsWith(b) || b.startsWith(a)))
+        return .9; return c >= 4 && kdxLetras(a, b, c >= 7 ? 2 : 1) <= (c >= 7 ? 2 : 1) ? .8 : 0; };
+    function kdxParecidos(texto, prods, n = 5) {
+        const q = kdxPalabras(texto);
+        if (q.join('').length < 3)
+            return []; // hace falta la mitad de las palabras
+        return prods.map(p => { const w = kdxPalabras(`${p.nombre} ${p.marca || ''} ${p.codigo}`); const pesos = q.map(a => Math.max(0, ...w.map(b => kdxPalabraIgual(a, b)))); return { p, nota: pesos.reduce((s, x) => s + x, 0) / q.length + (pesos[0] ? .05 : 0) - Math.max(0, w.length - q.length) * .002 }; })
+            .filter(x => x.nota >= .5).sort((a, b) => b.nota - a.nota || (b.p.activo - a.p.activo) || a.p.codigo.localeCompare(b.p.codigo)).slice(0, n).map(x => x.p);
+    }
     const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
-    function Kardex({ toast }) {
+    function Kardex({ toast, db }) {
         const [prods, setProds] = useState(null);
         const [ini, setIni] = useState({});
         const [err, setErr] = useState('');
@@ -2492,10 +2521,16 @@
         const [vista, setVista] = useState('productos');
         const [comprar, setComprar] = useState(null);
         const [verC, setVerC] = useState(null);
+        const [salidas, setSalidas] = useState([]);
+        const [sacar, setSacar] = useState(null);
+        const [verS, setVerS] = useState(null);
+        const [envio, setEnvio] = useState('');
+        const intento = useRef('');
         const leer = async () => {
             try {
-                const [p, m, s, c] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo')),
-                    leerTodo(() => sb.from('kardex_saldos').select('*').order('codigo')), leerTodo(() => sb.from('kardex_compras').select('*').order('n', { ascending: false }))]);
+                const [p, m, s, c, sa] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo')),
+                    leerTodo(() => sb.from('kardex_saldos').select('*').order('codigo')), leerTodo(() => sb.from('kardex_compras').select('*').order('n', { ascending: false })), leerTodo(() => sb.from('kardex_salidas').select('*').order('n', { ascending: false }))]);
+                setSalidas(sa);
                 setSaldos(Object.fromEntries(s.map(x => [x.codigo, x])));
                 setCompras(c);
                 setIni(Object.fromEntries(m.map(x => [x.codigo, x])));
@@ -2507,6 +2542,27 @@
             }
         };
         useEffect(() => { leer(); }, []);
+        // Autos del Sr. Oscar: su mantenimiento se envía a su base apenas se guarda; si no hay señal, se reintenta al volver a entrar
+        const porEnviar = useMemo(() => salidas.filter(kdxPorEnviar), [salidas]);
+        const enviar = async (fuerza) => {
+            const k = porEnviar.map(x => x.id + x.version).join();
+            if (!k || (!fuerza && intento.current === k))
+                return;
+            intento.current = k;
+            setEnvio('enviando');
+            try {
+                const { res } = await kdxTaller({ accion: 'enviar', ids: porEnviar.map(x => x.id) });
+                setEnvio((res.find(x => !x.ok) || {}).error || '');
+            }
+            catch (e) {
+                setEnvio(kdxError(e).replace('no se guardó', 'no se envió'));
+            }
+            try {
+                setSalidas(await leerTodo(() => sb.from('kardex_salidas').select('*').order('n', { ascending: false })));
+            }
+            catch (e) { }
+        };
+        useEffect(() => { enviar(); }, [porEnviar]);
         useEffect(() => { setTope(60); }, [q, cat, fil]);
         const act = useMemo(() => (prods || []).filter(p => p.activo), [prods]);
         const cats = useMemo(() => [...new Set((prods || []).map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es')), [prods]);
@@ -2520,6 +2576,7 @@
         const pal = norm(q).split(/\s+/).filter(Boolean);
         const base = fil === 'retirados' ? prods.filter(p => !p.activo) : act.filter(FIL.find(f => f[0] === fil)[2]);
         const lista = base.filter(p => (!cat || p.categoria === cat) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${p.proveedor || ''}`).includes(w))));
+        const quizas = !lista.length && pal.length ? kdxParecidos(q, prods) : [];
         const cont = act.filter(p => ini[p.codigo]);
         const valor = act.reduce((s, p) => s + Number((saldos[p.codigo] || {}).valor || 0), 0);
         const compra = verC && compras.find(c => c.id === verC);
@@ -2530,7 +2587,9 @@
                 React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
                     React.createElement(HardDrive, { className: "w-6 h-6 text-[#a87a1c]" }),
                     "Kardex del almac\u00E9n"),
-                vista === 'compras' ? React.createElement("button", { onClick: () => setComprar('nueva'), "data-t": "kdx-comprar", className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1 shrink-0" },
+                vista === 'salidas' ? React.createElement("button", { onClick: () => setSacar('nueva'), "data-t": "kdx-sacar", className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1 shrink-0" },
+                    React.createElement(Plus, { className: "w-4 h-4" }),
+                    "Salida") : vista === 'compras' ? React.createElement("button", { onClick: () => setComprar('nueva'), "data-t": "kdx-comprar", className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1 shrink-0" },
                     React.createElement(Plus, { className: "w-4 h-4" }),
                     "Compra") : React.createElement("div", { className: "flex gap-2 shrink-0" },
                     React.createElement("button", { onClick: () => setAbierto('lote'), "aria-label": "Cargar inventario desde Excel", title: "Cargar inventario desde Excel", className: "min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white border border-slate-300 hover:border-slate-500 font-semibold text-sm inline-flex items-center justify-center gap-1" },
@@ -2539,9 +2598,16 @@
                     React.createElement("button", { onClick: () => setAbierto('nuevo'), className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                         React.createElement(Plus, { className: "w-4 h-4" }),
                         "Agregar"))),
-            React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, "En prueba. Ya se registran productos, conteo inicial y compras. Las salidas todav\u00EDa no."),
-            React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [['productos', 'Productos'], ['compras', 'Compras']].map(([k, l]) => React.createElement("button", { key: k, "data-t": 'kdx-v-' + k, "aria-pressed": vista === k, onClick: () => setVista(k), className: `min-h-[48px] px-4 rounded-xl font-semibold border-2 ${vista === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+            React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, "En prueba. Ya se registran productos, conteo inicial, compras y salidas."),
+            porEnviar.length > 0 && envio !== 'enviando' && React.createElement("div", { "data-t": "kdx-porenviar", className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900 flex items-center justify-between gap-3" },
+                React.createElement("p", null,
+                    porEnviar.length === 1 ? '1 salida todavía no llega' : `${porEnviar.length} salidas todavía no llegan`,
+                    " a la base del Sr. Oscar. El almac\u00E9n s\u00ED est\u00E1 al d\u00EDa.",
+                    envio ? ` ${envio}` : ''),
+                React.createElement("button", { onClick: () => enviar(true), className: "min-h-[44px] underline font-semibold shrink-0" }, "Reintentar")),
+            React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['productos', 'Productos'], ['compras', 'Compras'], ['salidas', 'Salidas']].map(([k, l]) => React.createElement("button", { key: k, "data-t": 'kdx-v-' + k, "aria-pressed": vista === k, onClick: () => setVista(k), className: `min-h-[48px] px-2 rounded-xl font-semibold border-2 ${vista === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
             vista === 'compras' && React.createElement(KdxCompras, { compras: compras, onAbrir: setVerC, onNueva: () => setComprar('nueva') }),
+            vista === 'salidas' && React.createElement(KdxSalidas, { salidas: salidas, onAbrir: setVerS, onNueva: () => setSacar('nueva') }),
             vista === 'productos' && React.createElement(React.Fragment, null,
                 React.createElement("section", { className: "grid grid-cols-3 gap-2", "data-t": "kdx-resumen" }, [['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor del almacén', soles(valor)]].map(([t, v]) => React.createElement("div", { key: t, className: "bg-white rounded-2xl border border-slate-200 p-3" },
                     React.createElement("p", { className: "text-xs text-slate-600" }, t),
@@ -2570,7 +2636,14 @@
                                 React.createElement("span", { className: "shrink-0 text-right text-sm" }, c ? React.createElement("b", null, kdxCant((_a = (saldos[p.codigo] || c).saldo) !== null && _a !== void 0 ? _a : c.cantidad, p.medida)) : React.createElement("span", { className: "text-slate-600" }, p.medida ? 'Sin contar' : 'Falta medida')),
                                 React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })));
                     }),
-                    !lista.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No hay productos con ese filtro.")),
+                    !lista.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No hay productos con ese filtro."),
+                    !lista.length && quizas.length > 0 && React.createElement("li", { className: "p-3 sm:px-4 text-sm", "data-t": "kdx-quizas" },
+                        React.createElement("p", { className: "text-slate-600" }, "Quiz\u00E1s busca:"),
+                        quizas.map(p => React.createElement("button", { key: p.codigo, onClick: () => setAbierto(p.codigo), className: "block w-full text-left min-h-[44px] underline font-semibold" },
+                            p.codigo,
+                            " ",
+                            p.nombre,
+                            p.marca ? `, ${p.marca}` : '')))),
                 lista.length > tope && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setTope(tope + 120) },
                     "Ver m\u00E1s (",
                     lista.length - tope,
@@ -2578,8 +2651,11 @@
             compra && !comprar && React.createElement(KdxVerCompra, { key: compra.id, c: compra, compras: compras, prods: prods, toast: toast, onClose: () => setVerC(null), onListo: leer, onAbrir: setVerC, onCorregir: setComprar }),
             comprar && React.createElement(KdxCompra, { prods: prods, cats: cats, ini: ini, saldos: saldos, compras: compras, corrige: comprar === 'nueva' ? null : comprar, toast: toast, onClose: id => { setComprar(null); if (id)
                     setVerC(comprar === 'nueva' ? null : id); }, onListo: leer, onProducto: r => setProds(l => [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))) }),
+            verS && !sacar && salidas.some(x => x.id === verS) && React.createElement(KdxVerSalida, { key: verS, c: salidas.find(x => x.id === verS), salidas: salidas, prods: prods, toast: toast, onClose: () => setVerS(null), onListo: leer, onAbrir: setVerS, onCorregir: setSacar }),
+            sacar && React.createElement(KdxSalida, { prods: prods, ini: ini, saldos: saldos, salidas: salidas, db: db, corrige: sacar === 'nueva' ? null : sacar, toast: toast, onClose: id => { setSacar(null); if (id)
+                    setVerS(sacar === 'nueva' ? null : id); }, onListo: leer }),
             abierto === 'lote' && React.createElement(KdxLote, { prods: prods, ini: ini, toast: toast, onClose: () => setAbierto(null), onListo: leer }),
-            abierto && (sel || abierto === 'nuevo') && React.createElement(KdxProducto, { key: abierto, p: sel, cuenta: sel && ini[sel.codigo], saldo: sel && saldos[sel.codigo], prods: prods, cats: cats, toast: toast, onClose: () => setAbierto(null), onCuenta: m => { const a = ini[m.codigo], s = saldos[m.codigo] || { codigo: m.codigo, saldo: 0, valor: 0 }; const v = x => x ? Number(x.cantidad) * Number(x.costo) : 0; setSaldos({ ...saldos, [m.codigo]: { ...s, saldo: Number(s.saldo) - Number(a ? a.cantidad : 0) + Number(m.cantidad), valor: Number(s.valor) - v(a) + v(m) } }); setIni(x => ({ ...x, [m.codigo]: m })); }, onProducto: r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel)
+            abierto && (sel || abierto === 'nuevo') && React.createElement(KdxProducto, { key: abierto, p: sel, cuenta: sel && ini[sel.codigo], saldo: sel && saldos[sel.codigo], prods: prods, cats: cats, toast: toast, onClose: () => setAbierto(null), onUsar: x => setAbierto(x.codigo), onCuenta: m => { const a = ini[m.codigo], s = saldos[m.codigo] || { codigo: m.codigo, saldo: 0, valor: 0 }; const v = x => x ? Number(x.cantidad) * Number(x.costo) : 0; setSaldos({ ...saldos, [m.codigo]: { ...s, saldo: Number(s.saldo) - Number(a ? a.cantidad : 0) + Number(m.cantidad), valor: Number(s.valor) - v(a) + v(m) } }); setIni(x => ({ ...x, [m.codigo]: m })); }, onProducto: r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel)
                     setAbierto(r.codigo); } })));
     }
     /* Inventario físico en Excel: se baja la hoja con los productos por contar, se llena y se sube. Sirve cualquier hoja con columnas Código y Cantidad. */
@@ -2765,6 +2841,39 @@
         else
             window.location.href = data.signedUrl;
     }
+    // Buscador de productos para compras y salidas: si no encuentra lo escrito, ofrece los parecidos y, si no es ninguno, crear uno nuevo
+    function KdxBuscar({ prods, etiqueta, onElegir, onNuevo, dato }) {
+        const [q, setQ] = useState('');
+        const pal = norm(q).split(/\s+/).filter(Boolean);
+        const hall = pal.length ? prods.filter(p => pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''}`).includes(w))) : [];
+        const quizas = useMemo(() => pal.length && !hall.length ? kdxParecidos(q, prods) : [], [q, prods]);
+        const elegir = hall.find(p => norm(p.codigo) === norm(q).trim()) || hall[0];
+        return (React.createElement(React.Fragment, null,
+            React.createElement(Field, { label: etiqueta },
+                React.createElement("input", { value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (elegir)
+                            onElegir(elegir);
+                    } }, type: "search", autoComplete: "off", placeholder: "C\u00F3digo, nombre o marca", className: inputCls, "data-t": "kdc-buscar" })),
+            pal.length > 0 && React.createElement("ul", { className: "rounded-xl border border-slate-200 divide-y divide-slate-200", "data-t": "kdc-hall" },
+                quizas.length > 0 && React.createElement("li", { className: "p-3 text-sm text-slate-600" }, "No hay uno escrito as\u00ED. Quiz\u00E1s es uno de estos:"),
+                (hall.length ? hall.slice(0, 8) : quizas).map(p => React.createElement("li", { key: p.codigo },
+                    React.createElement("button", { type: "button", onClick: () => onElegir(p), "data-add": p.codigo, className: "w-full text-left p-3 min-h-[44px] flex items-center justify-between gap-3 hover:bg-slate-50" },
+                        React.createElement("span", { className: "min-w-0" },
+                            React.createElement("span", { className: "block font-semibold text-sm break-words" }, p.nombre),
+                            React.createElement("span", { className: "flex gap-x-3 text-xs text-slate-600" },
+                                React.createElement("span", null, p.codigo),
+                                p.marca && React.createElement("span", null, p.marca))),
+                        dato && React.createElement("span", { className: "shrink-0 text-xs text-slate-600" }, dato(p))))),
+                hall.length > 8 && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
+                    "Hay ",
+                    hall.length - 8,
+                    " m\u00E1s. Escriba algo m\u00E1s para encontrarlo."),
+                onNuevo ? React.createElement("li", null,
+                    React.createElement("button", { type: "button", onClick: () => onNuevo(q.trim()), className: "w-full text-left p-3 min-h-[44px] font-semibold text-sm inline-flex items-center gap-2 hover:bg-slate-50" },
+                        React.createElement(Plus, { className: "w-4 h-4" }),
+                        hall.length || quizas.length ? 'No está: crear producto nuevo' : 'No existe: crear producto nuevo')) : !hall.length && !quizas.length && React.createElement("li", { className: "p-3 text-sm text-slate-600" }, "No existe en el almac\u00E9n. Si es nuevo, primero registre su compra o agr\u00E9guelo en Productos."))));
+    }
     function KdxCompra({ prods, cats, ini, saldos, compras, corrige, toast, onClose, onListo, onProducto }) {
         const hoy = dayKey(Date.now());
         const vacia = () => ({ id: kdxUid(), proveedor: '', doc_tipo: 'factura', doc_num: '', fecha: hoy, nota: '', motivo: '', foto: null, items: [] });
@@ -2779,8 +2888,7 @@
         const [d, setD] = useState(() => corrige ? { ...vacia(), proveedor: corrige.proveedor, doc_tipo: corrige.doc_tipo, doc_num: corrige.doc_num || '', fecha: corrige.fecha, nota: corrige.nota || '', foto: corrige.foto || null, items: corrige.items.map(i => ({ codigo: i.codigo, cant: String(i.cantidad), costo: String(i.costo), tot: String(i.total), medida: '', habia: '', despues: true })) } : guardado || vacia());
         const [recuperada, setRecuperada] = useState(!!guardado);
         const [arch, setArch] = useState(null);
-        const [q, setQ] = useState('');
-        const [nuevo, setNuevo] = useState(false);
+        const [nuevo, setNuevo] = useState(null); /* nombre escrito, o null */
         const [busy, setBusy] = useState(false);
         const [err, setErr] = useState('');
         const ocupado = useRef(false);
@@ -2797,17 +2905,14 @@
         const pon = (cod, c) => setD(x => ({ ...x, items: x.items.map(i => i.codigo === cod ? { ...i, ...c } : i) }));
         const porCod = useMemo(() => Object.fromEntries(prods.map(p => [p.codigo, p])), [prods]);
         const provs = useMemo(() => [...new Set([...compras.map(c => c.proveedor), ...prods.map(p => p.proveedor)].filter(Boolean))].sort(), [prods, compras]);
-        const agregar = (p, x) => { setD(y => y.items.some(i => i.codigo === p.codigo) ? y : { ...y, items: [...y.items, { codigo: p.codigo, cant: '', costo: '', tot: null, medida: '', habia: '', despues: false, ...x }] }); setQ(''); setErr(''); enfocar.current = p.codigo; };
+        const agregar = (p, x) => { setD(y => y.items.some(i => i.codigo === p.codigo) ? y : { ...y, items: [...y.items, { codigo: p.codigo, cant: '', costo: '', tot: null, medida: '', habia: '', despues: false, ...x }] }); setErr(''); enfocar.current = p.codigo; };
         const enfocar = useRef(null);
         useEffect(() => { if (!enfocar.current)
             return; const el = document.querySelector(`[data-linea="${enfocar.current}"] input`); if (el) {
             enfocar.current = null;
             el.focus();
         } }); // al agregar, el cursor va a la cantidad en el mismo instante
-        const pal = norm(q).split(/\s+/).filter(Boolean);
-        const hall = pal.length ? prods.filter(p => p.activo && !d.items.some(i => i.codigo === p.codigo) && pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''}`).includes(w))) : [];
-        const exacto = hall.find(p => norm(p.codigo) === norm(q).trim());
-        const elegir = exacto || hall[0];
+        const libres = useMemo(() => prods.filter(p => p.activo && !d.items.some(i => i.codigo === p.codigo)), [prods, d.items]);
         const prov = d.proveedor.trim().replace(/\s+/g, ' ').toUpperCase(), clave = d.doc_tipo === 'sin' ? '' : kdxClave(d.doc_num);
         const total = d.items.reduce((s, i) => s + (kdxLinea(i).total || 0), 0);
         const otras = compras.filter(c => c.tipo === 'compra' && !c.anulado && (!corrige || c.id !== corrige.id));
@@ -2899,7 +3004,7 @@
         };
         const aviso = 'text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900';
         return (React.createElement(React.Fragment, null,
-            React.createElement(Sheet, { title: corrige ? 'Corregir compra' : 'Registrar compra', icon: Receipt, onClose: () => { if (!nuevo && !busy)
+            React.createElement(Sheet, { title: corrige ? 'Corregir compra' : 'Registrar compra', icon: Receipt, onClose: () => { if (nuevo == null && !busy)
                     onClose(); } },
                 React.createElement("div", { "data-t": "kdx-compra", className: "space-y-4" },
                     recuperada && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3' },
@@ -2970,27 +3075,7 @@
                                         fCorta(ini[i.codigo].fecha),
                                         ". Confirmo que esta mercader\u00EDa lleg\u00F3 despu\u00E9s y no est\u00E1 en ese conteo."))));
                         }),
-                        React.createElement(Field, { label: d.items.length ? 'Agregar otro producto' : 'Agregar producto' },
-                            React.createElement("input", { value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    if (elegir)
-                                        agregar(elegir);
-                                } }, type: "search", autoComplete: "off", placeholder: "C\u00F3digo, nombre o marca", className: inputCls, "data-t": "kdc-buscar" })),
-                        pal.length > 0 && React.createElement("ul", { className: "rounded-xl border border-slate-200 divide-y divide-slate-200", "data-t": "kdc-hall" },
-                            hall.slice(0, 8).map(p => React.createElement("li", { key: p.codigo },
-                                React.createElement("button", { type: "button", onClick: () => agregar(p), "data-add": p.codigo, className: "w-full text-left p-3 min-h-[44px] hover:bg-slate-50" },
-                                    React.createElement("span", { className: "block font-semibold text-sm break-words" }, p.nombre),
-                                    React.createElement("span", { className: "flex gap-x-3 text-xs text-slate-600" },
-                                        React.createElement("span", null, p.codigo),
-                                        p.marca && React.createElement("span", null, p.marca))))),
-                            hall.length > 8 && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
-                                "Hay ",
-                                hall.length - 8,
-                                " m\u00E1s. Escriba algo m\u00E1s para encontrarlo."),
-                            React.createElement("li", null,
-                                React.createElement("button", { type: "button", onClick: () => setNuevo(true), className: "w-full text-left p-3 min-h-[44px] font-semibold text-sm inline-flex items-center gap-2 hover:bg-slate-50" },
-                                    React.createElement(Plus, { className: "w-4 h-4" }),
-                                    hall.length ? 'No está: crear producto nuevo' : 'No existe: crear producto nuevo')))),
+                        React.createElement(KdxBuscar, { key: d.items.length, etiqueta: d.items.length ? 'Agregar otro producto' : 'Agregar producto', prods: libres, onElegir: p => agregar(p), onNuevo: setNuevo })),
                     React.createElement("div", { className: "rounded-xl bg-slate-100 p-3 flex items-center justify-between gap-3" },
                         React.createElement("div", null,
                             React.createElement("p", { className: "font-bold" }, "Total de la compra"),
@@ -3009,7 +3094,7 @@
                         React.createElement("input", { value: d.motivo, onChange: set('motivo'), className: inputCls, "data-t": "kdc-motivo" })),
                     err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
                     React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : corrige ? 'Guardar corrección' : 'Guardar compra'))),
-            nuevo && React.createElement(KdxProducto, { p: null, prods: prods, cats: cats, toast: toast, inicial: { nombre: q.trim(), proveedor: prov }, onClose: () => setNuevo(false), onCuenta: () => { }, onProducto: r => { onProducto(r); setNuevo(false); agregar(r, { habia: '0' }); } })));
+            nuevo != null && React.createElement(KdxProducto, { p: null, prods: prods, cats: cats, toast: toast, inicial: { nombre: nuevo, proveedor: prov }, usar: "Agregar a la compra", onUsar: x => { setNuevo(null); agregar(x); }, onClose: () => setNuevo(null), onCuenta: () => { }, onProducto: r => { onProducto(r); setNuevo(null); agregar(r, { habia: '0' }); } })));
     }
     function KdxVerCompra({ c, compras, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
         const [modo, setModo] = useState('');
@@ -3175,7 +3260,519 @@
                 lista.length - tope,
                 " restantes)")));
     }
-    function KdxProducto({ p, cuenta, saldo, inicial, prods, cats, toast, onClose, onCuenta, onProducto }) {
+    /* Kardex, paso 3 (28 dic 2026): salidas del almacén. Se guardan solo con funciones de la base (kardex_salida_guardar, kardex_retornar, kardex_salida_anular).
+       Una salida a una placa crea sola su mantenimiento. Autos del Sr. Minaya: en la misma operación. Autos del Sr. Oscar: la función de servidor «kardex-taller» de su base lee la salida guardada y lo registra allá. */
+    const KDX_BORRADOR_S = 'kdx_borrador_salida';
+    const KDX_DESTINO = { minaya: 'Auto del Sr. Minaya', oscar: 'Auto del Sr. Oscar', venta: 'Venta a otra persona', taller: 'Uso del taller' };
+    const kdxPorEnviar = s => s.tipo === 'salida' && s.destino === 'oscar' && Number((s.enviado && s.enviado.version) || 0) < Number(s.version);
+    const KDX_CAT_MANT = { 'FRENOS': 'Frenos', 'LLANTAS': 'Llantas', 'CAJA': 'Transmisión/Embrague', 'EMBRAGUE': 'Transmisión/Embrague', 'GAS': 'Sistema de gas (GNV/GLP)', 'ELECTRICO': 'Sistema Eléctrico', 'ARRANCADOR': 'Sistema Eléctrico', 'FOCOS': 'Sistema Eléctrico', 'FAROS Y ACCESORIOS': 'Sistema Eléctrico', 'AMORTIGUADORES DELANTEROS': 'Suspensión/Dirección', 'AMORTIGUADORES POSTERIOR': 'Suspensión/Dirección', 'RESORTE': 'Suspensión/Dirección', 'RODAJE DELANTERO': 'Suspensión/Dirección', 'RODAJE POSTERIOR': 'Suspensión/Dirección', 'SUSPENSION Y DIRECCION': 'Suspensión/Dirección', 'TRAPECIO': 'Suspensión/Dirección', 'ACCESORIO': 'Documentos/Carrocería/Auxilio', 'OTROS': 'Documentos/Carrocería/Auxilio' };
+    const kdxCatMant = c => KDX_CAT_MANT[norm(c).toUpperCase().trim()] || 'Motor/Bujías/Aceite';
+    async function kdxTaller(body) {
+        const { data } = await sb.auth.getSession();
+        const token = data && data.session && data.session.access_token;
+        if (!token)
+            throw new Error('Vuelva a iniciar sesión.');
+        const x = await fetch(BASES.oscar.url + '/functions/v1/kardex-taller', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: BASES.oscar.key, Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+        const j = await x.json().catch(() => null);
+        if (!x.ok || !j || j.error)
+            throw new Error((j && j.error) || 'No se pudo conectar con la base del Sr. Oscar.');
+        return j;
+    }
+    // Controles por KM que podría reiniciar lo que sale (aceite, bujías, filtro de aire, frenos y los propios del auto): siempre se pregunta
+    const kdxControles = (nombres, componentes) => {
+        const out = {};
+        const fijos = COMP_DEF.map(c => c.key);
+        nombres.forEach(n => buscarParecidos(n, { componentes }).forEach(x => { if (DOC_KEYS.includes(x.key) || (x.tipo === 'lista' && (x.peso < 10 || !(fijos.includes(x.key) || componentes[x.key]))))
+            return; out[x.key] = (componentes[x.key] && componentes[x.key].nombre) || x.label; }));
+        return out;
+    };
+    function KdxSalida({ prods, ini, saldos, salidas, db, corrige, toast, onClose, onListo }) {
+        const hoy = dayKey(Date.now());
+        const vacia = () => ({ id: kdxUid(), destino: '', placa: '', persona: '', recibe: '', fecha: hoy, km: '', servicio: '', taller: 'Pajor', cat: '', pos: [], ctrl: {}, nota: '', motivo: '', items: [] });
+        const guardado = useMemo(() => { if (corrige)
+            return null; try {
+            const b = JSON.parse(localStorage.getItem(KDX_BORRADOR_S) || 'null');
+            return b && Array.isArray(b.items) && (b.items.length || b.placa) ? { ...vacia(), ...b } : null;
+        }
+        catch (e) {
+            return null;
+        } }, []);
+        const [d, setD] = useState(() => corrige ? { ...vacia(), destino: corrige.destino, placa: corrige.placa || '', persona: corrige.persona || '', recibe: corrige.recibe || '', fecha: corrige.fecha, km: corrige.km == null ? '' : String(corrige.km), servicio: corrige.servicio == null ? '' : String(Number(corrige.servicio)), taller: corrige.mant.taller || '', cat: corrige.mant.categoria || '', pos: String(corrige.mant.posicion || '').split(',').map(x => x.trim()).filter(Boolean), ctrl: Object.fromEntries((corrige.mant.controles || []).map(c => [c.key, { si: true, freq: String(c.frecuencia || '') }])), nota: corrige.nota || '', items: corrige.items.map(i => ({ codigo: i.codigo, cant: String(i.cantidad), medida: '', habia: '', costo: '' })) } : guardado || vacia());
+        const [recuperada, setRecuperada] = useState(!!guardado);
+        const [busy, setBusy] = useState(false);
+        const [err, setErr] = useState('');
+        const ocupado = useRef(false);
+        const [otro, setOtro] = useState(false);
+        const [oscar, setOscar] = useState(null);
+        const [errO, setErrO] = useState('');
+        const [uO, setUO] = useState(null);
+        const [q, setQ] = useState('');
+        useEffect(() => { if (corrige)
+            return; try {
+            if (d.items.length || d.placa)
+                localStorage.setItem(KDX_BORRADOR_S, JSON.stringify(d));
+            else
+                localStorage.removeItem(KDX_BORRADOR_S);
+        }
+        catch (e) { } }, [d]);
+        const placasO = async () => { setErrO(''); try {
+            setOscar((await kdxTaller({ accion: 'placas' })).placas);
+        }
+        catch (e) {
+            setErrO(kdxError(e).replace(': no se guardó', ''));
+        } };
+        useEffect(() => { placasO(); }, []);
+        const unidadO = async () => { setErrO(''); const placa = d.placa; try {
+            const u = await kdxTaller({ accion: 'unidad', placa });
+            setUO({ ...u, placa });
+        }
+        catch (e) {
+            setErrO(kdxError(e).replace(': no se guardó', ''));
+        } };
+        useEffect(() => { if (d.destino === 'oscar' && d.placa && (!uO || uO.placa !== d.placa))
+            unidadO(); setOtro(false); }, [d.destino, d.placa]);
+        const set = k => e => { const v = e.target.value; setD(x => ({ ...x, [k]: v })); };
+        const pon = (cod, c) => setD(x => ({ ...x, items: x.items.map(i => i.codigo === cod ? { ...i, ...c } : i) }));
+        const porCod = useMemo(() => Object.fromEntries(prods.map(p => [p.codigo, p])), [prods]);
+        const auto = d.destino === 'minaya' || d.destino === 'oscar' || d.destino === 'auto';
+        const enfocar = useRef(null);
+        useEffect(() => { if (!enfocar.current)
+            return; const el = document.querySelector(`[data-linea="${enfocar.current}"] input`); if (el) {
+            enfocar.current = null;
+            el.focus();
+        } });
+        const agregar = p => { setD(y => y.items.some(i => i.codigo === p.codigo) ? y : { ...y, items: [...y.items, { codigo: p.codigo, cant: '', medida: '', habia: '', costo: '' }] }); setErr(''); enfocar.current = p.codigo; };
+        const libres = useMemo(() => prods.filter(p => p.activo && !d.items.some(i => i.codigo === p.codigo)), [prods, d.items]);
+        // Autos de los dos dueños en un solo buscador: así nadie tiene que saber de quién es cada placa
+        const autos = useMemo(() => [...((db && db.vehicles) || []).map(v => ({ placa: v.placa, marca: v.marca, modelo: v.modelo, destino: 'minaya' })), ...(oscar || []).map(v => ({ ...v, destino: 'oscar' }))].sort((a, b) => a.placa.localeCompare(b.placa)), [db, oscar]);
+        const lim = t => norm(t).replace(/[^a-z0-9]/g, '');
+        const hallA = lim(q) ? autos.filter(a => lim(a.placa).includes(lim(q)) || lim(`${a.marca} ${a.modelo}`).includes(lim(q))) : [];
+        const vM = d.destino === 'minaya' && db.vehicles.find(v => v.placa === d.placa);
+        const unidad = d.destino === 'minaya' ? vM && { km: vM.kmActual, componentes: vM.componentes || {}, mants: db.records.filter(r => r.placa === d.placa && mantAplicado(r)) } : d.destino === 'oscar' && uO && uO.placa === d.placa ? uO : null;
+        const sel = d.placa && (autos.find(a => a.placa === d.placa && a.destino === d.destino) || { placa: d.placa });
+        const viejo = c => corrige ? corrige.items.filter(i => i.codigo === c).reduce((s, i) => s + Number(i.cantidad), 0) : 0;
+        const viejoV = c => corrige ? corrige.items.filter(i => i.codigo === c).reduce((s, i) => s + Number(i.total), 0) : 0;
+        const hay = i => { if (!ini[i.codigo])
+            return kdxNum(i.habia); const s = saldos[i.codigo]; return Math.round((Number(s ? s.saldo : 0) + viejo(i.codigo)) * 1000) / 1000; };
+        const cu = i => { const p = porCod[i.codigo] || {}, s = saldos[i.codigo]; if (!ini[i.codigo])
+            return p.costo_ref == null ? kdxNum(i.costo, 4) : Number(p.costo_ref); const h = hay(i); return h > 0 ? (Number(s ? s.valor : 0) + viejoV(i.codigo)) / h : null; };
+        const total = d.items.reduce((s, i) => s + (kdxNum(i.cant) || 0) * (cu(i) || 0), 0);
+        const nombres = d.items.map(i => (porCod[i.codigo] || {}).nombre || '');
+        const cat = d.cat || (d.items[0] ? kdxCatMant((porCod[d.items[0].codigo] || {}).categoria) : '');
+        const comps = (unidad && unidad.componentes) || {};
+        const sug = auto && unidad ? kdxControles(nombres, comps) : {};
+        const ctrls = { ...sug, ...Object.fromEntries(Object.keys(d.ctrl).filter(k => d.ctrl[k].si && !sug[k]).map(k => [k, (comps[k] && comps[k].nombre) || (Object.values(CATEGORIAS).flat().find(x => x[0] === k) || [k, k])[1]])) };
+        const freq = k => { const c = d.ctrl[k]; if (c && c.freq != null && c.freq !== '')
+            return c.freq; const f = comps[k] ? comps[k].frecuencia : (COMP_DEF.find(x => x.key === k) || {}).frecuencia; return f ? String(f) : ''; };
+        const ponC = (k, c) => setD(x => ({ ...x, ctrl: { ...x.ctrl, [k]: { ...x.ctrl[k], ...c } } }));
+        const libresC = Object.keys(comps).filter(k => !ctrls[k] && !DOC_KEYS.includes(k));
+        const kmN = d.km.trim() === '' ? null : /^\d+$/.test(d.km.trim()) ? Number(d.km) : NaN;
+        // ¿Ya hay un mantenimiento o una salida igual en esos días?
+        const dias = f => Math.abs(new Date(dayKey(f) + 'T12:00') - new Date(d.fecha + 'T12:00')) / DAY;
+        const mants = auto && unidad && d.fecha ? unidad.mants.filter(r => dias(r.fecha) <= 1.1 && !(corrige && r.id === 'KDX-' + corrige.id)) : [];
+        const repes = auto && d.placa ? salidas.filter(s => s.tipo === 'salida' && !s.anulado && s.placa === d.placa && (!corrige || s.id !== corrige.id) && dias(s.fecha + 'T12:00') <= 1.1 && s.items.some(i => d.items.some(x => x.codigo === i.codigo))) : [];
+        const parecido = mants.length > 0 || repes.length > 0;
+        const guardar = async () => {
+            if (ocupado.current)
+                return;
+            ocupado.current = true;
+            setBusy(true);
+            setErr('');
+            try {
+                if (!d.destino)
+                    throw new Error('Elija a dónde sale.');
+                if (auto && !d.placa)
+                    throw new Error('Elija la placa.');
+                if (auto && !unidad)
+                    throw new Error('Todavía no se leen los datos de ese auto. Toque Reintentar.');
+                if (d.destino === 'venta' && d.persona.trim().length < 3)
+                    throw new Error('Escriba a quién se le vende.');
+                if (d.destino === 'taller' && d.nota.trim().length < 4)
+                    throw new Error('Escriba para qué se usa en el taller.');
+                if (!d.fecha || d.fecha > hoy)
+                    throw new Error('Revise la fecha: no puede ser futura.');
+                if (!d.items.length)
+                    throw new Error('Agregue al menos un producto.');
+                const items = d.items.map(i => {
+                    const p = porCod[i.codigo], n = kdxNum(i.cant), no = m => { throw new Error(`${i.codigo}: ${m}`); };
+                    if (!p)
+                        no('ese producto ya no existe.');
+                    if (!(n > 0))
+                        no('escriba la cantidad.');
+                    if (!p.medida && !i.medida)
+                        no('elija la medida.');
+                    const h = hay(i);
+                    if (h == null)
+                        no('escriba cuánto había antes de esta salida.');
+                    if (cu(i) == null && h > 0)
+                        no('escriba cuánto cuesta cada uno.');
+                    if (n > h)
+                        no(h > 0 ? `solo hay ${kdxCant(h, p.medida || i.medida)} en el almacén.` : 'no hay en el almacén. Si llegó mercadería, primero registre la compra.');
+                    return { codigo: i.codigo, cantidad: n, medida: p.medida || i.medida, ...(ini[i.codigo] ? {} : { habia: h, costo: kdxNum(i.costo, 4) }) };
+                });
+                let mant = null, serv = null;
+                if (auto) {
+                    if (kmN != null && !(kmN > 0))
+                        throw new Error('El KM solo lleva números.');
+                    if (kmN != null && kmN > Number(unidad.km || 0) + 1000)
+                        throw new Error(`El KM es muy superior al último de ${d.placa} (${fmt(unidad.km)}). Revíselo.`);
+                    if (d.servicio.trim() !== '') {
+                        serv = kdxNum(d.servicio, 2);
+                        if (serv == null)
+                            throw new Error('La mano de obra no es válida.');
+                    }
+                    if (cat === 'Llantas' && !d.pos.length)
+                        throw new Error('Elija en qué posición va la llanta.');
+                    const controles = Object.entries(ctrls).filter(([k, n]) => { const c = d.ctrl[k]; if (!c || c.si == null)
+                        throw new Error(`Responda si se reinicia el control de ${n}.`); return c.si; }).map(([k, n]) => { const f = kdxNum(freq(k), 0), t = comps[k] && comps[k].tiempo && comps[k].tiempo.n > 0 ? comps[k].tiempo : null; if (!(f > 0) && !t)
+                        throw new Error(`Escriba cada cuántos km se cambia ${n}.`); return { key: k, nombre: n, frecuencia: f || 0, ...(t ? { tiempo: t } : {}) }; });
+                    if (parecido && !otro)
+                        throw new Error('Confirme si es otro trabajo: ya hay uno registrado en esos días.');
+                    mant = { categoria: cat, posicion: cat === 'Llantas' ? d.pos.join(', ') : '', taller: d.taller.trim(), controles };
+                }
+                if (corrige && d.motivo.trim().length < 4)
+                    throw new Error('Escriba el motivo de la corrección.');
+                const { data, error } = await sb.rpc('kardex_salida_guardar', { p: { id: d.id, destino: d.destino, placa: auto ? d.placa : null, persona: d.destino === 'venta' ? d.persona.trim() : null, recibe: d.recibe.trim() || null, fecha: d.fecha, km: auto ? kmN : null, servicio: serv, mant, nota: d.nota.trim() || null, items }, p_corrige: corrige ? corrige.id : null, p_motivo: corrige ? d.motivo.trim() : null });
+                if (error || !data)
+                    throw error || new Error('No se pudo guardar.');
+                try {
+                    if (!corrige)
+                        localStorage.removeItem(KDX_BORRADOR_S);
+                }
+                catch (e) { }
+                // si se cortó la señal y se reintentó con cambios, la base conserva la primera versión: se avisa
+                const distinta = data.destino !== d.destino || (data.placa || '') !== (auto ? d.placa : '') || JSON.stringify(data.items.map(i => [i.codigo, Number(i.cantidad)])) !== JSON.stringify(items.map(i => [i.codigo, i.cantidad]));
+                await onListo();
+                toast(distinta ? 'Esta salida ya se había guardado antes de sus últimos cambios. Ábrala y corríjala.' : corrige ? 'Salida corregida' : auto ? `Salida guardada y mantenimiento de ${d.placa}` : 'Salida guardada');
+                onClose(data.id);
+                return;
+            }
+            catch (e) {
+                setErr(kdxError(e));
+            }
+            ocupado.current = false;
+            setBusy(false);
+        };
+        const aviso = 'text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900';
+        const elige = on => `min-h-[48px] px-2 rounded-xl font-semibold text-sm border-2 ${on ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`;
+        return (React.createElement(Sheet, { title: corrige ? 'Corregir salida' : 'Registrar salida', icon: ArrowLeftRight, onClose: () => { if (!busy)
+                onClose(); } },
+            React.createElement("div", { "data-t": "kdx-salida", className: "space-y-4" },
+                recuperada && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3' },
+                    React.createElement("p", null, "Se recuper\u00F3 la salida que estaba llenando."),
+                    React.createElement("button", { onClick: () => { setD(vacia()); setRecuperada(false); }, className: "min-h-[44px] underline font-semibold shrink-0" }, "Vaciar")),
+                React.createElement("div", null,
+                    React.createElement("p", { className: "text-sm font-semibold text-slate-700 mb-1" }, "\u00BFA d\u00F3nde sale?"),
+                    React.createElement("div", { className: "grid grid-cols-3 gap-2" }, [['auto', 'Un auto'], ['venta', 'Venta'], ['taller', 'Uso del taller']].map(([k, l]) => { const on = k === 'auto' ? auto : d.destino === k; return React.createElement("button", { key: k, type: "button", "data-t": 'kds-' + k, "aria-pressed": on, onClick: () => { if (!on)
+                            setD(x => ({ ...x, destino: k, placa: '' })); }, className: elige(on) }, l); }))),
+                auto && (d.placa ? React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 flex items-center justify-between gap-3", "data-t": "kds-unidad" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "font-bold text-lg" }, d.placa),
+                        React.createElement("p", { className: "text-sm text-slate-700" }, [sel.marca, sel.modelo].filter(Boolean).join(' ')),
+                        React.createElement("p", { className: "text-xs text-slate-600" },
+                            KDX_DESTINO[d.destino],
+                            unidad && unidad.km ? `, último KM ${fmt(unidad.km)}` : '')),
+                    React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, destino: 'auto', placa: '', ctrl: {} })), className: "min-h-[44px] underline text-sm shrink-0" }, "Cambiar"))
+                    : React.createElement("div", { className: "space-y-2" },
+                        React.createElement(Field, { label: "Placa" },
+                            React.createElement("input", { value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    if (hallA.length === 1) {
+                                        setD(x => ({ ...x, destino: hallA[0].destino, placa: hallA[0].placa }));
+                                        setQ('');
+                                    }
+                                } }, type: "search", autoComplete: "off", placeholder: "Placa, marca o modelo", className: inputCls + ' uppercase', "data-t": "kds-placa" })),
+                        lim(q) && React.createElement("ul", { className: "rounded-xl border border-slate-200 divide-y divide-slate-200", "data-t": "kds-autos" },
+                            hallA.slice(0, 6).map(a => React.createElement("li", { key: a.destino + a.placa },
+                                React.createElement("button", { type: "button", "data-auto": a.placa, onClick: () => { setD(x => ({ ...x, destino: a.destino, placa: a.placa })); setQ(''); }, className: "w-full text-left p-3 min-h-[44px] flex justify-between gap-3 hover:bg-slate-50" },
+                                    React.createElement("span", null,
+                                        React.createElement("b", null, a.placa),
+                                        " ",
+                                        React.createElement("span", { className: "text-sm text-slate-700" }, [a.marca, a.modelo].filter(Boolean).join(' '))),
+                                    React.createElement("span", { className: "text-xs text-slate-600 shrink-0" }, a.destino === 'oscar' ? 'Sr. Oscar' : 'Sr. Minaya')))),
+                            hallA.length > 6 && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
+                                "Hay ",
+                                hallA.length - 6,
+                                " m\u00E1s. Siga escribiendo."),
+                            !hallA.length && React.createElement("li", { className: "p-3 text-sm text-slate-600" }, oscar || errO ? 'Esa placa no está en ninguna de las dos flotas.' : 'Buscando también en la flota del Sr. Oscar…')))),
+                auto && errO && (!oscar || (d.destino === 'oscar' && !unidad)) && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3', "data-t": "kds-erroscar" },
+                    React.createElement("p", null,
+                        "No se pudieron leer los autos del Sr. Oscar. ",
+                        errO),
+                    React.createElement("button", { type: "button", onClick: () => { if (!oscar)
+                            placasO(); if (d.destino === 'oscar')
+                            unidadO(); }, className: "min-h-[44px] underline font-semibold shrink-0" }, "Reintentar")),
+                d.destino === 'venta' && React.createElement(Field, { label: "\u00BFA qui\u00E9n se le vende?" },
+                    React.createElement("input", { value: d.persona, onChange: set('persona'), className: inputCls + ' uppercase', "data-t": "kds-persona" })),
+                React.createElement(Field, { label: "Fecha en que sali\u00F3" },
+                    React.createElement("input", { type: "date", value: d.fecha, max: hoy, onChange: set('fecha'), className: inputCls, "data-t": "kds-fecha" })),
+                React.createElement("div", { className: "space-y-3" },
+                    d.items.map(i => {
+                        const p = porCod[i.codigo] || { nombre: 'Producto no encontrado' }, m = p.medida || i.medida, h = hay(i), n = kdxNum(i.cant), c = cu(i);
+                        return (React.createElement("div", { key: i.codigo, "data-linea": i.codigo, className: "rounded-xl border-2 border-slate-200 p-3 space-y-3" },
+                            React.createElement("div", { className: "flex items-start justify-between gap-2" },
+                                React.createElement("p", { className: "font-semibold text-sm min-w-0 break-words" },
+                                    i.codigo,
+                                    " ",
+                                    p.nombre,
+                                    p.marca ? React.createElement("span", { className: "block text-xs font-normal text-slate-600" }, p.marca) : null),
+                                React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, items: x.items.filter(y => y.codigo !== i.codigo) })), "aria-label": `Quitar ${i.codigo}`, className: "min-h-[44px] underline text-sm shrink-0" }, "Quitar")),
+                            React.createElement(Field, { label: `Cantidad que sale${m ? ` (${m})` : ''}`, hint: ini[i.codigo] ? `Hay ${kdxCant(h, m)}` : null },
+                                React.createElement("input", { value: i.cant, onChange: e => pon(i.codigo, { cant: e.target.value }), inputMode: "decimal", className: inputCls, "data-t": "kdl-cant" })),
+                            !p.medida && React.createElement(Field, { label: "Medida: c\u00F3mo se cuenta" },
+                                React.createElement("select", { value: i.medida, onChange: e => pon(i.codigo, { medida: e.target.value }), className: inputCls, "data-t": "kdl-medida" },
+                                    React.createElement("option", { value: "" }, "Elegir\u2026"),
+                                    KDX_MEDIDAS.map(x => React.createElement("option", { key: x }, x)))),
+                            !ini[i.codigo] && React.createElement(Field, { label: `¿Cuánto había antes de esta salida?${m ? ` (${m})` : ''}`, hint: "Todav\u00EDa no se ha contado. Cuente tambi\u00E9n lo que est\u00E1 sacando ahora." },
+                                React.createElement("input", { value: i.habia, onChange: e => pon(i.codigo, { habia: e.target.value }), inputMode: "decimal", className: inputCls, "data-t": "kdl-habia" })),
+                            !ini[i.codigo] && p.costo_ref == null && React.createElement(Field, { label: `Costo de cada ${m || 'uno'} (S/)`, hint: "No hay una compra anterior que lo diga. Con IGV." },
+                                React.createElement("input", { value: i.costo, onChange: e => pon(i.codigo, { costo: e.target.value }), inputMode: "decimal", className: inputCls, "data-t": "kdl-costo" })),
+                            n > 0 && h != null && n > h ? React.createElement("p", { className: "text-sm font-semibold text-red-800", "data-t": "kdl-falta" }, h > 0 ? `Solo hay ${kdxCant(h, m)}.` : 'No hay en el almacén. Si llegó mercadería, primero registre la compra.') : n > 0 && c != null ? React.createElement("p", { className: "text-sm text-slate-700", "data-t": "kdl-vale" },
+                                "Costo ",
+                                soles(n * c),
+                                h != null ? `, quedan ${kdxCant(Math.round((h - n) * 1000) / 1000, m)}` : '') : null));
+                    }),
+                    React.createElement(KdxBuscar, { key: d.items.length, etiqueta: d.items.length ? 'Agregar otro producto' : 'Agregar producto', prods: libres, onElegir: agregar, dato: p => ini[p.codigo] ? kdxCant((saldos[p.codigo] || {}).saldo || 0, p.medida) : 'Sin contar' })),
+                auto && d.placa && d.items.length > 0 && React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 space-y-3", "data-t": "kds-mant" },
+                    React.createElement("p", { className: "font-bold" },
+                        "Mantenimiento de ",
+                        d.placa),
+                    React.createElement("p", { className: "text-sm text-slate-600 -mt-2" }, "Se registra solo al guardar."),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                        React.createElement(Field, { label: "KM" },
+                            React.createElement("input", { placeholder: "Opcional", value: d.km, onChange: set('km'), inputMode: "numeric", className: inputCls, "data-t": "kds-km" })),
+                        React.createElement(Field, { label: "Mano de obra (S/)" },
+                            React.createElement("input", { placeholder: "Opcional", value: d.servicio, onChange: set('servicio'), inputMode: "decimal", className: inputCls, "data-t": "kds-serv" }))),
+                    kmN == null && unidad && unidad.km > 0 && React.createElement("p", { className: "text-xs text-slate-600" },
+                        "Sin KM se usa el \u00FAltimo conocido (",
+                        fmt(unidad.km),
+                        "), marcado como estimado."),
+                    kmN > 0 && unidad && kmN < unidad.km && React.createElement("p", { className: aviso },
+                        "El \u00FAltimo KM de ",
+                        d.placa,
+                        " es ",
+                        fmt(unidad.km),
+                        ", mayor que el escrito. Rev\u00EDselo."),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                        React.createElement(Field, { label: "Categor\u00EDa" },
+                            React.createElement("select", { value: cat, onChange: set('cat'), className: inputCls, "data-t": "kds-cat" }, Object.keys(CATEGORIAS).map(c => React.createElement("option", { key: c }, c)))),
+                        React.createElement(Field, { label: "Taller" },
+                            React.createElement("input", { value: d.taller, onChange: set('taller'), className: inputCls, "data-t": "kds-taller" }))),
+                    cat === 'Llantas' && React.createElement("div", null,
+                        React.createElement("p", { className: "text-sm font-semibold text-slate-700 mb-1" }, "Posici\u00F3n"),
+                        React.createElement("div", { className: "grid grid-cols-5 gap-2" }, POSICIONES.map(x => React.createElement("button", { key: x, type: "button", "aria-pressed": d.pos.includes(x), onClick: () => setD(y => ({ ...y, pos: y.pos.includes(x) ? y.pos.filter(z => z !== x) : [...y.pos, x] })), className: elige(d.pos.includes(x)).replace('text-sm', 'text-xs') }, x)))),
+                    Object.entries(ctrls).map(([k, n]) => { const c = d.ctrl[k] || {}; return React.createElement("div", { key: k, "data-ctrl": k, className: "border-t border-slate-200 pt-3 space-y-2" },
+                        React.createElement("p", { className: "text-sm font-semibold" },
+                            "\u00BFSe cambi\u00F3 y empieza de nuevo la cuenta de ",
+                            n,
+                            "?"),
+                        React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[true, 'Sí'], [false, 'No']].map(([v, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": c.si === v, onClick: () => ponC(k, { si: v }), className: elige(c.si === v) }, l))),
+                        c.si && React.createElement(Field, { label: "Se cambia cada cu\u00E1ntos km" },
+                            React.createElement("input", { value: c.freq != null ? c.freq : freq(k), onChange: e => ponC(k, { freq: e.target.value }), inputMode: "numeric", className: inputCls, "data-t": "kds-freq" }))); }),
+                    libresC.length > 0 && React.createElement(Field, { label: "Otro control que empieza de nuevo (opcional)" },
+                        React.createElement("select", { value: "", onChange: e => { if (e.target.value)
+                                ponC(e.target.value, { si: true }); }, className: inputCls, "data-t": "kds-otroctrl" },
+                            React.createElement("option", { value: "" }, "Ninguno"),
+                            libresC.map(k => React.createElement("option", { key: k, value: k }, comps[k].nombre || k))))),
+                parecido && d.items.length > 0 && React.createElement("div", { className: aviso + ' space-y-2', "data-t": "kds-parecido" },
+                    repes.length > 0 ? React.createElement("p", null,
+                        "Ya hay una salida con ese producto para ",
+                        d.placa,
+                        ": ",
+                        repes.map(s => `${kdxDia(s.fecha)}, ${s.items.map(i => (porCod[i.codigo] || {}).nombre || i.codigo).join(', ')}`).join('. '),
+                        ".") : React.createElement("p", null,
+                        d.placa,
+                        " ya tiene un mantenimiento en esos d\u00EDas: ",
+                        mants.slice(0, 3).map(r => `${r.pieza}, ${fCorta(r.fecha)}`).join('. '),
+                        "."),
+                    React.createElement("label", { className: "flex items-start gap-3 cursor-pointer min-h-[44px]" },
+                        React.createElement("input", { type: "checkbox", checked: otro, onChange: e => setOtro(e.target.checked), className: "w-6 h-6 shrink-0", "data-t": "kds-otro" }),
+                        React.createElement("span", null, "Es otro trabajo. Si es el mismo, no lo guarde dos veces."))),
+                React.createElement(Field, { label: "\u00BFQui\u00E9n lo recibi\u00F3? (opcional)" },
+                    React.createElement("input", { value: d.recibe, onChange: set('recibe'), className: inputCls + ' uppercase', "data-t": "kds-recibe" })),
+                React.createElement(Field, { label: d.destino === 'taller' ? '¿Para qué se usa?' : 'Nota (opcional)', hint: auto ? 'Solo se ve en el Kardex.' : null },
+                    React.createElement("input", { value: d.nota, onChange: set('nota'), className: inputCls, "data-t": "kds-nota" })),
+                React.createElement("div", { className: "rounded-xl bg-slate-100 p-3 flex items-center justify-between gap-3" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "font-bold" }, "Costo de los productos"),
+                        React.createElement("p", { className: "text-xs text-slate-600" }, "Al costo promedio, con IGV.")),
+                    React.createElement("p", { className: "font-bold text-xl whitespace-nowrap", "data-t": "kds-total" }, soles(total))),
+                corrige && React.createElement(Field, { label: "Motivo de la correcci\u00F3n" },
+                    React.createElement("input", { value: d.motivo, onChange: set('motivo'), className: inputCls, "data-t": "kds-motivo" })),
+                err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
+                React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : corrige ? 'Guardar corrección' : 'Guardar salida'))));
+    }
+    const kdxQuien = s => s.placa || s.persona || 'Uso del taller';
+    function KdxVerSalida({ c, salidas, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
+        const [modo, setModo] = useState('');
+        const [motivo, setMotivo] = useState('');
+        const [dev, setDev] = useState({});
+        const [fecha, setFecha] = useState(dayKey(Date.now()));
+        const [busy, setBusy] = useState(false);
+        const [err, setErr] = useState('');
+        const ocupado = useRef(false);
+        const idDev = useRef(kdxUid());
+        const porCod = Object.fromEntries(prods.map(p => [p.codigo, p]));
+        const esRet = c.tipo === 'retorno', auto = !!c.placa;
+        const devs = salidas.filter(x => x.origen === c.id && !x.anulado);
+        const origen = esRet && salidas.find(x => x.id === c.origen);
+        const anterior = c.corrige && salidas.find(x => x.id === c.corrige);
+        const sig = c.anulado && c.anulado.corregida && salidas.find(x => x.id === c.anulado.corregida);
+        const queda = i => Math.round((Number(i.cantidad) - devs.reduce((s, x) => s + x.items.filter(y => y.codigo === i.codigo).reduce((a, y) => a + Number(y.cantidad), 0), 0)) * 1000) / 1000;
+        const uno = async (fn) => { if (ocupado.current)
+            return; ocupado.current = true; setBusy(true); setErr(''); try {
+            await fn();
+        }
+        catch (e) {
+            setErr(kdxError(e));
+        } ocupado.current = false; setBusy(false); };
+        const anular = () => uno(async () => { if (motivo.trim().length < 4)
+            throw new Error('Escriba el motivo.'); const { data, error } = await sb.rpc('kardex_salida_anular', { p_id: c.id, p_motivo: motivo.trim() }); if (error || !data)
+            throw error || new Error('No se pudo guardar.'); await onListo(); setModo(''); setMotivo(''); toast(esRet ? 'Devolución anulada' : 'Salida anulada'); });
+        const devolver = () => uno(async () => {
+            const items = c.items.filter(i => String(dev[i.codigo] || '').trim() !== '').map(i => { const n = kdxNum(dev[i.codigo]); if (n == null)
+                throw new Error(`${i.codigo}: la cantidad no es válida.`); if (n > queda(i))
+                throw new Error(`${i.codigo}: solo pueden volver ${kdxCant(queda(i), porCod[i.codigo] && porCod[i.codigo].medida)}.`); return { codigo: i.codigo, cantidad: n }; }).filter(i => i.cantidad > 0);
+            if (!items.length)
+                throw new Error('Escriba cuánto vuelve.');
+            if (motivo.trim().length < 4)
+                throw new Error('Escriba el motivo de la devolución.');
+            const { data, error } = await sb.rpc('kardex_retornar', { p: { id: idDev.current, origen: c.id, fecha, motivo: motivo.trim(), items } });
+            if (error || !data)
+                throw error || new Error('No se pudo guardar.');
+            idDev.current = kdxUid();
+            await onListo();
+            setModo('');
+            setMotivo('');
+            setDev({});
+            toast(`Volvió al almacén: ${soles(data.total)}`);
+        });
+        const enlace = 'min-h-[44px] underline text-slate-700 text-left';
+        const raiz = origen || c;
+        const falta = kdxPorEnviar(raiz);
+        const vuelto = devs.reduce((s, x) => s + Number(x.total), 0);
+        const ctrl = (c.mant && c.mant.controles) || [];
+        return (React.createElement(Sheet, { title: esRet ? `Volvió al almacén: ${kdxQuien(c)}` : `Salida ${c.n}: ${kdxQuien(c)}`, icon: ArrowLeftRight, onClose: () => { if (!busy)
+                onClose(); } },
+            React.createElement("div", { "data-t": "kdx-versalida", className: "space-y-4" },
+                c.anulado && React.createElement("div", { className: "text-sm bg-red-50 border border-red-300 rounded-xl p-3 text-red-800" },
+                    React.createElement("p", { className: "font-bold" }, sig ? 'Corregida: esta versión ya no cuenta' : 'Anulada: no cuenta en el almacén'),
+                    React.createElement("p", null,
+                        "Motivo: ",
+                        c.anulado.motivo,
+                        ". ",
+                        aUsuario(c.anulado.por),
+                        ", ",
+                        fLarga(c.anulado.fecha)),
+                    sig && React.createElement("button", { onClick: () => onAbrir(sig.id), className: "min-h-[44px] underline font-semibold" }, "Ver la versi\u00F3n corregida")),
+                React.createElement("dl", { className: "grid grid-cols-2 gap-3 text-sm" }, [['Destino', KDX_DESTINO[c.destino]], ['Fecha', kdxDia(c.fecha)], ...(auto && !esRet ? [['KM', c.km ? fmt(c.km) : 'Estimado'], ['Mano de obra', c.servicio == null ? 'Sin dato' : soles(c.servicio)], ['Empieza de nuevo', ctrl.length ? ctrl.map(x => x.nombre).join(', ') : 'Ningún control']] : []), ['Registró', `${aUsuario(c.por)}, ${fCorta(c.creado)}`], ...(c.recibe ? [['Recibió', c.recibe]] : []), ...(c.motivo ? [[esRet ? 'Motivo' : 'Motivo de la corrección', c.motivo]] : []), ...(c.nota ? [['Nota', c.nota]] : [])].map(([t, x]) => React.createElement("div", { key: t },
+                    React.createElement("dt", { className: "text-xs text-slate-600" }, t),
+                    React.createElement("dd", { className: "font-semibold break-words" }, x || 'Sin dato')))),
+                auto && !(c.anulado && sig) && React.createElement("p", { "data-t": "kvs-mant", className: `text-sm rounded-xl p-3 border ${falta ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}` }, falta ? `El mantenimiento de ${c.placa} todavía no llega a la base del Sr. Oscar.${raiz.enviado && raiz.enviado.error ? ` ${raiz.enviado.error}` : ''}` : c.anulado && !esRet ? `El mantenimiento de ${c.placa} también quedó anulado.` : `El mantenimiento de ${c.placa} está al día.`),
+                React.createElement("ul", { className: "divide-y divide-slate-200 border-y border-slate-200 text-sm" }, c.items.map(i => {
+                    const p = porCod[i.codigo] || {};
+                    return React.createElement("li", { key: i.codigo, className: "py-2 space-y-2" },
+                        React.createElement("div", { className: "flex justify-between gap-3" },
+                            React.createElement("span", { className: "min-w-0 break-words" },
+                                i.codigo,
+                                " ",
+                                p.nombre),
+                            React.createElement("span", { className: "shrink-0 text-right" },
+                                React.createElement("b", null, soles(i.total)),
+                                React.createElement("span", { className: "block text-xs text-slate-600" },
+                                    kdxCant(i.cantidad, p.medida),
+                                    " a ",
+                                    soles(i.costo)))),
+                        modo === 'devolver' && React.createElement(Field, { label: `¿Cuánto vuelve? Hasta ${kdxCant(queda(i), p.medida)}` },
+                            React.createElement("input", { value: dev[i.codigo] || '', onChange: e => setDev({ ...dev, [i.codigo]: e.target.value }), disabled: !queda(i), inputMode: "decimal", className: inputCls, "data-dev": i.codigo })));
+                })),
+                React.createElement("p", { className: "flex justify-between font-bold text-lg" },
+                    React.createElement("span", null, "Total al costo"),
+                    React.createElement("span", { "data-t": "kvs-total" }, soles(c.total))),
+                devs.length > 0 && React.createElement("div", { className: "space-y-1" },
+                    React.createElement("p", { className: "font-bold text-sm" },
+                        "Volvi\u00F3 al almac\u00E9n: ",
+                        soles(vuelto)),
+                    devs.map(x => React.createElement("button", { key: x.id, onClick: () => onAbrir(x.id), className: enlace + ' block text-sm' },
+                        kdxDia(x.fecha),
+                        ": ",
+                        soles(x.total),
+                        ", ",
+                        x.motivo))),
+                modo === 'devolver' && React.createElement(Field, { label: "Fecha en que volvi\u00F3" },
+                    React.createElement("input", { type: "date", value: fecha, min: c.fecha, max: dayKey(Date.now()), onChange: e => setFecha(e.target.value), className: inputCls })),
+                modo && React.createElement("div", { className: "space-y-3" },
+                    React.createElement(Field, { label: modo === 'anular' ? '¿Por qué se anula?' : 'Motivo de la devolución' },
+                        React.createElement("input", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls, "data-t": "kvs-motivo" })),
+                    React.createElement(Btn, { className: "w-full", variant: modo === 'anular' ? 'red' : 'primary', disabled: busy, onClick: modo === 'anular' ? anular : devolver }, busy ? 'Guardando…' : modo === 'anular' ? 'Sí, anular' : 'Guardar devolución'),
+                    React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setModo(''); setMotivo(''); setErr(''); } }, "Cancelar")),
+                err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
+                !modo && React.createElement("div", { className: "flex flex-wrap gap-x-5 text-sm" },
+                    !c.anulado && !esRet && !devs.length && React.createElement("button", { onClick: () => onCorregir(c), className: enlace }, "Corregir"),
+                    !c.anulado && !esRet && c.items.some(i => queda(i) > 0) && React.createElement("button", { onClick: () => { setModo('devolver'); setErr(''); }, className: enlace }, "Devolver al almac\u00E9n"),
+                    !c.anulado && !devs.length && React.createElement("button", { onClick: () => { setModo('anular'); setErr(''); }, className: enlace }, "Anular"),
+                    origen && React.createElement("button", { onClick: () => onAbrir(origen.id), className: enlace }, "Ver la salida"),
+                    anterior && React.createElement("button", { onClick: () => onAbrir(anterior.id), className: enlace }, "Ver la versi\u00F3n anterior")),
+                !modo && !c.anulado && devs.length > 0 && React.createElement("p", { className: "text-sm text-slate-600" }, "Para corregir o anular esta salida, primero anule su devoluci\u00F3n."))));
+    }
+    function KdxSalidas({ salidas, onAbrir, onNueva }) {
+        const [q, setQ] = useState('');
+        const [mes, setMes] = useState('');
+        const [des, setDes] = useState('');
+        const [anu, setAnu] = useState(false);
+        const [tope, setTope] = useState(40);
+        if (!salidas.length)
+            return React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-5 space-y-3", "data-t": "kdx-salidas" },
+                React.createElement("p", { className: "font-semibold" }, "Todav\u00EDa no hay salidas."),
+                React.createElement("p", { className: "text-sm text-slate-700" }, "Registre todo lo que se saque del almac\u00E9n. Si va a un auto, su mantenimiento se crea solo."),
+                React.createElement(Btn, { onClick: onNueva }, "Registrar salida"));
+        const meses = [...new Set(salidas.map(c => c.fecha.slice(0, 7)))].sort().reverse();
+        const hayAnu = salidas.some(c => c.anulado);
+        const pal = norm(q).split(/\s+/).filter(Boolean);
+        const lista = salidas.filter(c => (anu || !c.anulado) && (!mes || c.fecha.startsWith(mes)) && (!des || c.destino === des) && pal.every(w => norm(`${kdxQuien(c)} ${String(c.placa || '').replace('-', '')} ${c.recibe || ''} ${c.nota || ''} ${c.items.map(i => i.codigo).join(' ')}`).includes(w)));
+        const total = lista.filter(c => !c.anulado).reduce((s, c) => s + (c.tipo === 'salida' ? 1 : -1) * Number(c.total), 0);
+        return (React.createElement("div", { className: "space-y-4", "data-t": "kdx-salidas" },
+            React.createElement("div", { className: "grid sm:grid-cols-[1fr_200px_200px] gap-2" },
+                React.createElement("input", { value: q, onChange: e => setQ(e.target.value), type: "search", "data-buscador": true, "aria-label": "Buscar salida", placeholder: "Placa, persona o c\u00F3digo", className: inputCls }),
+                React.createElement("select", { value: des, onChange: e => setDes(e.target.value), "aria-label": "Destino", className: inputCls },
+                    React.createElement("option", { value: "" }, "Todos los destinos"),
+                    Object.entries(KDX_DESTINO).map(([k, l]) => React.createElement("option", { key: k, value: k }, l))),
+                React.createElement("select", { value: mes, onChange: e => setMes(e.target.value), "aria-label": "Mes", className: inputCls },
+                    React.createElement("option", { value: "" }, "Todos los meses"),
+                    meses.map(m => React.createElement("option", { key: m, value: m }, new Date(m + '-15T12:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' }))))),
+            React.createElement("div", { className: "flex flex-wrap items-center justify-between gap-x-4" },
+                React.createElement("p", { className: "text-sm text-slate-700", "data-t": "kdx-salido" },
+                    "Sali\u00F3 menos lo que volvi\u00F3: ",
+                    React.createElement("b", null, soles(total))),
+                hayAnu && React.createElement("label", { className: "min-h-[44px] inline-flex items-center gap-2 text-sm cursor-pointer" },
+                    React.createElement("input", { type: "checkbox", checked: anu, onChange: e => setAnu(e.target.checked), className: "w-5 h-5" }),
+                    "Mostrar anuladas")),
+            React.createElement("ul", { className: "bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200" },
+                lista.slice(0, tope).map(c => React.createElement("li", { key: c.id },
+                    React.createElement("button", { onClick: () => onAbrir(c.id), "data-salida": c.id, className: "w-full text-left p-3 sm:px-4 flex items-center gap-3 hover:bg-slate-50" },
+                        React.createElement("span", { className: "flex-1 min-w-0" },
+                            React.createElement("span", { className: "block font-semibold break-words" }, kdxQuien(c)),
+                            React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                                React.createElement("span", null, c.tipo === 'retorno' ? 'Volvió al almacén' : KDX_DESTINO[c.destino]),
+                                React.createElement("span", null, kdxDia(c.fecha)),
+                                React.createElement("span", null,
+                                    c.items.length,
+                                    " ",
+                                    c.items.length === 1 ? 'producto' : 'productos'))),
+                        React.createElement("span", { className: "shrink-0 text-right text-sm" },
+                            React.createElement("b", { className: c.anulado ? 'line-through' : '' },
+                                c.tipo === 'retorno' ? '− ' : '',
+                                soles(c.total)),
+                            c.anulado && React.createElement("span", { className: "block text-xs text-red-800" }, c.anulado.corregida ? 'Corregida' : 'Anulada'),
+                            kdxPorEnviar(c) && React.createElement("span", { className: "block text-xs text-amber-900" }, "Por enviar")),
+                        React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })))),
+                !lista.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No hay salidas con ese filtro.")),
+            lista.length > tope && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setTope(tope + 80) },
+                "Ver m\u00E1s (",
+                lista.length - tope,
+                " restantes)")));
+    }
+    function KdxProducto({ p, cuenta, saldo, inicial, usar = 'Abrir', onUsar, prods, cats, toast, onClose, onCuenta, onProducto }) {
         const txt = v => v == null ? '' : String(Number(v));
         const sigCod = 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0');
         const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
@@ -3198,6 +3795,7 @@
             setErr(kdxError(e));
         } ocupado.current = false; setBusy(false); };
         const set = k => e => setF({ ...f, [k]: e.target.value });
+        const parecidos = useMemo(() => p ? [] : kdxParecidos(f.nombre, prods), [p, f.nombre, prods]);
         const igual = f.nombre.trim().length > 2 && prods.find(x => x.activo && (!p || x.codigo !== p.codigo) && norm(x.nombre).replace(/\s+/g, ' ').trim() === norm(f.nombre).replace(/\s+/g, ' ').trim());
         const guardar = () => uno(async () => {
             const cod = p ? p.codigo : f.codigo.trim().toUpperCase();
@@ -3257,7 +3855,9 @@
         const NOM = { nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', proveedor: 'Proveedor', medida: 'Medida', minimo: 'Mínimo', maximo: 'Máximo', nota: 'Nota', activo: 'Activo' };
         const v = x => x == null || x === '' ? 'vacío' : x === true ? 'sí' : x === false ? 'no' : String(x);
         const linea = h => { const a = h.antes || {}, n = h.ahora || {}; if (/^movimiento/.test(h.accion) && n.tipo !== 'inicial') {
-            const t = `${n.tipo === 'entrada' ? 'Compra' : 'Devolución al proveedor'}: ${kdxCant(Math.abs(n.cantidad), p.medida)} a ${soles(n.costo)}`;
+            const t = `${n.salida ? (n.tipo === 'entrada' ? 'Volvió al almacén' : 'Salida') : n.tipo === 'entrada' ? 'Compra' : 'Devolución al proveedor'}: ${kdxCant(Math.abs(n.cantidad), p.medida)} a ${soles(n.costo)}`;
+            if (h.antes && !n.anulado)
+                return `Costo recalculado. ${t}`;
             return h.antes ? `Anulado. ${t}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : t;
         } if (/^movimiento/.test(h.accion))
             return h.antes ? `Conteo anulado: ${kdxCant(a.cantidad, p.medida)}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : `Conteo inicial: ${kdxCant(n.cantidad, p.medida)} a ${soles(n.costo)}`; if (!h.antes)
@@ -3309,7 +3909,19 @@
                     !p && React.createElement(Field, { label: "C\u00F3digo", hint: "Es el siguiente de la lista. Puede cambiarlo; despu\u00E9s de guardar ya no se cambia." },
                         React.createElement("input", { value: f.codigo, onChange: set('codigo'), className: inputCls + ' uppercase', "data-t": "kdx-codigo" })),
                     React.createElement(Field, { label: "Nombre" },
-                        React.createElement("input", { value: f.nombre, onChange: set('nombre'), className: inputCls + ' uppercase', "data-t": "kdx-nombre" })),
+                        React.createElement("input", { value: f.nombre, onChange: set('nombre'), className: inputCls + ' uppercase', autoComplete: "off", "data-t": "kdx-nombre" })),
+                    parecidos.length > 0 && React.createElement("div", { className: "rounded-xl border border-slate-300 overflow-hidden", "data-t": "kdx-parecidos" },
+                        React.createElement("p", { className: "p-3 text-sm font-semibold bg-slate-100" }, "\u00BFEs alguno de estos? Ya est\u00E1n registrados."),
+                        React.createElement("ul", { className: "divide-y divide-slate-200" }, parecidos.map(x => React.createElement("li", { key: x.codigo },
+                            React.createElement("button", { type: "button", disabled: !onUsar || (!x.activo && usar !== 'Abrir'), onClick: () => onUsar(x), "data-parecido": x.codigo, className: "w-full text-left p-3 min-h-[44px] flex items-center justify-between gap-3 hover:bg-slate-50" },
+                                React.createElement("span", { className: "min-w-0" },
+                                    React.createElement("span", { className: "block font-semibold text-sm break-words" }, x.nombre),
+                                    React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                                        React.createElement("span", null, x.codigo),
+                                        x.marca && React.createElement("span", null, x.marca),
+                                        !x.activo && React.createElement("span", null, "Retirado"))),
+                                (x.activo || usar === 'Abrir') && React.createElement("span", { className: "shrink-0 text-sm underline" }, usar))))),
+                        React.createElement("p", { className: "p-3 text-sm text-slate-600 border-t border-slate-200" }, "Si no es ninguno, siga llenando.")),
                     igual && React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" },
                         "Ya existe un producto con ese nombre: ",
                         igual.codigo,
@@ -3830,7 +4442,7 @@
                     React.createElement("span", { className: "flex-1" }, l),
                     b > 0 && React.createElement("span", { className: "shrink-0 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-xs font-bold inline-flex items-center justify-center" }, b),
                     React.createElement(ChevronRight, { className: `w-5 h-5 text-slate-400 shrink-0 ${b > 0 ? 'hidden sm:block' : ''}` })))),
-                tab === 'kardex' && verKdx && React.createElement(Kardex, { toast: toast }),
+                tab === 'kardex' && verKdx && React.createElement(Kardex, { toast: toast, db: db }),
                 tab === 'mas' && verKdx && React.createElement("button", { "data-t": "mas-kardex", onClick: () => cambiarTab('kardex'), className: "w-full min-h-[64px] px-4 rounded-2xl bg-white border border-slate-200 hover:border-slate-400 text-left font-semibold text-sm flex items-center gap-3" },
                     React.createElement(HardDrive, { className: "w-6 h-6 text-[#a87a1c] shrink-0" }),
                     React.createElement("span", { className: "flex-1" }, "Kardex del almac\u00E9n"),
@@ -5669,7 +6281,7 @@
         const icons = { lectura: Gauge, mantenimiento: Wrench, combustible: Fuel, papeleta: Receipt, incidente: AlertTriangle, entrega: ArrowLeftRight, alta: Car, ajuste: Settings2 };
         const I = r.anulado ? Ban : icons[r.tipo] || FileText;
         const est = !r.anulado && r.tipo === 'mantenimiento' && r.estado !== 'registrado' ? { pendiente: ['ambar', 'Pendiente aprobación'], aprobado: ['verde', 'Aprobado'], rechazado: ['rojo', 'Rechazado'] }[r.estado] : null;
-        const puedeGer = esGer && !r.anulado && onAnular;
+        const puedeGer = esGer && !r.anulado && onAnular && !r.kardex; // los del Kardex se corrigen o anulan en la salida
         const extra = r.foto || r.firma || (r.tipo === 'mantenimiento' && r.descripcion) || puedeGer || extraUI;
         return (React.createElement("div", { className: `rounded-xl border ${r.anulado ? 'bg-slate-50 border-dashed border-slate-300' : 'bg-white border-slate-200'}` },
             React.createElement("button", { onClick: () => extra && setOpen(!open), className: "w-full text-left p-3 flex gap-3 items-start min-h-[56px]" },
@@ -5695,6 +6307,11 @@
                         " \u00B7 ",
                         React.createElement("b", null, r.anulado.motivo),
                         r.anulado.reemplazo ? ' · el dato correcto está en el registro nuevo' : ''),
+                    !r.anulado && r.kardex && React.createElement("p", { className: "text-xs text-slate-600 mt-1" },
+                        "Viene de la salida ",
+                        r.kardex.n,
+                        " del almac\u00E9n. Se corrige o anula en el Kardex.",
+                        r.kmEstimado ? ' KM estimado: es el último que se conocía.' : ''),
                     !r.anulado && r.corrigeA && React.createElement("p", { className: "text-xs text-amber-900 mt-1" }, "Registro corregido (reemplaza a uno anterior)"))),
             open && (React.createElement("div", { className: "px-3 pb-3 space-y-2 text-sm" },
                 r.tipo === 'mantenimiento' && r.descripcion && React.createElement("p", { className: "text-slate-700" }, r.descripcion),
@@ -5724,7 +6341,7 @@
     const MOTIVOS_ANULAR = ['Registrado por error', 'Duplicado', 'Vehículo equivocado', 'Dato incorrecto'];
     // Corregir (15 dic 2026): el registro original queda tachado como "Corregido" (anulado con reemplazo) y se guarda uno nuevo con los datos buenos.
     const MOTIVOS_CORREGIR = ['Monto mal escrito', 'Fecha equivocada', 'KM mal escrito', 'Dato incorrecto'];
-    const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente', 'asignacion'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey));
+    const sePuedeCorregir = r => !r.anulado && (['lectura', 'combustible', 'papeleta', 'incidente', 'asignacion'].includes(r.tipo) || (r.tipo === 'mantenimiento' && !r.docKey && !r.kardex));
     const CAMPOS_COMP = ['fecha', 'km', 'nota', 'foto', 'revision', 'rv', 'categoria', 'pieza', 'piezaKey', 'posicion', 'costo', 'costoTipo', 'costoProducto', 'costoServicio', 'taller', 'frecuencia', 'tiempo', 'descripcion', 'estado', 'galones', 'soles', 'grifo', 'entidad', 'numero', 'monto', 'estadoPapeleta', 'tipoIncidente', 'conductor', 'reparto'];
     const sinCambios = (rec, nuevo) => CAMPOS_COMP.every(k => { var _a, _b, _c, _d; return JSON.stringify((_a = rec[k]) !== null && _a !== void 0 ? _a : null) === JSON.stringify((_b = nuevo[k]) !== null && _b !== void 0 ? _b : null) || (((_c = rec[k]) !== null && _c !== void 0 ? _c : '') === '' && ((_d = nuevo[k]) !== null && _d !== void 0 ? _d : '') === '') || (k === 'fecha' && toLocalInput(rec.fecha) === toLocalInput(nuevo.fecha)); });
     const corregidoTxt = r => r.anulado && r.anulado.reemplazo ? 'Corregido' : 'Anulado';
