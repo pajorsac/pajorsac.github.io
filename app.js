@@ -2468,6 +2468,423 @@
         if (!data || data.length < 1000)
             return out;
     } }
+    /* ---------- Kardex del almacén (paso 1, 28 dic 2026) ----------
+       El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial; entradas y salidas vienen después.
+       El conteo se guarda solo con la función kardex_contar de la base: corregirlo pide motivo y el anterior queda anulado, no borrado.
+       Mientras se prueba, solo lo ve Jefferson. */
+    const kdxVisible = email => BASE_ID === 'minaya' && /^jefferson@/i.test(email || '');
+    const KDX_MEDIDAS = ['unidad', 'galón', 'litro', 'balde', 'lata', 'botella', 'juego', 'par', 'metro', 'kilo'];
+    const kdxNum = (t, d = 3) => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && (s.split('.')[1] || '').length <= d ? Number(s) : null; };
+    const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${m === 'unidad' ? (Number(n) === 1 ? 'unidad' : 'unidades') : m || ''}`.trim();
+    const kdxError = e => { const m = String((e && e.message) || ''); return /fetch|network|Load failed/i.test(m) ? 'Sin conexión: no se guardó. Vuelva a intentar cuando tenga señal.' : /duplicate|23505/.test(m + (e && e.code)) ? 'Ese código ya se usó. Vuelva a intentar.' : m || 'No se pudo guardar.'; };
+    const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
+    function Kardex({ toast }) {
+        const [prods, setProds] = useState(null);
+        const [ini, setIni] = useState({});
+        const [err, setErr] = useState('');
+        const [q, setQ] = useState('');
+        const [cat, setCat] = useState('');
+        const [fil, setFil] = useState('todos');
+        const [tope, setTope] = useState(60);
+        const [abierto, setAbierto] = useState(null);
+        const leer = async () => {
+            try {
+                const [p, m] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo'))]);
+                setIni(Object.fromEntries(m.map(x => [x.codigo, x])));
+                setProds(p);
+                setErr('');
+            }
+            catch (e) {
+                setErr(kdxError(e));
+            }
+        };
+        useEffect(() => { leer(); }, []);
+        useEffect(() => { setTope(60); }, [q, cat, fil]);
+        const act = useMemo(() => (prods || []).filter(p => p.activo), [prods]);
+        const cats = useMemo(() => [...new Set((prods || []).map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es')), [prods]);
+        if (err && !prods)
+            return React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-5 space-y-3" },
+                React.createElement("p", { className: "font-semibold text-red-800" }, err),
+                React.createElement(Btn, { variant: "ghost", onClick: leer }, "Volver a intentar"));
+        if (!prods)
+            return React.createElement("p", { className: "text-slate-600" }, "Cargando el almac\u00E9n\u2026");
+        const FIL = [['todos', 'Todos', () => true], ['falta', 'Por contar', p => !ini[p.codigo]], ['listo', 'Contados', p => !!ini[p.codigo]], ['medida', 'Falta medida', p => !p.medida], ...(fil === 'nota' || act.some(p => p.nota) ? [['nota', 'Por revisar', p => !!p.nota]] : [])];
+        const pal = norm(q).split(/\s+/).filter(Boolean);
+        const base = fil === 'retirados' ? prods.filter(p => !p.activo) : act.filter(FIL.find(f => f[0] === fil)[2]);
+        const lista = base.filter(p => (!cat || p.categoria === cat) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${p.proveedor || ''}`).includes(w))));
+        const cont = act.filter(p => ini[p.codigo]);
+        const valor = cont.reduce((s, p) => s + Number(ini[p.codigo].cantidad) * Number(ini[p.codigo].costo), 0);
+        const ret = prods.length - act.length;
+        const sel = abierto && !['nuevo', 'lote'].includes(abierto) ? prods.find(p => p.codigo === abierto) : null;
+        return (React.createElement("div", { "data-t": "kardex", className: "space-y-4" },
+            React.createElement("div", { className: "flex items-center justify-between gap-2" },
+                React.createElement("h2", { className: "font-display font-extrabold text-xl flex items-center gap-2" },
+                    React.createElement(HardDrive, { className: "w-6 h-6 text-[#a87a1c]" }),
+                    "Kardex del almac\u00E9n"),
+                React.createElement("div", { className: "flex gap-2 shrink-0" },
+                    React.createElement("button", { onClick: () => setAbierto('lote'), "aria-label": "Cargar inventario desde Excel", title: "Cargar inventario desde Excel", className: "min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white border border-slate-300 hover:border-slate-500 font-semibold text-sm inline-flex items-center justify-center gap-1" },
+                        React.createElement(FileSpreadsheet, { className: "w-5 h-5 text-slate-600" }),
+                        React.createElement("span", { className: "hidden sm:inline" }, "Cargar Excel")),
+                    React.createElement("button", { onClick: () => setAbierto('nuevo'), className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                        React.createElement(Plus, { className: "w-4 h-4" }),
+                        "Agregar"))),
+            React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, "En prueba. Por ahora solo se ordenan los productos y se hace el conteo inicial. Las entradas y salidas todav\u00EDa no se registran aqu\u00ED."),
+            React.createElement("section", { className: "grid grid-cols-3 gap-2", "data-t": "kdx-resumen" }, [['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor contado', soles(valor)]].map(([t, v]) => React.createElement("div", { key: t, className: "bg-white rounded-2xl border border-slate-200 p-3" },
+                React.createElement("p", { className: "text-xs text-slate-600" }, t),
+                React.createElement("p", { className: "font-bold text-base sm:text-xl break-words" }, v)))),
+            React.createElement("div", { className: "grid sm:grid-cols-[1fr_260px] gap-2" },
+                React.createElement("input", { value: q, onChange: e => setQ(e.target.value), className: inputCls, placeholder: "Buscar por c\u00F3digo, nombre o marca", "aria-label": "Buscar producto", type: "search", "data-buscador": true }),
+                React.createElement("select", { value: cat, onChange: e => setCat(e.target.value), className: inputCls, "aria-label": "Categor\u00EDa" },
+                    React.createElement("option", { value: "" }, "Todas las categor\u00EDas"),
+                    cats.map(c => React.createElement("option", { key: c, value: c }, c)))),
+            React.createElement(Deslizable, { foco: fil, className: "flex gap-2 py-1" }, [...FIL, ...(ret ? [['retirados', 'Retirados']] : [])].map(([k, l, f]) => React.createElement("button", { key: k, "data-t": 'kdx-f-' + k, "aria-pressed": fil === k, onClick: () => setFil(k), className: `shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` },
+                l,
+                " ",
+                React.createElement("span", { className: "opacity-80" }, k === 'retirados' ? ret : act.filter(f).length)))),
+            React.createElement("ul", { className: "bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200", "data-t": "kdx-lista" },
+                lista.slice(0, tope).map(p => {
+                    const c = ini[p.codigo];
+                    return React.createElement("li", { key: p.codigo },
+                        React.createElement("button", { onClick: () => setAbierto(p.codigo), "data-cod": p.codigo, className: "w-full text-left p-3 sm:px-4 flex items-center gap-3 hover:bg-slate-50" },
+                            React.createElement("span", { className: "flex-1 min-w-0" },
+                                React.createElement("span", { className: "block font-semibold break-words" }, p.nombre),
+                                React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                                    React.createElement("span", null, p.codigo),
+                                    p.marca && React.createElement("span", null, p.marca),
+                                    React.createElement("span", null, p.categoria))),
+                            React.createElement("span", { className: "shrink-0 text-right text-sm" }, c ? React.createElement("b", null, kdxCant(c.cantidad, p.medida)) : React.createElement("span", { className: "text-slate-600" }, p.medida ? 'Sin contar' : 'Falta medida')),
+                            React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })));
+                }),
+                !lista.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No hay productos con ese filtro.")),
+            lista.length > tope && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setTope(tope + 120) },
+                "Ver m\u00E1s (",
+                lista.length - tope,
+                " restantes)"),
+            abierto === 'lote' && React.createElement(KdxLote, { prods: prods, ini: ini, toast: toast, onClose: () => setAbierto(null), onListo: leer }),
+            abierto && (sel || abierto === 'nuevo') && React.createElement(KdxProducto, { key: abierto, p: sel, cuenta: sel && ini[sel.codigo], prods: prods, cats: cats, toast: toast, onClose: () => setAbierto(null), onCuenta: m => setIni(x => ({ ...x, [m.codigo]: m })), onProducto: r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel)
+                    setAbierto(r.codigo); } })));
+    }
+    /* Inventario físico en Excel: se baja la hoja con los productos por contar, se llena y se sube. Sirve cualquier hoja con columnas Código y Cantidad. */
+    const kdxUn4 = n => Math.round(n * 1e4) / 1e4;
+    async function kdxPlantilla(lista) {
+        const ExcelJS = await cargarExcelJS();
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('Inventario', { views: [{ state: 'frozen', ySplit: 1 }] });
+        ws.columns = [['CÓDIGO', 10], ['NOMBRE', 52], ['MARCA', 16], ['MEDIDA', 12], ['CANTIDAD', 12], ['COSTO UNITARIO', 16], ['COSTO TOTAL', 14], ['ÚLTIMA COMPRA (REFERENCIA)', 28]].map(([header, width]) => ({ header, width }));
+        ws.getRow(1).font = { bold: true };
+        lista.forEach(p => ws.addRow([p.codigo, p.nombre, p.marca || '', p.medida || '', null, null, null, p.costo_ref == null ? null : Number(p.costo_ref)]));
+        ws.autoFilter = 'A1:H1';
+        return wb.xlsx.writeBuffer();
+    }
+    async function kdxLeerExcel(archivo, prods, ini) {
+        const ExcelJS = await cargarExcelJS();
+        const wb = new ExcelJS.Workbook();
+        try {
+            await wb.xlsx.load(await archivo.arrayBuffer());
+        }
+        catch (e) {
+            throw new Error('No se pudo leer el archivo. Debe ser un Excel (.xlsx).');
+        }
+        const val = c => { let x = c.value; if (x && typeof x === 'object')
+            x = x.richText ? x.richText.map(t => t.text).join('') : 'result' in x ? x.result : x.text != null ? x.text : null; if (x && typeof x === 'object')
+            return ''; return x == null ? '' : typeof x === 'string' ? x.trim() : x; };
+        const num = (x, d) => typeof x === 'number' ? (x >= 0 && isFinite(x) ? x : null) : kdxNum(x, d);
+        const limpio = x => norm(x).replace(/[^a-z]+/g, ' ').trim();
+        const QUE = { codigo: /^codigo$/, cantidad: /^(cantidad|conteo|stock)$/, unit: /^costo (unit|unitario)( s)?$/, total: /^costo total( s)?$/, medida: /^medida$/ };
+        let hoja = null, col = null, desde = 0;
+        wb.eachSheet(ws => { for (let r = 1; !hoja && r <= Math.min(10, ws.rowCount); r++) {
+            const c = {};
+            ws.getRow(r).eachCell((x, i) => { const t = limpio(val(x)); Object.keys(QUE).forEach(k => { if (!c[k] && QUE[k].test(t))
+                c[k] = i; }); });
+            if (c.codigo && c.cantidad) {
+                hoja = ws;
+                col = c;
+                desde = r + 1;
+            }
+        } });
+        if (!hoja)
+            throw new Error('No encontré las columnas Código y Cantidad en el Excel.');
+        const porCod = Object.fromEntries(prods.map(p => [p.codigo, p]));
+        const veces = {};
+        const filas = [];
+        for (let r = desde; r <= hoja.rowCount; r++) {
+            const f = hoja.getRow(r), de = k => col[k] ? val(f.getCell(col[k])) : '';
+            const codigo = String(de('codigo')).toUpperCase().replace(/\s+/g, '');
+            if (!codigo || de('cantidad') === '')
+                continue;
+            veces[codigo] = (veces[codigo] || 0) + 1;
+            filas.push({ r, codigo, cantidad: de('cantidad'), unit: de('unit'), total: de('total'), medida: norm(de('medida')) });
+        }
+        const bien = [], mal = [];
+        let yaContados = 0;
+        filas.forEach(f => {
+            const p = porCod[f.codigo], no = m => mal.push(`Fila ${f.r}, ${f.codigo}: ${m}`);
+            if (!p)
+                return no('ese código no existe');
+            if (!p.activo)
+                return no('está retirado' + (p.nota ? `. ${p.nota}` : ''));
+            if (veces[f.codigo] > 1)
+                return no('está repetido en el Excel');
+            if (ini[f.codigo]) {
+                yaContados++;
+                return;
+            }
+            const n = num(f.cantidad, 3);
+            if (n == null || n > 1e5)
+                return no('la cantidad no es válida');
+            const u = f.unit === '' ? null : num(f.unit, 4), t = f.total === '' ? null : num(f.total, 4);
+            if ((f.unit !== '' && u == null) || (f.total !== '' && t == null))
+                return no('el costo no es válido');
+            if (u != null && t != null && Math.abs(u * n - t) > Math.max(.05, t * .01))
+                return no('el costo unitario y el total no coinciden');
+            let costo = u != null ? u : t != null && n > 0 ? t / n : null, ref = false;
+            if (costo == null && p.costo_ref != null) {
+                costo = Number(p.costo_ref);
+                ref = true;
+            }
+            if (costo == null && n === 0)
+                costo = 0;
+            if (costo == null)
+                return no('falta el costo');
+            const med = p.medida || KDX_MEDIDAS.find(m => norm(m) === f.medida);
+            if (!med)
+                return no('falta la medida (galón, litro, unidad…)');
+            bien.push({ codigo: f.codigo, nombre: p.nombre, cantidad: Math.round(n * 1000) / 1000, costo: kdxUn4(costo), medida: med, ref });
+        });
+        return { hoja: hoja.name, bien, mal, yaContados };
+    }
+    function KdxLote({ prods, ini, toast, onClose, onListo }) {
+        const [r, setR] = useState(null);
+        const [busy, setBusy] = useState(false);
+        const [err, setErr] = useState('');
+        const ocupado = useRef(false);
+        const uno = async (fn) => { if (ocupado.current)
+            return; ocupado.current = true; setBusy(true); setErr(''); try {
+            await fn();
+        }
+        catch (e) {
+            setErr(/^(ExcelJS|red)$/.test(e && e.message) ? 'No se pudo abrir el lector de Excel. Revise su conexión.' : kdxError(e));
+        } ocupado.current = false; setBusy(false); };
+        const faltan = prods.filter(p => p.activo && !ini[p.codigo]);
+        const bajar = () => uno(async () => { const buf = await kdxPlantilla(faltan); const nombre = `Pajor_Inventario_${dayKey(Date.now())}.xlsx`; if (downloadsNS)
+            await downloadsNS.save({ filename: nombre, data: buf });
+        else
+            guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); });
+        const subir = e => { const a = e.target.files[0]; e.target.value = ''; if (a) {
+            setR(null);
+            uno(async () => setR(await kdxLeerExcel(a, prods, ini)));
+        } };
+        const guardar = () => uno(async () => { const { data, error } = await sb.rpc('kardex_contar_lote', { p_filas: r.bien.map(({ codigo, cantidad, costo, medida }) => ({ codigo, cantidad, costo, medida })) }); if (error)
+            throw error; toast(`Conteo guardado: ${data} productos`); await onListo(); onClose(); });
+        const valor = r ? r.bien.reduce((s, f) => s + f.cantidad * f.costo, 0) : 0;
+        const ref = r ? r.bien.filter(f => f.ref).length : 0;
+        return (React.createElement(Sheet, { title: "Cargar inventario desde Excel", icon: FileSpreadsheet, onClose: onClose },
+            React.createElement("div", { "data-t": "kdx-lote", className: "space-y-4" },
+                React.createElement("div", { className: "space-y-2" },
+                    React.createElement("p", { className: "text-sm text-slate-700" },
+                        "Baje la hoja con los ",
+                        fmt(faltan.length),
+                        " productos por contar, escriba la cantidad y s\u00FAbala. El costo puede ser unitario o total. Si lo deja vac\u00EDo, se usa el de la \u00FAltima compra. Las filas sin cantidad no se cargan."),
+                    React.createElement(Btn, { variant: "ghost", className: "w-full", disabled: busy || !faltan.length, onClick: bajar },
+                        React.createElement(Download, { className: "w-5 h-5" }),
+                        "Bajar hoja de conteo"),
+                    React.createElement("label", { className: `min-h-[52px] px-4 rounded-xl font-semibold flex items-center justify-center gap-2 bg-black text-[#ecc35e] cursor-pointer ${busy ? 'opacity-40' : ''}` },
+                        React.createElement(Upload, { className: "w-5 h-5" }),
+                        busy ? 'Espere…' : 'Subir Excel lleno',
+                        React.createElement("input", { type: "file", accept: ".xlsx", className: "sr-only", disabled: busy, onChange: subir, "data-t": "kdx-archivo" }))),
+                r && React.createElement("div", { className: "space-y-3", "data-t": "kdx-previa" },
+                    React.createElement("p", { className: "font-bold" }, r.bien.length ? `${fmt(r.bien.length)} ${r.bien.length === 1 ? 'producto listo' : 'productos listos'}, ${soles(valor)}` : 'No hay productos para cargar'),
+                    ref > 0 && React.createElement("p", { className: "text-sm text-slate-700" },
+                        fmt(ref),
+                        " sin costo en el Excel: se usar\u00E1 el de su \u00FAltima compra."),
+                    r.yaContados > 0 && React.createElement("p", { className: "text-sm text-slate-700" },
+                        fmt(r.yaContados),
+                        " ya estaban contados y no cambian. Se corrigen uno por uno, con motivo."),
+                    r.mal.length > 0 && React.createElement("div", { className: "rounded-xl bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900" },
+                        React.createElement("p", { className: "font-bold" },
+                            fmt(r.mal.length),
+                            " ",
+                            r.mal.length === 1 ? 'fila no se cargará' : 'filas no se cargarán'),
+                        React.createElement("ul", { className: "mt-1 max-h-48 overflow-y-auto space-y-1" }, r.mal.map((m, i) => React.createElement("li", { key: i }, m)))),
+                    r.bien.length > 0 && React.createElement("ul", { className: "text-sm divide-y divide-slate-200 max-h-60 overflow-y-auto" }, r.bien.map(f => React.createElement("li", { key: f.codigo, className: "py-2 flex justify-between gap-3" },
+                        React.createElement("span", { className: "min-w-0 break-words" },
+                            f.codigo,
+                            " ",
+                            f.nombre),
+                        React.createElement("span", { className: "shrink-0 text-right" },
+                            React.createElement("b", null, kdxCant(f.cantidad, f.medida)),
+                            React.createElement("span", { className: "block text-xs text-slate-600" },
+                                soles(f.costo),
+                                " c/u"))))),
+                    r.bien.length > 0 && React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : `Guardar ${fmt(r.bien.length)} ${r.bien.length === 1 ? 'producto' : 'productos'}`)),
+                err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err))));
+    }
+    function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProducto }) {
+        const txt = v => v == null ? '' : String(Number(v));
+        const sigCod = 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0');
+        const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
+        const [f, setF] = useState(() => de(p));
+        const [edit, setEdit] = useState(!p);
+        const [busy, setBusy] = useState(false);
+        const [err, setErr] = useState('');
+        const [cant, setCant] = useState('');
+        const [costo, setCosto] = useState(() => txt(cuenta ? cuenta.costo : p && p.costo_ref));
+        const [tot, setTot] = useState(null);
+        const [motivo, setMotivo] = useState('');
+        const [corrige, setCorrige] = useState(false);
+        const [hist, setHist] = useState(null);
+        const ocupado = useRef(false);
+        const uno = async (fn) => { if (ocupado.current)
+            return; ocupado.current = true; setBusy(true); setErr(''); try {
+            await fn();
+        }
+        catch (e) {
+            setErr(kdxError(e));
+        } ocupado.current = false; setBusy(false); };
+        const set = k => e => setF({ ...f, [k]: e.target.value });
+        const igual = f.nombre.trim().length > 2 && prods.find(x => x.activo && (!p || x.codigo !== p.codigo) && norm(x.nombre).replace(/\s+/g, ' ').trim() === norm(f.nombre).replace(/\s+/g, ' ').trim());
+        const guardar = () => uno(async () => {
+            const cod = p ? p.codigo : f.codigo.trim().toUpperCase();
+            if (!p && !/^[A-Z]{1,3}\d{3,5}$/.test(cod))
+                throw new Error('El código lleva 1 a 3 letras y luego 3 a 5 números. Ejemplo: ' + sigCod + '.');
+            const rep = !p && prods.find(x => x.codigo === cod);
+            if (rep)
+                throw new Error(`El código ${cod} ya lo tiene ${rep.nombre}.`);
+            if (f.nombre.trim().length < 3)
+                throw new Error('Escriba el nombre del producto.');
+            if (!f.categoria)
+                throw new Error('Elija la categoría.');
+            if (!f.medida)
+                throw new Error('Elija la medida: cómo se cuenta este producto.');
+            const mi = f.minimo === '' ? null : kdxNum(f.minimo), ma = f.maximo === '' ? null : kdxNum(f.maximo);
+            if ((f.minimo !== '' && mi == null) || (f.maximo !== '' && ma == null))
+                throw new Error('El mínimo y el máximo deben ser números.');
+            if (mi != null && ma != null && ma < mi)
+                throw new Error('El máximo no puede ser menor que el mínimo.');
+            const may = t => t.trim().replace(/\s+/g, ' ').toUpperCase() || null;
+            const fila = { nombre: may(f.nombre), categoria: f.categoria, marca: may(f.marca), proveedor: may(f.proveedor), medida: f.medida, minimo: mi, maximo: ma, nota: f.nota.trim() || null };
+            const { data, error } = await (p ? sb.from('kardex_productos').update(fila).eq('codigo', cod) : sb.from('kardex_productos').insert({ codigo: cod, ...fila })).select(KDX_COLS).single();
+            if (error || !data)
+                throw error || new Error('No se pudo guardar.');
+            onProducto(data);
+            setF(de(data));
+            setEdit(false);
+            toast(p ? 'Producto actualizado' : `Producto agregado: ${cod}`);
+        });
+        // costo unitario o total: se escribe uno y el otro se calcula (tot = null cuando manda el unitario)
+        const nCant = kdxNum(cant), nTot = tot == null ? null : kdxNum(tot, 4), costoU = tot == null ? costo : nCant > 0 && nTot != null ? String(kdxUn4(nTot / nCant)) : '', totalV = tot != null ? tot : nCant != null && kdxNum(costo, 4) != null ? String(Math.round(nCant * kdxNum(costo, 4) * 100) / 100) : '';
+        const contar = () => uno(async () => {
+            const n = kdxNum(cant), c = kdxNum(costoU, 4);
+            if (n == null)
+                throw new Error('Escriba cuánto hay. Si no queda nada, ponga 0.');
+            if (c == null)
+                throw new Error('Escriba el costo de cada ' + p.medida + '. Si no tuvo costo, ponga 0.');
+            if (cuenta && motivo.trim().length < 4)
+                throw new Error('Escriba el motivo de la corrección.');
+            const { data, error } = await sb.rpc('kardex_contar', { p_codigo: p.codigo, p_cantidad: n, p_costo: c, p_motivo: cuenta ? motivo.trim() : null });
+            if (error || !data)
+                throw error || new Error('No se pudo guardar.');
+            onCuenta(data);
+            setCorrige(false);
+            setCant('');
+            setMotivo('');
+            setTot(null);
+            setCosto(txt(data.costo));
+            toast('Conteo guardado: ' + kdxCant(n, p.medida));
+        });
+        const activar = v => uno(async () => { const { data, error } = await sb.from('kardex_productos').update({ activo: v }).eq('codigo', p.codigo).select(KDX_COLS).single(); if (error || !data)
+            throw error || new Error('No se pudo guardar.'); onProducto(data); toast(v ? 'Producto activado' : 'Producto retirado'); });
+        const verHist = () => uno(async () => { const { data, error } = await sb.from('kardex_historial').select('n,accion,antes,ahora,cuando,quien').eq('codigo', p.codigo).order('n', { ascending: false }).limit(50); if (error)
+            throw error; setHist(data || []); });
+        const NOM = { nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', proveedor: 'Proveedor', medida: 'Medida', minimo: 'Mínimo', maximo: 'Máximo', nota: 'Nota', activo: 'Activo' };
+        const v = x => x == null || x === '' ? 'vacío' : x === true ? 'sí' : x === false ? 'no' : String(x);
+        const linea = h => { const a = h.antes || {}, n = h.ahora || {}; if (/^movimiento/.test(h.accion))
+            return h.antes ? `Conteo anulado: ${kdxCant(a.cantidad, p.medida)}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : `Conteo inicial: ${kdxCant(n.cantidad, p.medida)} a ${soles(n.costo)}`; if (!h.antes)
+            return 'Producto creado'; return Object.keys(NOM).filter(k => JSON.stringify(a[k]) !== JSON.stringify(n[k])).map(k => `${NOM[k]}: de ${v(a[k])} a ${v(n[k])}`).join('. ') || 'Sin cambios'; };
+        const medidas = f.medida && !KDX_MEDIDAS.includes(f.medida) ? [...KDX_MEDIDAS, f.medida] : KDX_MEDIDAS;
+        const pide = p && p.activo && (!cuenta || corrige);
+        return (React.createElement(Sheet, { title: p ? `${p.codigo} ${p.nombre}` : 'Agregar producto', icon: HardDrive, onClose: onClose },
+            React.createElement("div", { "data-t": "kdx-ficha", className: "space-y-4" },
+                p && p.nota && !edit && React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, p.nota),
+                p && !edit && React.createElement("dl", { className: "grid grid-cols-2 gap-3 text-sm" }, [['Marca', p.marca], ['Categoría', p.categoria], ['Proveedor', p.proveedor], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => React.createElement("div", { key: t },
+                    React.createElement("dt", { className: "text-xs text-slate-600" }, t),
+                    React.createElement("dd", { className: "font-semibold break-words" }, x || 'Sin dato')))),
+                p && !edit && cuenta && !corrige && React.createElement("div", { className: "rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "text-xs text-emerald-900" }, "Conteo inicial"),
+                        React.createElement("p", { className: "font-bold text-lg", "data-t": "kdx-saldo" }, kdxCant(cuenta.cantidad, p.medida)),
+                        React.createElement("p", { className: "text-xs text-slate-700" },
+                            soles(cuenta.costo),
+                            " cada ",
+                            p.medida,
+                            ". Cont\u00F3 ",
+                            aUsuario(cuenta.por),
+                            ", ",
+                            fCorta(cuenta.fecha))),
+                    React.createElement(BtnLapiz, { nombre: "Corregir el conteo", onClick: () => { setCorrige(true); setCant(txt(cuenta.cantidad)); setCosto(txt(cuenta.costo)); setTot(null); setErr(''); } })),
+                pide && !edit && (p.medida ? React.createElement("div", { className: "rounded-xl border-2 border-slate-200 p-3 space-y-3" },
+                    React.createElement("p", { className: "font-bold" }, corrige ? 'Corregir el conteo' : 'Conteo inicial'),
+                    React.createElement(Field, { label: `¿Cuánto hay? (${p.medida})` },
+                        React.createElement("input", { value: cant, onChange: e => setCant(e.target.value), inputMode: "decimal", className: inputCls, "data-t": "kdx-cant" })),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                        React.createElement(Field, { label: "Costo unitario (S/)" },
+                            React.createElement("input", { value: costoU, onChange: e => { setTot(null); setCosto(e.target.value); }, inputMode: "decimal", className: inputCls, "data-t": "kdx-costo" })),
+                        React.createElement(Field, { label: "Costo total (S/)" },
+                            React.createElement("input", { value: totalV, onChange: e => setTot(e.target.value), inputMode: "decimal", className: inputCls, "data-t": "kdx-total" }))),
+                    !cuenta && p.costo_ref != null && React.createElement("p", { className: "text-xs text-slate-600 -mt-1" }, "El costo es el de la \u00FAltima compra, con IGV. Puede cambiar el unitario o el total; el otro se calcula solo."),
+                    corrige && React.createElement(Field, { label: "Motivo de la correcci\u00F3n" },
+                        React.createElement("input", { value: motivo, onChange: e => setMotivo(e.target.value), className: inputCls, "data-t": "kdx-motivo" })),
+                    React.createElement(Btn, { className: "w-full", disabled: busy, onClick: contar }, busy ? 'Guardando…' : 'Guardar conteo'),
+                    corrige && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setCorrige(false); setErr(''); } }, "Cancelar")) : React.createElement("div", { className: "rounded-xl bg-amber-50 border border-amber-300 p-3 space-y-2" },
+                    React.createElement("p", { className: "text-sm text-amber-900" }, "Antes de contarlo hay que definir su medida: gal\u00F3n, litro, botella u otra."),
+                    React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => setEdit(true) }, "Definir medida"))),
+                edit && React.createElement("div", { className: "space-y-3" },
+                    !p && React.createElement(Field, { label: "C\u00F3digo", hint: "Es el siguiente de la lista. Puede cambiarlo; despu\u00E9s de guardar ya no se cambia." },
+                        React.createElement("input", { value: f.codigo, onChange: set('codigo'), className: inputCls + ' uppercase', "data-t": "kdx-codigo" })),
+                    React.createElement(Field, { label: "Nombre" },
+                        React.createElement("input", { value: f.nombre, onChange: set('nombre'), className: inputCls + ' uppercase', "data-t": "kdx-nombre" })),
+                    igual && React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" },
+                        "Ya existe un producto con ese nombre: ",
+                        igual.codigo,
+                        igual.marca ? `, marca ${igual.marca}` : '',
+                        ". Si es de otra marca, est\u00E1 bien que tenga su propio c\u00F3digo."),
+                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                        React.createElement(Field, { label: "Categor\u00EDa" },
+                            React.createElement("select", { value: f.categoria, onChange: set('categoria'), className: inputCls, "data-t": "kdx-cat" },
+                                React.createElement("option", { value: "" }, "Elegir\u2026"),
+                                cats.map(c => React.createElement("option", { key: c }, c)))),
+                        React.createElement(Field, { label: "Medida" },
+                            React.createElement("select", { value: f.medida, onChange: set('medida'), className: inputCls, "data-t": "kdx-medida" },
+                                React.createElement("option", { value: "" }, "Elegir\u2026"),
+                                medidas.map(c => React.createElement("option", { key: c }, c)))),
+                        React.createElement(Field, { label: "Marca" },
+                            React.createElement("input", { value: f.marca, onChange: set('marca'), className: inputCls + ' uppercase', "data-t": "kdx-marca" })),
+                        React.createElement(Field, { label: "Proveedor" },
+                            React.createElement("input", { value: f.proveedor, onChange: set('proveedor'), className: inputCls + ' uppercase', "data-t": "kdx-prov" })),
+                        React.createElement(Field, { label: "Stock m\u00EDnimo" },
+                            React.createElement("input", { value: f.minimo, onChange: set('minimo'), inputMode: "decimal", className: inputCls, "data-t": "kdx-min" })),
+                        React.createElement(Field, { label: "Stock m\u00E1ximo" },
+                            React.createElement("input", { value: f.maximo, onChange: set('maximo'), inputMode: "decimal", className: inputCls, "data-t": "kdx-max" }))),
+                    cuenta && p.medida !== f.medida && React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" },
+                        "Ya se contaron ",
+                        kdxCant(cuenta.cantidad, p.medida),
+                        ". Al cambiar la medida, el n\u00FAmero no se convierte: revise el conteo despu\u00E9s."),
+                    React.createElement(Field, { label: "Nota" },
+                        React.createElement("input", { value: f.nota, onChange: set('nota'), className: inputCls, "data-t": "kdx-nota" })),
+                    React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : p ? 'Guardar cambios' : 'Agregar producto'),
+                    p && React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setF(de(p)); setEdit(false); setErr(''); } }, "Cancelar")),
+                err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
+                p && !edit && !corrige && React.createElement("div", { className: "flex flex-wrap gap-x-5 text-sm" },
+                    React.createElement("button", { onClick: () => { setEdit(true); setErr(''); }, className: "min-h-[44px] underline text-slate-700" }, "Editar producto"),
+                    React.createElement("button", { onClick: () => hist ? setHist(null) : verHist(), className: "min-h-[44px] underline text-slate-700" }, hist ? 'Ocultar cambios' : 'Ver cambios'),
+                    React.createElement("button", { onClick: () => activar(!p.activo), disabled: busy, className: "min-h-[44px] underline text-slate-700" }, p.activo ? 'Retirar de la lista' : 'Volver a la lista')),
+                hist && !edit && React.createElement("ul", { className: "text-sm divide-y divide-slate-200", "data-t": "kdx-hist" }, hist.map(h => React.createElement("li", { key: h.n, className: "py-2" },
+                    React.createElement("p", null, linea(h)),
+                    React.createElement("p", { className: "text-xs text-slate-600" },
+                        h.quien === 'carga' ? 'Carga del Excel' : aUsuario(h.quien),
+                        ", ",
+                        fLarga(h.cuando))))))));
+    }
     function CobranzasModulo({ visible, vista, onVista, onResumen, onOpen }) {
         const marco = useRef(null);
         const quiere = useRef(vista);
@@ -2687,8 +3104,11 @@
             return 'inicio';
         } });
         const [verCob, setVerCob] = useState(false);
-        useEffect(() => { let v = true; sb && sb.auth.getUser().then(({ data }) => { if (v)
-            setVerCob(cobVisible(data && data.user && data.user.email)); }).catch(() => { }); return () => { v = false; }; }, []);
+        const [verKdx, setVerKdx] = useState(false);
+        useEffect(() => { let v = true; sb && sb.auth.getUser().then(({ data }) => { const em = data && data.user && data.user.email; if (v) {
+            setVerCob(cobVisible(em));
+            setVerKdx(kdxVisible(em));
+        } }).catch(() => { }); return () => { v = false; }; }, []);
         const TABS = verCob ? TABS_PANEL : TABS_PANEL.filter(t => t[0] !== 'conductores' && t[0] !== 'cobranzas');
         const enMas = ['presupuestos', 'gastos']; // en el celular, Presupuestos y Gastos se abren desde Más
         const [cobSub, setCobSub] = useState('cobranza');
@@ -2811,7 +3231,7 @@
                                     "Cerrar sesi\u00F3n"))))),
                 React.createElement("nav", { className: `fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid ${verCob ? 'grid-cols-5 sm:grid-cols-7' : 'grid-cols-5'} lg:flex lg:gap-2`, "aria-label": "Secciones" }, TABS.map(([k, l, I]) => {
                     const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0;
-                    const on = tab === k || (k === 'mas' && !!COB_EXTRA[tab]);
+                    const on = tab === k || (k === 'mas' && (!!COB_EXTRA[tab] || tab === 'kardex'));
                     return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "data-atajo-tab": k, title: `${l} (Alt + ${TABS.findIndex(t => t[0] === k) + 1})`, "aria-current": on ? 'page' : undefined, className: `relative min-h-[52px] lg:px-4 ${verCob && enMas.includes(k) ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}` },
                         React.createElement("span", { className: `relative ${badge > 0 ? 'sm:mr-2' : ''}` },
                             React.createElement(I, { className: "w-5 h-5 sm:w-5 sm:h-5" }),
@@ -2943,6 +3363,11 @@
                     React.createElement("span", { className: "flex-1" }, l),
                     b > 0 && React.createElement("span", { className: "shrink-0 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-xs font-bold inline-flex items-center justify-center" }, b),
                     React.createElement(ChevronRight, { className: `w-5 h-5 text-slate-400 shrink-0 ${b > 0 ? 'hidden sm:block' : ''}` })))),
+                tab === 'kardex' && verKdx && React.createElement(Kardex, { toast: toast }),
+                tab === 'mas' && verKdx && React.createElement("button", { "data-t": "mas-kardex", onClick: () => cambiarTab('kardex'), className: "w-full min-h-[64px] px-4 rounded-2xl bg-white border border-slate-200 hover:border-slate-400 text-left font-semibold text-sm flex items-center gap-3" },
+                    React.createElement(HardDrive, { className: "w-6 h-6 text-[#a87a1c] shrink-0" }),
+                    React.createElement("span", { className: "flex-1" }, "Kardex del almac\u00E9n"),
+                    React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })),
                 tab === 'mas' && React.createElement("div", { className: "lg:columns-2 gap-6 [&>*]:break-inside-avoid [&>*]:mb-6" },
                     React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                         React.createElement("h2", { className: "font-display font-extrabold text-lg flex items-center gap-2" },
