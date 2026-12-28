@@ -1648,21 +1648,24 @@ const COB_EXTRA = { ajustes: 'Ajustes de Cobranzas', guia: 'Guía de Cobranzas' 
 const cobVisible = email => BASE_ID === 'oscar' && /^jefferson@/i.test(email || '');
 async function leerTodo(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) return out; } }
 /* ---------- Kardex del almacén (paso 1, 28 dic 2026) ----------
-   El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial; entradas y salidas vienen después.
+   El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial. Paso 2: compras y devoluciones al proveedor (KdxCompra). Las salidas vienen después.
    El conteo se guarda solo con la función kardex_contar de la base: corregirlo pide motivo y el anterior queda anulado, no borrado.
    Mientras se prueba, solo lo ve Jefferson. */
 const kdxVisible = email => BASE_ID === 'minaya' && /^jefferson@/i.test(email || '');
 const KDX_MEDIDAS = ['unidad', 'galón', 'litro', 'balde', 'lata', 'botella', 'juego', 'par', 'metro', 'kilo'];
 const kdxNum = (t, d = 3) => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && (s.split('.')[1] || '').length <= d ? Number(s) : null; };
-const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${m === 'unidad' ? (Number(n) === 1 ? 'unidad' : 'unidades') : m || ''}`.trim();
+const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${!m || Number(n) === 1 ? m || '' : m === 'galón' ? 'galones' : /[aeiou]$/.test(m) ? m + 's' : m + 'es'}`.trim();
 const kdxError = e => { const m = String((e && e.message) || ''); return /fetch|network|Load failed/i.test(m) ? 'Sin conexión: no se guardó. Vuelva a intentar cuando tenga señal.' : /duplicate|23505/.test(m + (e && e.code)) ? 'Ese código ya se usó. Vuelva a intentar.' : m || 'No se pudo guardar.'; };
 const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
 function Kardex({ toast }) {
   const [prods, setProds] = useState(null); const [ini, setIni] = useState({}); const [err, setErr] = useState('');
   const [q, setQ] = useState(''); const [cat, setCat] = useState(''); const [fil, setFil] = useState('todos'); const [tope, setTope] = useState(60); const [abierto, setAbierto] = useState(null);
+  const [saldos, setSaldos] = useState({}); const [compras, setCompras] = useState([]); const [vista, setVista] = useState('productos'); const [comprar, setComprar] = useState(null); const [verC, setVerC] = useState(null);
   const leer = async () => {
     try {
-      const [p, m] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo'))]);
+      const [p, m, s, c] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo')),
+        leerTodo(() => sb.from('kardex_saldos').select('*').order('codigo')), leerTodo(() => sb.from('kardex_compras').select('*').order('n', { ascending: false }))]);
+      setSaldos(Object.fromEntries(s.map(x => [x.codigo, x]))); setCompras(c);
       setIni(Object.fromEntries(m.map(x => [x.codigo, x]))); setProds(p); setErr('');
     } catch (e) { setErr(kdxError(e)); }
   };
@@ -1675,16 +1678,19 @@ function Kardex({ toast }) {
   const FIL = [['todos', 'Todos', () => true], ['falta', 'Por contar', p => !ini[p.codigo]], ['listo', 'Contados', p => !!ini[p.codigo]], ['medida', 'Falta medida', p => !p.medida], ...(fil === 'nota' || act.some(p => p.nota) ? [['nota', 'Por revisar', p => !!p.nota]] : [])];
   const pal = norm(q).split(/\s+/).filter(Boolean); const base = fil === 'retirados' ? prods.filter(p => !p.activo) : act.filter(FIL.find(f => f[0] === fil)[2]);
   const lista = base.filter(p => (!cat || p.categoria === cat) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${p.proveedor || ''}`).includes(w))));
-  const cont = act.filter(p => ini[p.codigo]); const valor = cont.reduce((s, p) => s + Number(ini[p.codigo].cantidad) * Number(ini[p.codigo].costo), 0); const ret = prods.length - act.length;
+  const cont = act.filter(p => ini[p.codigo]); const valor = act.reduce((s, p) => s + Number((saldos[p.codigo] || {}).valor || 0), 0); const compra = verC && compras.find(c => c.id === verC); const ret = prods.length - act.length;
   const sel = abierto && !['nuevo', 'lote'].includes(abierto) ? prods.find(p => p.codigo === abierto) : null;
   return (
     <div data-t="kardex" className="space-y-4">
       <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><HardDrive className="w-6 h-6 text-[#a87a1c]" />Kardex del almacén</h2>
-        <div className="flex gap-2 shrink-0"><button onClick={() => setAbierto('lote')} aria-label="Cargar inventario desde Excel" title="Cargar inventario desde Excel" className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white border border-slate-300 hover:border-slate-500 font-semibold text-sm inline-flex items-center justify-center gap-1"><FileSpreadsheet className="w-5 h-5 text-slate-600" /><span className="hidden sm:inline">Cargar Excel</span></button>
-          <button onClick={() => setAbierto('nuevo')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div></div>
-      <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">En prueba. Por ahora solo se ordenan los productos y se hace el conteo inicial. Las entradas y salidas todavía no se registran aquí.</p>
+        {vista === 'compras' ? <button onClick={() => setComprar('nueva')} data-t="kdx-comprar" className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1 shrink-0"><Plus className="w-4 h-4" />Compra</button> : <div className="flex gap-2 shrink-0"><button onClick={() => setAbierto('lote')} aria-label="Cargar inventario desde Excel" title="Cargar inventario desde Excel" className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white border border-slate-300 hover:border-slate-500 font-semibold text-sm inline-flex items-center justify-center gap-1"><FileSpreadsheet className="w-5 h-5 text-slate-600" /><span className="hidden sm:inline">Cargar Excel</span></button>
+          <button onClick={() => setAbierto('nuevo')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div>}</div>
+      <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">En prueba. Ya se registran productos, conteo inicial y compras. Las salidas todavía no.</p>
+      <div className="grid grid-cols-2 gap-2">{[['productos', 'Productos'], ['compras', 'Compras']].map(([k, l]) => <button key={k} data-t={'kdx-v-' + k} aria-pressed={vista === k} onClick={() => setVista(k)} className={`min-h-[48px] px-4 rounded-xl font-semibold border-2 ${vista === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}</div>
+      {vista === 'compras' && <KdxCompras compras={compras} onAbrir={setVerC} onNueva={() => setComprar('nueva')} />}
+      {vista === 'productos' && <>
       <section className="grid grid-cols-3 gap-2" data-t="kdx-resumen">
-        {[['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor contado', soles(valor)]].map(([t, v]) => <div key={t} className="bg-white rounded-2xl border border-slate-200 p-3"><p className="text-xs text-slate-600">{t}</p><p className="font-bold text-base sm:text-xl break-words">{v}</p></div>)}
+        {[['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor del almacén', soles(valor)]].map(([t, v]) => <div key={t} className="bg-white rounded-2xl border border-slate-200 p-3"><p className="text-xs text-slate-600">{t}</p><p className="font-bold text-base sm:text-xl break-words">{v}</p></div>)}
       </section>
       <div className="grid sm:grid-cols-[1fr_260px] gap-2">
         <input value={q} onChange={e => setQ(e.target.value)} className={inputCls} placeholder="Buscar por código, nombre o marca" aria-label="Buscar producto" type="search" data-buscador />
@@ -1696,13 +1702,16 @@ function Kardex({ toast }) {
       <ul className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200" data-t="kdx-lista">
         {lista.slice(0, tope).map(p => { const c = ini[p.codigo]; return <li key={p.codigo}><button onClick={() => setAbierto(p.codigo)} data-cod={p.codigo} className="w-full text-left p-3 sm:px-4 flex items-center gap-3 hover:bg-slate-50">
           <span className="flex-1 min-w-0"><span className="block font-semibold break-words">{p.nombre}</span><span className="flex flex-wrap gap-x-3 text-xs text-slate-600"><span>{p.codigo}</span>{p.marca && <span>{p.marca}</span>}<span>{p.categoria}</span></span></span>
-          <span className="shrink-0 text-right text-sm">{c ? <b>{kdxCant(c.cantidad, p.medida)}</b> : <span className="text-slate-600">{p.medida ? 'Sin contar' : 'Falta medida'}</span>}</span><ChevronRight className="w-5 h-5 text-slate-400 shrink-0" /></button></li>; })}
+          <span className="shrink-0 text-right text-sm">{c ? <b>{kdxCant((saldos[p.codigo] || c).saldo ?? c.cantidad, p.medida)}</b> : <span className="text-slate-600">{p.medida ? 'Sin contar' : 'Falta medida'}</span>}</span><ChevronRight className="w-5 h-5 text-slate-400 shrink-0" /></button></li>; })}
         {!lista.length && <li className="p-5 text-slate-600">No hay productos con ese filtro.</li>}
       </ul>
       {lista.length > tope && <Btn variant="ghost" className="w-full" onClick={() => setTope(tope + 120)}>Ver más ({lista.length - tope} restantes)</Btn>}
+      </>}
+      {compra && !comprar && <KdxVerCompra key={compra.id} c={compra} compras={compras} prods={prods} toast={toast} onClose={() => setVerC(null)} onListo={leer} onAbrir={setVerC} onCorregir={setComprar} />}
+      {comprar && <KdxCompra prods={prods} cats={cats} ini={ini} saldos={saldos} compras={compras} corrige={comprar === 'nueva' ? null : comprar} toast={toast} onClose={id => { setComprar(null); if (id) setVerC(comprar === 'nueva' ? null : id); }} onListo={leer} onProducto={r => setProds(l => [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo)))} />}
       {abierto === 'lote' && <KdxLote prods={prods} ini={ini} toast={toast} onClose={() => setAbierto(null)} onListo={leer} />}
-      {abierto && (sel || abierto === 'nuevo') && <KdxProducto key={abierto} p={sel} cuenta={sel && ini[sel.codigo]} prods={prods} cats={cats} toast={toast} onClose={() => setAbierto(null)}
-        onCuenta={m => setIni(x => ({ ...x, [m.codigo]: m }))} onProducto={r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel) setAbierto(r.codigo); }} />}
+      {abierto && (sel || abierto === 'nuevo') && <KdxProducto key={abierto} p={sel} cuenta={sel && ini[sel.codigo]} saldo={sel && saldos[sel.codigo]} prods={prods} cats={cats} toast={toast} onClose={() => setAbierto(null)}
+        onCuenta={m => { const a = ini[m.codigo], s = saldos[m.codigo] || { codigo: m.codigo, saldo: 0, valor: 0 }; const v = x => x ? Number(x.cantidad) * Number(x.costo) : 0; setSaldos({ ...saldos, [m.codigo]: { ...s, saldo: Number(s.saldo) - Number(a ? a.cantidad : 0) + Number(m.cantidad), valor: Number(s.valor) - v(a) + v(m) } }); setIni(x => ({ ...x, [m.codigo]: m })); }} onProducto={r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel) setAbierto(r.codigo); }} />}
     </div>
   );
 }
@@ -1764,9 +1773,185 @@ function KdxLote({ prods, ini, toast, onClose, onListo }) {
     </Sheet>
   );
 }
-function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProducto }) {
+/* Kardex, paso 2 (28 dic 2026): compras y devoluciones al proveedor. Se guardan solo con funciones de la base (kardex_compra_guardar, kardex_compra_anular, kardex_devolver):
+   corregir anula la anterior y guarda la nueva; nada se borra. El costo del almacén es promedio: valor / saldo. */
+const KDX_DOC = { factura: 'Factura', boleta: 'Boleta', guia: 'Guía', sin: 'Sin documento' };
+const KDX_BORRADOR = 'kdx_borrador_compra';
+const kdxDoc = c => c.doc_tipo === 'sin' ? 'Sin documento' : `${KDX_DOC[c.doc_tipo]} ${c.doc_num || ''}`.trim();
+const kdxClave = t => String(t || '').toUpperCase().replace(/\s+/g, '').replace(/\//g, '-').replace(/(^|-)0+(\d)/g, '$1$2');
+const kdxUid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-'); };
+const kdxDia = f => fCorta(f + 'T12:00');
+// Una línea de compra: se escribe el costo unitario o el total y el otro se calcula (tot = null cuando manda el unitario)
+const kdxLinea = x => {
+  const n = kdxNum(x.cant), t = x.tot == null ? null : kdxNum(x.tot, 2), u = x.tot == null ? kdxNum(x.costo, 4) : n > 0 && t != null ? kdxUn4(t / n) : null;
+  const total = x.tot != null ? t : n != null && u != null ? Math.round(n * u * 100) / 100 : null;
+  return { n, u, total, uTxt: x.tot == null ? x.costo : u == null ? '' : String(u), tTxt: x.tot != null ? x.tot : total == null ? '' : String(total) };
+};
+async function kdxVerArchivo(path, toast) {
+  const w = window.open('', '_blank'); const { data, error } = await sb.storage.from('kardex').createSignedUrl(path, 600);
+  if (error || !data) { if (w) w.close(); toast('No se pudo abrir el archivo'); return; }
+  if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+}
+function KdxCompra({ prods, cats, ini, saldos, compras, corrige, toast, onClose, onListo, onProducto }) {
+  const hoy = dayKey(Date.now()); const vacia = () => ({ id: kdxUid(), proveedor: '', doc_tipo: 'factura', doc_num: '', fecha: hoy, nota: '', motivo: '', foto: null, items: [] });
+  const guardado = useMemo(() => { if (corrige) return null; try { const b = JSON.parse(localStorage.getItem(KDX_BORRADOR) || 'null'); return b && Array.isArray(b.items) && (b.items.length || b.proveedor) ? b : null; } catch (e) { return null; } }, []);
+  const [d, setD] = useState(() => corrige ? { ...vacia(), proveedor: corrige.proveedor, doc_tipo: corrige.doc_tipo, doc_num: corrige.doc_num || '', fecha: corrige.fecha, nota: corrige.nota || '', foto: corrige.foto || null, items: corrige.items.map(i => ({ codigo: i.codigo, cant: String(i.cantidad), costo: String(i.costo), tot: String(i.total), medida: '', habia: '', despues: true })) } : guardado || vacia());
+  const [recuperada, setRecuperada] = useState(!!guardado); const [arch, setArch] = useState(null); const [q, setQ] = useState(''); const [nuevo, setNuevo] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const ocupado = useRef(false); const subida = useRef(null);
+  useEffect(() => { if (corrige) return; try { if (d.items.length || d.proveedor) localStorage.setItem(KDX_BORRADOR, JSON.stringify(d)); else localStorage.removeItem(KDX_BORRADOR); } catch (e) {} }, [d]);
+  const set = k => e => { const v = e.target.value; setD(x => ({ ...x, [k]: v })); }; const pon = (cod, c) => setD(x => ({ ...x, items: x.items.map(i => i.codigo === cod ? { ...i, ...c } : i) }));
+  const porCod = useMemo(() => Object.fromEntries(prods.map(p => [p.codigo, p])), [prods]);
+  const provs = useMemo(() => [...new Set([...compras.map(c => c.proveedor), ...prods.map(p => p.proveedor)].filter(Boolean))].sort(), [prods, compras]);
+  const agregar = (p, x) => { setD(y => y.items.some(i => i.codigo === p.codigo) ? y : { ...y, items: [...y.items, { codigo: p.codigo, cant: '', costo: '', tot: null, medida: '', habia: '', despues: false, ...x }] }); setQ(''); setErr(''); enfocar.current = p.codigo; };
+  const enfocar = useRef(null); useEffect(() => { if (!enfocar.current) return; const el = document.querySelector(`[data-linea="${enfocar.current}"] input`); if (el) { enfocar.current = null; el.focus(); } }); // al agregar, el cursor va a la cantidad en el mismo instante
+  const pal = norm(q).split(/\s+/).filter(Boolean); const hall = pal.length ? prods.filter(p => p.activo && !d.items.some(i => i.codigo === p.codigo) && pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''}`).includes(w))) : [];
+  const exacto = hall.find(p => norm(p.codigo) === norm(q).trim()); const elegir = exacto || hall[0];
+  const prov = d.proveedor.trim().replace(/\s+/g, ' ').toUpperCase(), clave = d.doc_tipo === 'sin' ? '' : kdxClave(d.doc_num); const total = d.items.reduce((s, i) => s + (kdxLinea(i).total || 0), 0);
+  const otras = compras.filter(c => c.tipo === 'compra' && !c.anulado && (!corrige || c.id !== corrige.id));
+  const igual = clave ? otras.find(c => c.doc_clave === clave && c.doc_tipo === d.doc_tipo) : null; const parecida = !igual && total > 0 && otras.find(c => c.proveedor === prov && c.fecha === d.fecha && Math.abs(c.total - total) < .01);
+  const contadoDespues = i => { const m = ini[i.codigo]; return !!(m && d.fecha && !(m.datos && m.datos.desde_compra) && dayKey(m.fecha) >= d.fecha); };
+  const ult = p => { const s = saldos[p.codigo]; return s && s.ult_costo != null ? Number(s.ult_costo) : p.costo_ref == null ? null : Number(p.costo_ref); };
+  const guardar = async () => {
+    if (ocupado.current) return; ocupado.current = true; setBusy(true); setErr('');
+    try {
+      if (prov.length < 2) throw new Error('Escriba el proveedor.');
+      if (d.doc_tipo !== 'sin' && !/\d/.test(d.doc_num)) throw new Error('Escriba el número del documento, por ejemplo F001-1234.');
+      if (d.doc_tipo === 'sin' && d.nota.trim().length < 4) throw new Error('Escriba por qué la compra no tiene documento.');
+      if (!d.fecha || d.fecha > hoy) throw new Error('Revise la fecha: no puede ser futura.');
+      if (igual && igual.proveedor === prov) throw new Error(`Ya está registrada la ${KDX_DOC[d.doc_tipo].toLowerCase()} ${igual.doc_num} de ${prov}.`);
+      if (!d.items.length) throw new Error('Agregue al menos un producto.');
+      const items = d.items.map(i => {
+        const p = porCod[i.codigo], l = kdxLinea(i), no = m => { throw new Error(`${i.codigo}: ${m}`); };
+        if (!p) no('ese producto ya no existe.'); if (!(l.n > 0)) no('escriba la cantidad.'); if (l.u == null || l.total == null) no('escriba el costo unitario o el total.');
+        if (!p.medida && !i.medida) no('elija la medida.'); const h = ini[i.codigo] ? null : kdxNum(i.habia); if (!ini[i.codigo] && h == null) no('escriba cuánto había antes de esta compra. Si no había, ponga 0.');
+        if (contadoDespues(i) && !i.despues) no('confirme si esta mercadería llegó después del conteo.');
+        return { codigo: i.codigo, cantidad: l.n, costo: l.u, total: l.total, medida: p.medida || i.medida, habia: h };
+      });
+      if (corrige && d.motivo.trim().length < 4) throw new Error('Escriba el motivo de la corrección.');
+      let foto = d.foto;
+      if (arch) {
+        if (!subida.current || subida.current.arch !== arch) {
+          const pdf = /pdf$/i.test(arch.type); if (pdf && arch.size > 5e6) throw new Error('El PDF pesa más de 5 MB. Suba una foto del documento.');
+          let blob = arch; if (!pdf) { try { blob = await comprimirBlob(arch, 1600, .75); } catch (e) { throw new Error('No se pudo leer la foto. Quítela o elija otra.'); } } const path = `${d.fecha.slice(0, 7)}/${d.id}-${Date.now()}.${pdf ? 'pdf' : 'jpg'}`;
+          const { error } = await sb.storage.from('kardex').upload(path, blob, { contentType: pdf ? 'application/pdf' : 'image/jpeg', upsert: false }); if (error) throw new Error('No se pudo subir la foto. Vuelva a intentar, o quítela y guarde sin foto.'); subida.current = { arch, path };
+        }
+        foto = subida.current.path;
+      }
+      const { data, error } = await sb.rpc('kardex_compra_guardar', { p: { id: d.id, proveedor: prov, doc_tipo: d.doc_tipo, doc_num: d.doc_tipo === 'sin' ? null : d.doc_num, fecha: d.fecha, nota: d.nota.trim() || null, foto, items }, p_corrige: corrige ? corrige.id : null, p_motivo: corrige ? d.motivo.trim() : null });
+      if (error || !data) throw error || new Error('No se pudo guardar.');
+      try { if (!corrige) localStorage.removeItem(KDX_BORRADOR); } catch (e) {}
+      // si se cortó la señal y se reintentó con cambios, la base conserva la primera versión: se avisa para que la corrija
+      const otra = data.fecha !== d.fecha || data.proveedor !== prov || JSON.stringify(data.items.map(i => [i.codigo, Number(i.cantidad), Number(i.total)])) !== JSON.stringify(items.map(i => [i.codigo, i.cantidad, i.total]));
+      await onListo(); toast(otra ? 'Esta compra ya se había guardado antes de sus últimos cambios. Ábrala y corríjala.' : corrige ? 'Compra corregida' : `Compra guardada: ${soles(data.total)}`); onClose(data.id); return;
+    } catch (e) { setErr(kdxError(e)); }
+    ocupado.current = false; setBusy(false);
+  };
+  const aviso = 'text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900';
+  return (<>
+    <Sheet title={corrige ? 'Corregir compra' : 'Registrar compra'} icon={Receipt} onClose={() => { if (!nuevo && !busy) onClose(); }}>
+      <div data-t="kdx-compra" className="space-y-4">
+        {recuperada && <div className={aviso + ' flex items-center justify-between gap-3'}><p>Se recuperó la compra que estaba llenando.</p><button onClick={() => { setD(vacia()); setArch(null); setRecuperada(false); }} className="min-h-[44px] underline font-semibold shrink-0">Vaciar</button></div>}
+        <Field label="Proveedor" hint={prov.length > 2 && !provs.includes(prov) ? 'Es un proveedor nuevo. Si ya compró ahí, elija el nombre de la lista.' : null}><input value={d.proveedor} onChange={set('proveedor')} list="kdx-provs" autoComplete="off" className={inputCls + ' uppercase'} data-t="kdc-prov" /></Field><datalist id="kdx-provs">{provs.map(x => <option key={x} value={x} />)}</datalist>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Documento"><select value={d.doc_tipo} onChange={set('doc_tipo')} className={inputCls} data-t="kdc-tipo">{Object.entries(KDX_DOC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          <Field label="Fecha del documento"><input type="date" value={d.fecha} max={hoy} onChange={set('fecha')} className={inputCls} data-t="kdc-fecha" /></Field>
+        </div>
+        {d.doc_tipo !== 'sin' && <Field label={`Número de ${KDX_DOC[d.doc_tipo].toLowerCase()}`}><input value={d.doc_num} onChange={set('doc_num')} autoComplete="off" placeholder={{ factura: 'F001-1234', boleta: 'B001-1234', guia: 'T001-1234' }[d.doc_tipo]} className={inputCls + ' uppercase'} data-t="kdc-num" /></Field>}
+        {d.doc_tipo === 'guia' && <p className="text-sm text-slate-700">Cuando llegue la factura, corrija esta compra y cambie el documento. No registre otra, porque la mercadería entraría dos veces.</p>}
+        <Field label={d.doc_tipo === 'sin' ? '¿Por qué no tiene documento?' : 'Nota (opcional)'}><input value={d.nota} onChange={set('nota')} className={inputCls} data-t="kdc-nota" /></Field>
+        {igual && <p className={aviso} data-t="kdc-igual">{igual.proveedor === prov ? `Ya está registrada la ${kdxDoc(igual)} de ${prov}, del ${kdxDia(igual.fecha)}.` : `Hay otra compra con ese número, de ${igual.proveedor}. Revise que no sea la misma.`}</p>}
+        {parecida && <p className={aviso} data-t="kdc-parecida">Hay otra compra de {prov} con la misma fecha y el mismo total ({kdxDoc(parecida)}). Revise que no sea la misma.</p>}
+        <div className="space-y-3">
+          <p className="font-bold">Productos</p>
+          {d.items.map(i => { const p = porCod[i.codigo]; if (!p) return null; const l = kdxLinea(i), m = p.medida || i.medida, u = ult(p); return (
+            <div key={i.codigo} data-linea={i.codigo} className="rounded-xl border-2 border-slate-200 p-3 space-y-3">
+              <div className="flex items-start gap-2"><div className="flex-1 min-w-0"><p className="font-semibold break-words">{p.nombre}</p><p className="text-xs text-slate-600 flex flex-wrap gap-x-3"><span>{p.codigo}</span>{p.marca && <span>{p.marca}</span>}{u != null && <span>Última compra {soles(u)}</span>}</p></div><button type="button" onClick={() => setD(x => ({ ...x, items: x.items.filter(y => y.codigo !== i.codigo) }))} aria-label={`Quitar ${i.codigo}`} className="min-h-[44px] min-w-[44px] rounded-lg inline-flex items-center justify-center text-slate-600 hover:bg-slate-100"><Trash2 className="w-5 h-5" /></button></div>
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="Cantidad"><input value={i.cant} onChange={e => pon(i.codigo, { cant: e.target.value })} inputMode="decimal" className={inputCls} data-t="kdl-cant" /></Field>
+                <Field label="Costo c/u"><input value={l.uTxt} onChange={e => pon(i.codigo, { costo: e.target.value, tot: null })} inputMode="decimal" className={inputCls} data-t="kdl-costo" /></Field>
+                <Field label="Total"><input value={l.tTxt} onChange={e => pon(i.codigo, { tot: e.target.value })} inputMode="decimal" className={inputCls} data-t="kdl-total" /></Field>
+              </div>
+              {!p.medida && <Field label="Medida: cómo se cuenta"><select value={i.medida} onChange={e => pon(i.codigo, { medida: e.target.value })} className={inputCls} data-t="kdl-medida"><option value="">Elegir…</option>{KDX_MEDIDAS.map(x => <option key={x}>{x}</option>)}</select></Field>}
+              {!ini[i.codigo] && <Field label={`¿Cuánto había antes de esta compra?${m ? ` (${m})` : ''}`} hint="Todavía no se ha contado. Si no había nada, ponga 0."><input value={i.habia} onChange={e => pon(i.codigo, { habia: e.target.value })} inputMode="decimal" className={inputCls} data-t="kdl-habia" /></Field>}
+              {u > 0 && l.u != null && (l.u > u * 1.5 || l.u < u * .5) && <p className={aviso} data-t="kdl-precio">El costo cambió mucho: antes {soles(u)}, ahora {soles(l.u)}. Revise que esté bien escrito.</p>}
+              {contadoDespues(i) && <label className={aviso + ' flex items-start gap-3 cursor-pointer'}><input type="checkbox" checked={i.despues} onChange={e => pon(i.codigo, { despues: e.target.checked })} className="w-6 h-6 shrink-0" data-t="kdl-despues" /><span>Se contó el {fCorta(ini[i.codigo].fecha)}. Confirmo que esta mercadería llegó después y no está en ese conteo.</span></label>}
+            </div>); })}
+          <Field label={d.items.length ? 'Agregar otro producto' : 'Agregar producto'}><input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (elegir) agregar(elegir); } }} type="search" autoComplete="off" placeholder="Código, nombre o marca" className={inputCls} data-t="kdc-buscar" /></Field>
+          {pal.length > 0 && <ul className="rounded-xl border border-slate-200 divide-y divide-slate-200" data-t="kdc-hall">
+            {hall.slice(0, 8).map(p => <li key={p.codigo}><button type="button" onClick={() => agregar(p)} data-add={p.codigo} className="w-full text-left p-3 min-h-[44px] hover:bg-slate-50"><span className="block font-semibold text-sm break-words">{p.nombre}</span><span className="flex gap-x-3 text-xs text-slate-600"><span>{p.codigo}</span>{p.marca && <span>{p.marca}</span>}</span></button></li>)}
+            {hall.length > 8 && <li className="p-3 text-sm text-slate-600">Hay {hall.length - 8} más. Escriba algo más para encontrarlo.</li>}
+            <li><button type="button" onClick={() => setNuevo(true)} className="w-full text-left p-3 min-h-[44px] font-semibold text-sm inline-flex items-center gap-2 hover:bg-slate-50"><Plus className="w-4 h-4" />{hall.length ? 'No está: crear producto nuevo' : 'No existe: crear producto nuevo'}</button></li>
+          </ul>}
+        </div>
+        <div className="rounded-xl bg-slate-100 p-3 flex items-center justify-between gap-3"><div><p className="font-bold">Total de la compra</p><p className="text-xs text-slate-600">Con IGV. Debe ser igual al del documento.</p></div><p className="font-bold text-xl whitespace-nowrap" data-t="kdc-total">{soles(total)}</p></div>
+        <div className="space-y-2">{arch || d.foto ? <div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold min-w-0 break-words">{arch ? arch.name : 'Documento ya adjunto'}</p><button type="button" onClick={() => { setArch(null); setD(x => ({ ...x, foto: null })); }} className="min-h-[44px] underline text-sm shrink-0">Quitar</button></div> : null}
+          <label className="min-h-[52px] rounded-xl border-2 border-dashed border-slate-400 flex items-center justify-center gap-2 font-semibold text-slate-700 cursor-pointer bg-slate-50"><Camera className="w-5 h-5" />{arch || d.foto ? 'Cambiar foto o PDF' : 'Foto o PDF del documento (opcional)'}<input type="file" accept="image/*,application/pdf" className="sr-only" onChange={e => { const a = e.target.files[0]; e.target.value = ''; if (a) setArch(a); }} data-t="kdc-foto" /></label></div>
+        {corrige && <Field label="Motivo de la corrección"><input value={d.motivo} onChange={set('motivo')} className={inputCls} data-t="kdc-motivo" /></Field>}
+        {err && <p role="alert" className="text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3">{err}</p>}
+        <Btn className="w-full" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : corrige ? 'Guardar corrección' : 'Guardar compra'}</Btn>
+      </div>
+    </Sheet>
+    {nuevo && <KdxProducto p={null} prods={prods} cats={cats} toast={toast} inicial={{ nombre: q.trim(), proveedor: prov }} onClose={() => setNuevo(false)} onCuenta={() => {}} onProducto={r => { onProducto(r); setNuevo(false); agregar(r, { habia: '0' }); }} />}
+  </>);
+}
+function KdxVerCompra({ c, compras, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
+  const [modo, setModo] = useState(''); const [motivo, setMotivo] = useState(''); const [dev, setDev] = useState({}); const [num, setNum] = useState(''); const [fecha, setFecha] = useState(dayKey(Date.now())); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const ocupado = useRef(false); const idDev = useRef(kdxUid());
+  const porCod = Object.fromEntries(prods.map(p => [p.codigo, p])); const esDev = c.tipo === 'devolucion'; const devs = compras.filter(x => x.origen === c.id && !x.anulado); const origen = esDev && compras.find(x => x.id === c.origen); const anterior = c.corrige && compras.find(x => x.id === c.corrige); const sig = c.anulado && c.anulado.corregida && compras.find(x => x.id === c.anulado.corregida);
+  const queda = i => Math.round((Number(i.cantidad) - devs.reduce((s, x) => s + x.items.filter(y => y.codigo === i.codigo).reduce((a, y) => a + Number(y.cantidad), 0), 0)) * 1000) / 1000;
+  const uno = async fn => { if (ocupado.current) return; ocupado.current = true; setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(kdxError(e)); } ocupado.current = false; setBusy(false); };
+  const anular = () => uno(async () => { if (motivo.trim().length < 4) throw new Error('Escriba el motivo.'); const { data, error } = await sb.rpc('kardex_compra_anular', { p_id: c.id, p_motivo: motivo.trim() }); if (error || !data) throw error || new Error('No se pudo guardar.'); await onListo(); setModo(''); setMotivo(''); toast(esDev ? 'Devolución anulada' : 'Compra anulada'); });
+  const devolver = () => uno(async () => {
+    const items = c.items.filter(i => String(dev[i.codigo] || '').trim() !== '').map(i => { const n = kdxNum(dev[i.codigo]); if (n == null) throw new Error(`${i.codigo}: la cantidad no es válida.`); if (n > queda(i)) throw new Error(`${i.codigo}: solo se pueden devolver ${kdxCant(queda(i), porCod[i.codigo] && porCod[i.codigo].medida)}.`); return { codigo: i.codigo, cantidad: n }; }).filter(i => i.cantidad > 0);
+    if (!items.length) throw new Error('Escriba cuánto se devuelve.'); if (motivo.trim().length < 4) throw new Error('Escriba el motivo de la devolución.');
+    const { data, error } = await sb.rpc('kardex_devolver', { p: { id: idDev.current, origen: c.id, fecha, doc_num: num, motivo: motivo.trim(), items } }); if (error || !data) throw error || new Error('No se pudo guardar.');
+    idDev.current = kdxUid(); await onListo(); setModo(''); setMotivo(''); setDev({}); setNum(''); toast(`Devolución guardada: ${soles(data.total)}`);
+  });
+  const enlace = 'min-h-[44px] underline text-slate-700 text-left';
+  return (
+    <Sheet title={esDev ? 'Devolución al proveedor' : kdxDoc(c)} icon={Receipt} onClose={() => { if (!busy) onClose(); }}>
+      <div data-t="kdx-vercompra" className="space-y-4">
+        {c.anulado && <div className="text-sm bg-red-50 border border-red-300 rounded-xl p-3 text-red-800"><p className="font-bold">{sig ? 'Corregida: esta versión ya no cuenta' : 'Anulada: no cuenta en el almacén'}</p><p>Motivo: {c.anulado.motivo}. {aUsuario(c.anulado.por)}, {fLarga(c.anulado.fecha)}</p>{sig && <button onClick={() => onAbrir(sig.id)} className="min-h-[44px] underline font-semibold">Ver la versión corregida</button>}</div>}
+        <dl className="grid grid-cols-2 gap-3 text-sm">{[['Proveedor', c.proveedor], ['Fecha', kdxDia(c.fecha)], ...(esDev ? [['Compra', origen ? kdxDoc(origen) : ''], ['Nota de crédito', c.doc_num]] : []), ['Registró', `${aUsuario(c.por)}, ${fCorta(c.creado)}`], ...(c.motivo ? [[esDev ? 'Motivo' : 'Motivo de la corrección', c.motivo]] : []), ...(c.nota ? [['Nota', c.nota]] : [])].map(([t, x]) => <div key={t}><dt className="text-xs text-slate-600">{t}</dt><dd className="font-semibold break-words">{x || 'Sin dato'}</dd></div>)}</dl>
+        <ul className="divide-y divide-slate-200 border-y border-slate-200 text-sm">{c.items.map(i => { const p = porCod[i.codigo] || {}; return <li key={i.codigo} className="py-2 space-y-2"><div className="flex justify-between gap-3"><span className="min-w-0 break-words">{i.codigo} {p.nombre}</span><span className="shrink-0 text-right"><b>{soles(i.total)}</b><span className="block text-xs text-slate-600">{kdxCant(i.cantidad, p.medida)} a {soles(i.costo)}</span></span></div>
+          {modo === 'devolver' && <Field label={`¿Cuánto se devuelve? Hasta ${kdxCant(queda(i), p.medida)}`}><input value={dev[i.codigo] || ''} onChange={e => setDev({ ...dev, [i.codigo]: e.target.value })} disabled={!queda(i)} inputMode="decimal" className={inputCls} data-dev={i.codigo} /></Field>}</li>; })}</ul>
+        <p className="flex justify-between font-bold text-lg"><span>Total</span><span data-t="kdv-total">{soles(c.total)}</span></p>
+        {devs.length > 0 && <div className="space-y-1"><p className="font-bold text-sm">Devoluciones</p>{devs.map(x => <button key={x.id} onClick={() => onAbrir(x.id)} className={enlace + ' block text-sm'}>{kdxDia(x.fecha)}: {soles(x.total)}, {x.motivo}</button>)}</div>}
+        {modo === 'devolver' && <div className="space-y-3"><div className="grid grid-cols-2 gap-3"><Field label="Fecha"><input type="date" value={fecha} min={c.fecha} max={dayKey(Date.now())} onChange={e => setFecha(e.target.value)} className={inputCls} /></Field><Field label="Nota de crédito (opcional)"><input value={num} onChange={e => setNum(e.target.value)} className={inputCls + ' uppercase'} /></Field></div></div>}
+        {modo && <div className="space-y-3"><Field label={modo === 'anular' ? '¿Por qué se anula?' : 'Motivo de la devolución'}><input value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls} data-t="kdv-motivo" /></Field>
+          <Btn className="w-full" variant={modo === 'anular' ? 'red' : 'primary'} disabled={busy} onClick={modo === 'anular' ? anular : devolver}>{busy ? 'Guardando…' : modo === 'anular' ? 'Sí, anular' : 'Guardar devolución'}</Btn><Btn variant="ghost" className="w-full" onClick={() => { setModo(''); setMotivo(''); setErr(''); }}>Cancelar</Btn></div>}
+        {err && <p role="alert" className="text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3">{err}</p>}
+        {!modo && <div className="flex flex-wrap gap-x-5 text-sm">
+          {c.foto && <button onClick={() => kdxVerArchivo(c.foto, toast)} className={enlace}>Ver documento</button>}
+          {!c.anulado && !esDev && !devs.length && <button onClick={() => onCorregir(c)} className={enlace}>Corregir</button>}
+          {!c.anulado && !esDev && c.items.some(i => queda(i) > 0) && <button onClick={() => { setModo('devolver'); setErr(''); }} className={enlace}>Devolver al proveedor</button>}
+          {!c.anulado && !devs.length && <button onClick={() => { setModo('anular'); setErr(''); }} className={enlace}>Anular</button>}
+          {anterior && <button onClick={() => onAbrir(anterior.id)} className={enlace}>Ver la versión anterior</button>}</div>}
+        {!modo && !c.anulado && devs.length > 0 && <p className="text-sm text-slate-600">Para corregir o anular esta compra, primero anule su devolución.</p>}
+      </div>
+    </Sheet>
+  );
+}
+function KdxCompras({ compras, onAbrir, onNueva }) {
+  const [q, setQ] = useState(''); const [mes, setMes] = useState(''); const [anu, setAnu] = useState(false); const [tope, setTope] = useState(40);
+  const meses = [...new Set(compras.map(c => c.fecha.slice(0, 7)))].sort().reverse(); const hayAnu = compras.some(c => c.anulado);
+  const pal = norm(q).split(/\s+/).filter(Boolean); const lista = compras.filter(c => (anu || !c.anulado) && (!mes || c.fecha.startsWith(mes)) && pal.every(w => norm(`${c.proveedor} ${c.doc_num || ''} ${kdxDoc(c)} ${c.items.map(i => i.codigo).join(' ')}`).includes(w)));
+  const vivas = lista.filter(c => !c.anulado); const total = vivas.reduce((s, c) => s + (c.tipo === 'compra' ? 1 : -1) * Number(c.total), 0);
+  if (!compras.length) return <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3" data-t="kdx-compras"><p className="font-semibold">Todavía no hay compras.</p><p className="text-sm text-slate-700">Registre cada factura, boleta o guía cuando llegue la mercadería. El saldo y el costo promedio cambian solos.</p><Btn onClick={onNueva}>Registrar compra</Btn></section>;
+  return (
+    <div className="space-y-4" data-t="kdx-compras">
+      <div className="grid sm:grid-cols-[1fr_220px] gap-2"><input value={q} onChange={e => setQ(e.target.value)} type="search" data-buscador aria-label="Buscar compra" placeholder="Proveedor, documento o código" className={inputCls} />
+        <select value={mes} onChange={e => setMes(e.target.value)} aria-label="Mes" className={inputCls}><option value="">Todos los meses</option>{meses.map(m => <option key={m} value={m}>{new Date(m + '-15T12:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })}</option>)}</select></div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4"><p className="text-sm text-slate-700" data-t="kdx-comprado">Comprado menos devuelto: <b>{soles(total)}</b></p>{hayAnu && <label className="min-h-[44px] inline-flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={anu} onChange={e => setAnu(e.target.checked)} className="w-5 h-5" />Mostrar anuladas</label>}</div>
+      <ul className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200">
+        {lista.slice(0, tope).map(c => <li key={c.id}><button onClick={() => onAbrir(c.id)} data-compra={c.id} className="w-full text-left p-3 sm:px-4 flex items-center gap-3 hover:bg-slate-50"><span className="flex-1 min-w-0"><span className="block font-semibold break-words">{c.proveedor}</span><span className="flex flex-wrap gap-x-3 text-xs text-slate-600"><span>{c.tipo === 'devolucion' ? 'Devolución' : kdxDoc(c)}</span><span>{kdxDia(c.fecha)}</span><span>{c.items.length} {c.items.length === 1 ? 'producto' : 'productos'}</span></span></span><span className="shrink-0 text-right text-sm"><b className={c.anulado ? 'line-through' : ''}>{c.tipo === 'devolucion' ? '− ' : ''}{soles(c.total)}</b>{c.anulado && <span className="block text-xs text-red-800">{c.anulado.corregida ? 'Corregida' : 'Anulada'}</span>}</span><ChevronRight className="w-5 h-5 text-slate-400 shrink-0" /></button></li>)}
+        {!lista.length && <li className="p-5 text-slate-600">No hay compras con ese filtro.</li>}
+      </ul>
+      {lista.length > tope && <Btn variant="ghost" className="w-full" onClick={() => setTope(tope + 80)}>Ver más ({lista.length - tope} restantes)</Btn>}
+    </div>
+  );
+}
+function KdxProducto({ p, cuenta, saldo, inicial, prods, cats, toast, onClose, onCuenta, onProducto }) {
   const txt = v => v == null ? '' : String(Number(v)); const sigCod = 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0'); const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
-  const [f, setF] = useState(() => de(p)); const [edit, setEdit] = useState(!p); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const [f, setF] = useState(() => ({ ...de(p), ...(p ? {} : inicial) })); const [edit, setEdit] = useState(!p); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const [cant, setCant] = useState(''); const [costo, setCosto] = useState(() => txt(cuenta ? cuenta.costo : p && p.costo_ref)); const [tot, setTot] = useState(null); const [motivo, setMotivo] = useState(''); const [corrige, setCorrige] = useState(false); const [hist, setHist] = useState(null);
   const ocupado = useRef(false); const uno = async fn => { if (ocupado.current) return; ocupado.current = true; setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(kdxError(e)); } ocupado.current = false; setBusy(false); };
   const set = k => e => setF({ ...f, [k]: e.target.value });
@@ -1798,16 +1983,17 @@ function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProdu
     onCuenta(data); setCorrige(false); setCant(''); setMotivo(''); setTot(null); setCosto(txt(data.costo)); toast('Conteo guardado: ' + kdxCant(n, p.medida));
   });
   const activar = v => uno(async () => { const { data, error } = await sb.from('kardex_productos').update({ activo: v }).eq('codigo', p.codigo).select(KDX_COLS).single(); if (error || !data) throw error || new Error('No se pudo guardar.'); onProducto(data); toast(v ? 'Producto activado' : 'Producto retirado'); });
+  const hay = saldo ? Number(saldo.saldo) : cuenta ? Number(cuenta.cantidad) : 0, vale = saldo ? Number(saldo.valor) : cuenta ? hay * Number(cuenta.costo) : 0; const comprado = saldo && saldo.ult_costo != null;
   const verHist = () => uno(async () => { const { data, error } = await sb.from('kardex_historial').select('n,accion,antes,ahora,cuando,quien').eq('codigo', p.codigo).order('n', { ascending: false }).limit(50); if (error) throw error; setHist(data || []); });
   const NOM = { nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', proveedor: 'Proveedor', medida: 'Medida', minimo: 'Mínimo', maximo: 'Máximo', nota: 'Nota', activo: 'Activo' }; const v = x => x == null || x === '' ? 'vacío' : x === true ? 'sí' : x === false ? 'no' : String(x);
-  const linea = h => { const a = h.antes || {}, n = h.ahora || {}; if (/^movimiento/.test(h.accion)) return h.antes ? `Conteo anulado: ${kdxCant(a.cantidad, p.medida)}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : `Conteo inicial: ${kdxCant(n.cantidad, p.medida)} a ${soles(n.costo)}`; if (!h.antes) return 'Producto creado'; return Object.keys(NOM).filter(k => JSON.stringify(a[k]) !== JSON.stringify(n[k])).map(k => `${NOM[k]}: de ${v(a[k])} a ${v(n[k])}`).join('. ') || 'Sin cambios'; };
+  const linea = h => { const a = h.antes || {}, n = h.ahora || {}; if (/^movimiento/.test(h.accion) && n.tipo !== 'inicial') { const t = `${n.tipo === 'entrada' ? 'Compra' : 'Devolución al proveedor'}: ${kdxCant(Math.abs(n.cantidad), p.medida)} a ${soles(n.costo)}`; return h.antes ? `Anulado. ${t}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : t; } if (/^movimiento/.test(h.accion)) return h.antes ? `Conteo anulado: ${kdxCant(a.cantidad, p.medida)}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : `Conteo inicial: ${kdxCant(n.cantidad, p.medida)} a ${soles(n.costo)}`; if (!h.antes) return 'Producto creado'; return Object.keys(NOM).filter(k => JSON.stringify(a[k]) !== JSON.stringify(n[k])).map(k => `${NOM[k]}: de ${v(a[k])} a ${v(n[k])}`).join('. ') || 'Sin cambios'; };
   const medidas = f.medida && !KDX_MEDIDAS.includes(f.medida) ? [...KDX_MEDIDAS, f.medida] : KDX_MEDIDAS; const pide = p && p.activo && (!cuenta || corrige);
   return (
     <Sheet title={p ? `${p.codigo} ${p.nombre}` : 'Agregar producto'} icon={HardDrive} onClose={onClose}>
       <div data-t="kdx-ficha" className="space-y-4">
         {p && p.nota && !edit && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">{p.nota}</p>}
-        {p && !edit && <dl className="grid grid-cols-2 gap-3 text-sm">{[['Marca', p.marca], ['Categoría', p.categoria], ['Proveedor', p.proveedor], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => <div key={t}><dt className="text-xs text-slate-600">{t}</dt><dd className="font-semibold break-words">{x || 'Sin dato'}</dd></div>)}</dl>}
-        {p && !edit && cuenta && !corrige && <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3"><div><p className="text-xs text-emerald-900">Conteo inicial</p><p className="font-bold text-lg" data-t="kdx-saldo">{kdxCant(cuenta.cantidad, p.medida)}</p><p className="text-xs text-slate-700">{soles(cuenta.costo)} cada {p.medida}. Contó {aUsuario(cuenta.por)}, {fCorta(cuenta.fecha)}</p></div><BtnLapiz nombre="Corregir el conteo" onClick={() => { setCorrige(true); setCant(txt(cuenta.cantidad)); setCosto(txt(cuenta.costo)); setTot(null); setErr(''); }} /></div>}
+        {p && !edit && <dl className="grid grid-cols-2 gap-3 text-sm">{[['Marca', p.marca], ['Categoría', p.categoria], ['Proveedor', p.proveedor], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', comprado ? `${soles(saldo.ult_costo)}, ${kdxDia(saldo.ult_fecha)}, ${saldo.ult_proveedor}` : p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => <div key={t}><dt className="text-xs text-slate-600">{t}</dt><dd className="font-semibold break-words">{x || 'Sin dato'}</dd></div>)}</dl>}
+        {p && !edit && cuenta && !corrige && <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3"><div><p className="text-xs text-emerald-900">Hay ahora</p><p className="font-bold text-lg" data-t="kdx-saldo">{kdxCant(hay, p.medida)}</p>{hay > 0 && <p className="text-sm" data-t="kdx-prom">Costo promedio {soles(vale / hay)}, valor {soles(vale)}</p>}<p className="text-xs text-slate-700">Conteo inicial: {kdxCant(cuenta.cantidad, p.medida)} a {soles(cuenta.costo)}. Contó {aUsuario(cuenta.por)}, {fCorta(cuenta.fecha)}</p></div><BtnLapiz nombre="Corregir el conteo" onClick={() => { setCorrige(true); setCant(txt(cuenta.cantidad)); setCosto(txt(cuenta.costo)); setTot(null); setErr(''); }} /></div>}
         {pide && !edit && (p.medida ? <div className="rounded-xl border-2 border-slate-200 p-3 space-y-3">
           <p className="font-bold">{corrige ? 'Corregir el conteo' : 'Conteo inicial'}</p>
           <Field label={`¿Cuánto hay? (${p.medida})`}><input value={cant} onChange={e => setCant(e.target.value)} inputMode="decimal" className={inputCls} data-t="kdx-cant" /></Field>
@@ -1829,7 +2015,7 @@ function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProdu
             <Field label="Stock mínimo"><input value={f.minimo} onChange={set('minimo')} inputMode="decimal" className={inputCls} data-t="kdx-min" /></Field>
             <Field label="Stock máximo"><input value={f.maximo} onChange={set('maximo')} inputMode="decimal" className={inputCls} data-t="kdx-max" /></Field>
           </div>
-          {cuenta && p.medida !== f.medida && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">Ya se contaron {kdxCant(cuenta.cantidad, p.medida)}. Al cambiar la medida, el número no se convierte: revise el conteo después.</p>}
+          {cuenta && p.medida !== f.medida && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">Hay {kdxCant(hay, p.medida)}. Al cambiar la medida, el número no se convierte: revise el saldo después.</p>}
           <Field label="Nota"><input value={f.nota} onChange={set('nota')} className={inputCls} data-t="kdx-nota" /></Field>
           <Btn className="w-full" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : p ? 'Guardar cambios' : 'Agregar producto'}</Btn>
           {p && <Btn variant="ghost" className="w-full" onClick={() => { setF(de(p)); setEdit(false); setErr(''); }}>Cancelar</Btn>}
