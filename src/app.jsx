@@ -1653,7 +1653,7 @@ async function leerTodo(q) { const out = []; for (let i = 0; ; i += 1000) { cons
    Mientras se prueba, solo lo ve Jefferson. */
 const kdxVisible = email => BASE_ID === 'minaya' && /^jefferson@/i.test(email || '');
 const KDX_MEDIDAS = ['unidad', 'galón', 'litro', 'balde', 'lata', 'botella', 'juego', 'par', 'metro', 'kilo'];
-const kdxNum = t => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d{1,3})?$/.test(s) ? Number(s) : null; };
+const kdxNum = (t, d = 3) => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && (s.split('.')[1] || '').length <= d ? Number(s) : null; };
 const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${m === 'unidad' ? (Number(n) === 1 ? 'unidad' : 'unidades') : m || ''}`.trim();
 const kdxError = e => { const m = String((e && e.message) || ''); return /fetch|network|Load failed/i.test(m) ? 'Sin conexión: no se guardó. Vuelva a intentar cuando tenga señal.' : /duplicate|23505/.test(m + (e && e.code)) ? 'Ese código ya se usó. Vuelva a intentar.' : m || 'No se pudo guardar.'; };
 const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
@@ -1672,15 +1672,16 @@ function Kardex({ toast }) {
   const cats = useMemo(() => [...new Set((prods || []).map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es')), [prods]);
   if (err && !prods) return <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"><p className="font-semibold text-red-800">{err}</p><Btn variant="ghost" onClick={leer}>Volver a intentar</Btn></section>;
   if (!prods) return <p className="text-slate-600">Cargando el almacén…</p>;
-  const FIL = [['todos', 'Todos', () => true], ['falta', 'Por contar', p => !ini[p.codigo]], ['listo', 'Contados', p => !!ini[p.codigo]], ['medida', 'Falta medida', p => !p.medida], ['nota', 'Por revisar', p => !!p.nota]];
+  const FIL = [['todos', 'Todos', () => true], ['falta', 'Por contar', p => !ini[p.codigo]], ['listo', 'Contados', p => !!ini[p.codigo]], ['medida', 'Falta medida', p => !p.medida], ...(fil === 'nota' || act.some(p => p.nota) ? [['nota', 'Por revisar', p => !!p.nota]] : [])];
   const pal = norm(q).split(/\s+/).filter(Boolean); const base = fil === 'retirados' ? prods.filter(p => !p.activo) : act.filter(FIL.find(f => f[0] === fil)[2]);
   const lista = base.filter(p => (!cat || p.categoria === cat) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${p.proveedor || ''}`).includes(w))));
   const cont = act.filter(p => ini[p.codigo]); const valor = cont.reduce((s, p) => s + Number(ini[p.codigo].cantidad) * Number(ini[p.codigo].costo), 0); const ret = prods.length - act.length;
-  const sel = abierto && abierto !== 'nuevo' ? prods.find(p => p.codigo === abierto) : null;
+  const sel = abierto && !['nuevo', 'lote'].includes(abierto) ? prods.find(p => p.codigo === abierto) : null;
   return (
     <div data-t="kardex" className="space-y-4">
       <div className="flex items-center justify-between gap-2"><h2 className="font-display font-extrabold text-xl flex items-center gap-2"><HardDrive className="w-6 h-6 text-[#a87a1c]" />Kardex del almacén</h2>
-        <button onClick={() => setAbierto('nuevo')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1 shrink-0"><Plus className="w-4 h-4" />Agregar</button></div>
+        <div className="flex gap-2 shrink-0"><button onClick={() => setAbierto('lote')} aria-label="Cargar inventario desde Excel" title="Cargar inventario desde Excel" className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white border border-slate-300 hover:border-slate-500 font-semibold text-sm inline-flex items-center justify-center gap-1"><FileSpreadsheet className="w-5 h-5 text-slate-600" /><span className="hidden sm:inline">Cargar Excel</span></button>
+          <button onClick={() => setAbierto('nuevo')} className="min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1"><Plus className="w-4 h-4" />Agregar</button></div></div>
       <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">En prueba. Por ahora solo se ordenan los productos y se hace el conteo inicial. Las entradas y salidas todavía no se registran aquí.</p>
       <section className="grid grid-cols-3 gap-2" data-t="kdx-resumen">
         {[['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor contado', soles(valor)]].map(([t, v]) => <div key={t} className="bg-white rounded-2xl border border-slate-200 p-3"><p className="text-xs text-slate-600">{t}</p><p className="font-bold text-base sm:text-xl break-words">{v}</p></div>)}
@@ -1699,39 +1700,102 @@ function Kardex({ toast }) {
         {!lista.length && <li className="p-5 text-slate-600">No hay productos con ese filtro.</li>}
       </ul>
       {lista.length > tope && <Btn variant="ghost" className="w-full" onClick={() => setTope(tope + 120)}>Ver más ({lista.length - tope} restantes)</Btn>}
+      {abierto === 'lote' && <KdxLote prods={prods} ini={ini} toast={toast} onClose={() => setAbierto(null)} onListo={leer} />}
       {abierto && (sel || abierto === 'nuevo') && <KdxProducto key={abierto} p={sel} cuenta={sel && ini[sel.codigo]} prods={prods} cats={cats} toast={toast} onClose={() => setAbierto(null)}
         onCuenta={m => setIni(x => ({ ...x, [m.codigo]: m }))} onProducto={r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel) setAbierto(r.codigo); }} />}
     </div>
   );
 }
+/* Inventario físico en Excel: se baja la hoja con los productos por contar, se llena y se sube. Sirve cualquier hoja con columnas Código y Cantidad. */
+const kdxUn4 = n => Math.round(n * 1e4) / 1e4;
+async function kdxPlantilla(lista) {
+  const ExcelJS = await cargarExcelJS(); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Inventario', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [['CÓDIGO', 10], ['NOMBRE', 52], ['MARCA', 16], ['MEDIDA', 12], ['CANTIDAD', 12], ['COSTO UNITARIO', 16], ['COSTO TOTAL', 14], ['ÚLTIMA COMPRA (REFERENCIA)', 28]].map(([header, width]) => ({ header, width }));
+  ws.getRow(1).font = { bold: true }; lista.forEach(p => ws.addRow([p.codigo, p.nombre, p.marca || '', p.medida || '', null, null, null, p.costo_ref == null ? null : Number(p.costo_ref)])); ws.autoFilter = 'A1:H1';
+  return wb.xlsx.writeBuffer();
+}
+async function kdxLeerExcel(archivo, prods, ini) {
+  const ExcelJS = await cargarExcelJS(); const wb = new ExcelJS.Workbook(); try { await wb.xlsx.load(await archivo.arrayBuffer()); } catch (e) { throw new Error('No se pudo leer el archivo. Debe ser un Excel (.xlsx).'); }
+  const val = c => { let x = c.value; if (x && typeof x === 'object') x = x.richText ? x.richText.map(t => t.text).join('') : 'result' in x ? x.result : x.text != null ? x.text : null; if (x && typeof x === 'object') return ''; return x == null ? '' : typeof x === 'string' ? x.trim() : x; };
+  const num = (x, d) => typeof x === 'number' ? (x >= 0 && isFinite(x) ? x : null) : kdxNum(x, d); const limpio = x => norm(x).replace(/[^a-z]+/g, ' ').trim();
+  const QUE = { codigo: /^codigo$/, cantidad: /^(cantidad|conteo|stock)$/, unit: /^costo (unit|unitario)( s)?$/, total: /^costo total( s)?$/, medida: /^medida$/ };
+  let hoja = null, col = null, desde = 0;
+  wb.eachSheet(ws => { for (let r = 1; !hoja && r <= Math.min(10, ws.rowCount); r++) { const c = {}; ws.getRow(r).eachCell((x, i) => { const t = limpio(val(x)); Object.keys(QUE).forEach(k => { if (!c[k] && QUE[k].test(t)) c[k] = i; }); }); if (c.codigo && c.cantidad) { hoja = ws; col = c; desde = r + 1; } } });
+  if (!hoja) throw new Error('No encontré las columnas Código y Cantidad en el Excel.');
+  const porCod = Object.fromEntries(prods.map(p => [p.codigo, p])); const veces = {}; const filas = [];
+  for (let r = desde; r <= hoja.rowCount; r++) { const f = hoja.getRow(r), de = k => col[k] ? val(f.getCell(col[k])) : ''; const codigo = String(de('codigo')).toUpperCase().replace(/\s+/g, ''); if (!codigo || de('cantidad') === '') continue; veces[codigo] = (veces[codigo] || 0) + 1; filas.push({ r, codigo, cantidad: de('cantidad'), unit: de('unit'), total: de('total'), medida: norm(de('medida')) }); }
+  const bien = [], mal = []; let yaContados = 0;
+  filas.forEach(f => {
+    const p = porCod[f.codigo], no = m => mal.push(`Fila ${f.r}, ${f.codigo}: ${m}`);
+    if (!p) return no('ese código no existe'); if (!p.activo) return no('está retirado' + (p.nota ? `. ${p.nota}` : '')); if (veces[f.codigo] > 1) return no('está repetido en el Excel'); if (ini[f.codigo]) { yaContados++; return; }
+    const n = num(f.cantidad, 3); if (n == null || n > 1e5) return no('la cantidad no es válida');
+    const u = f.unit === '' ? null : num(f.unit, 4), t = f.total === '' ? null : num(f.total, 4); if ((f.unit !== '' && u == null) || (f.total !== '' && t == null)) return no('el costo no es válido');
+    if (u != null && t != null && Math.abs(u * n - t) > Math.max(.05, t * .01)) return no('el costo unitario y el total no coinciden');
+    let costo = u != null ? u : t != null && n > 0 ? t / n : null, ref = false; if (costo == null && p.costo_ref != null) { costo = Number(p.costo_ref); ref = true; } if (costo == null && n === 0) costo = 0;
+    if (costo == null) return no('falta el costo'); const med = p.medida || KDX_MEDIDAS.find(m => norm(m) === f.medida); if (!med) return no('falta la medida (galón, litro, unidad…)');
+    bien.push({ codigo: f.codigo, nombre: p.nombre, cantidad: Math.round(n * 1000) / 1000, costo: kdxUn4(costo), medida: med, ref });
+  });
+  return { hoja: hoja.name, bien, mal, yaContados };
+}
+function KdxLote({ prods, ini, toast, onClose, onListo }) {
+  const [r, setR] = useState(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const ocupado = useRef(false);
+  const uno = async fn => { if (ocupado.current) return; ocupado.current = true; setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(/^(ExcelJS|red)$/.test(e && e.message) ? 'No se pudo abrir el lector de Excel. Revise su conexión.' : kdxError(e)); } ocupado.current = false; setBusy(false); };
+  const faltan = prods.filter(p => p.activo && !ini[p.codigo]);
+  const bajar = () => uno(async () => { const buf = await kdxPlantilla(faltan); const nombre = `Pajor_Inventario_${dayKey(Date.now())}.xlsx`; if (downloadsNS) await downloadsNS.save({ filename: nombre, data: buf }); else guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); });
+  const subir = e => { const a = e.target.files[0]; e.target.value = ''; if (a) { setR(null); uno(async () => setR(await kdxLeerExcel(a, prods, ini))); } };
+  const guardar = () => uno(async () => { const { data, error } = await sb.rpc('kardex_contar_lote', { p_filas: r.bien.map(({ codigo, cantidad, costo, medida }) => ({ codigo, cantidad, costo, medida })) }); if (error) throw error; toast(`Conteo guardado: ${data} productos`); await onListo(); onClose(); });
+  const valor = r ? r.bien.reduce((s, f) => s + f.cantidad * f.costo, 0) : 0; const ref = r ? r.bien.filter(f => f.ref).length : 0;
+  return (
+    <Sheet title="Cargar inventario desde Excel" icon={FileSpreadsheet} onClose={onClose}>
+      <div data-t="kdx-lote" className="space-y-4">
+        <div className="space-y-2"><p className="text-sm text-slate-700">Baje la hoja con los {fmt(faltan.length)} productos por contar, escriba la cantidad y súbala. El costo puede ser unitario o total. Si lo deja vacío, se usa el de la última compra. Las filas sin cantidad no se cargan.</p>
+          <Btn variant="ghost" className="w-full" disabled={busy || !faltan.length} onClick={bajar}><Download className="w-5 h-5" />Bajar hoja de conteo</Btn>
+          <label className={`min-h-[52px] px-4 rounded-xl font-semibold flex items-center justify-center gap-2 bg-black text-[#ecc35e] cursor-pointer ${busy ? 'opacity-40' : ''}`}><Upload className="w-5 h-5" />{busy ? 'Espere…' : 'Subir Excel lleno'}<input type="file" accept=".xlsx" className="sr-only" disabled={busy} onChange={subir} data-t="kdx-archivo" /></label></div>
+        {r && <div className="space-y-3" data-t="kdx-previa">
+          <p className="font-bold">{r.bien.length ? `${fmt(r.bien.length)} ${r.bien.length === 1 ? 'producto listo' : 'productos listos'}, ${soles(valor)}` : 'No hay productos para cargar'}</p>
+          {ref > 0 && <p className="text-sm text-slate-700">{fmt(ref)} sin costo en el Excel: se usará el de su última compra.</p>}
+          {r.yaContados > 0 && <p className="text-sm text-slate-700">{fmt(r.yaContados)} ya estaban contados y no cambian. Se corrigen uno por uno, con motivo.</p>}
+          {r.mal.length > 0 && <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900"><p className="font-bold">{fmt(r.mal.length)} {r.mal.length === 1 ? 'fila no se cargará' : 'filas no se cargarán'}</p><ul className="mt-1 max-h-48 overflow-y-auto space-y-1">{r.mal.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
+          {r.bien.length > 0 && <ul className="text-sm divide-y divide-slate-200 max-h-60 overflow-y-auto">{r.bien.map(f => <li key={f.codigo} className="py-2 flex justify-between gap-3"><span className="min-w-0 break-words">{f.codigo} {f.nombre}</span><span className="shrink-0 text-right"><b>{kdxCant(f.cantidad, f.medida)}</b><span className="block text-xs text-slate-600">{soles(f.costo)} c/u</span></span></li>)}</ul>}
+          {r.bien.length > 0 && <Btn className="w-full" disabled={busy} onClick={guardar}>{busy ? 'Guardando…' : `Guardar ${fmt(r.bien.length)} ${r.bien.length === 1 ? 'producto' : 'productos'}`}</Btn>}
+        </div>}
+        {err && <p role="alert" className="text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3">{err}</p>}
+      </div>
+    </Sheet>
+  );
+}
 function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProducto }) {
-  const txt = v => v == null ? '' : String(Number(v)); const de = x => ({ nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
+  const txt = v => v == null ? '' : String(Number(v)); const sigCod = 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0'); const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
   const [f, setF] = useState(() => de(p)); const [edit, setEdit] = useState(!p); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const [cant, setCant] = useState(''); const [costo, setCosto] = useState(() => txt(cuenta ? cuenta.costo : p && p.costo_ref)); const [motivo, setMotivo] = useState(''); const [corrige, setCorrige] = useState(false); const [hist, setHist] = useState(null);
+  const [cant, setCant] = useState(''); const [costo, setCosto] = useState(() => txt(cuenta ? cuenta.costo : p && p.costo_ref)); const [tot, setTot] = useState(null); const [motivo, setMotivo] = useState(''); const [corrige, setCorrige] = useState(false); const [hist, setHist] = useState(null);
   const ocupado = useRef(false); const uno = async fn => { if (ocupado.current) return; ocupado.current = true; setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(kdxError(e)); } ocupado.current = false; setBusy(false); };
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const igual = f.nombre.trim().length > 2 && prods.find(x => x.activo && (!p || x.codigo !== p.codigo) && norm(x.nombre).replace(/\s+/g, ' ').trim() === norm(f.nombre).replace(/\s+/g, ' ').trim());
   const guardar = () => uno(async () => {
+    const cod = p ? p.codigo : f.codigo.trim().toUpperCase();
+    if (!p && !/^[A-Z]{1,3}\d{3,5}$/.test(cod)) throw new Error('El código lleva 1 a 3 letras y luego 3 a 5 números. Ejemplo: ' + sigCod + '.');
+    const rep = !p && prods.find(x => x.codigo === cod); if (rep) throw new Error(`El código ${cod} ya lo tiene ${rep.nombre}.`);
     if (f.nombre.trim().length < 3) throw new Error('Escriba el nombre del producto.');
     if (!f.categoria) throw new Error('Elija la categoría.');
     if (!f.medida) throw new Error('Elija la medida: cómo se cuenta este producto.');
     const mi = f.minimo === '' ? null : kdxNum(f.minimo), ma = f.maximo === '' ? null : kdxNum(f.maximo);
     if ((f.minimo !== '' && mi == null) || (f.maximo !== '' && ma == null)) throw new Error('El mínimo y el máximo deben ser números.');
     if (mi != null && ma != null && ma < mi) throw new Error('El máximo no puede ser menor que el mínimo.');
-    const fila = { nombre: f.nombre.trim().replace(/\s+/g, ' '), categoria: f.categoria, marca: f.marca.trim() || null, proveedor: f.proveedor.trim() || null, medida: f.medida, minimo: mi, maximo: ma, nota: f.nota.trim() || null };
-    const cod = p ? p.codigo : 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0');
+    const may = t => t.trim().replace(/\s+/g, ' ').toUpperCase() || null; const fila = { nombre: may(f.nombre), categoria: f.categoria, marca: may(f.marca), proveedor: may(f.proveedor), medida: f.medida, minimo: mi, maximo: ma, nota: f.nota.trim() || null };
     const { data, error } = await (p ? sb.from('kardex_productos').update(fila).eq('codigo', cod) : sb.from('kardex_productos').insert({ codigo: cod, ...fila })).select(KDX_COLS).single();
     if (error || !data) throw error || new Error('No se pudo guardar.');
     onProducto(data); setF(de(data)); setEdit(false); toast(p ? 'Producto actualizado' : `Producto agregado: ${cod}`);
   });
+  // costo unitario o total: se escribe uno y el otro se calcula (tot = null cuando manda el unitario)
+  const nCant = kdxNum(cant), nTot = tot == null ? null : kdxNum(tot, 4), costoU = tot == null ? costo : nCant > 0 && nTot != null ? String(kdxUn4(nTot / nCant)) : '', totalV = tot != null ? tot : nCant != null && kdxNum(costo, 4) != null ? String(Math.round(nCant * kdxNum(costo, 4) * 100) / 100) : '';
   const contar = () => uno(async () => {
-    const n = kdxNum(cant), c = kdxNum(costo);
+    const n = kdxNum(cant), c = kdxNum(costoU, 4);
     if (n == null) throw new Error('Escriba cuánto hay. Si no queda nada, ponga 0.');
     if (c == null) throw new Error('Escriba el costo de cada ' + p.medida + '. Si no tuvo costo, ponga 0.');
     if (cuenta && motivo.trim().length < 4) throw new Error('Escriba el motivo de la corrección.');
     const { data, error } = await sb.rpc('kardex_contar', { p_codigo: p.codigo, p_cantidad: n, p_costo: c, p_motivo: cuenta ? motivo.trim() : null });
     if (error || !data) throw error || new Error('No se pudo guardar.');
-    onCuenta(data); setCorrige(false); setCant(''); setMotivo(''); toast('Conteo guardado: ' + kdxCant(n, p.medida));
+    onCuenta(data); setCorrige(false); setCant(''); setMotivo(''); setTot(null); setCosto(txt(data.costo)); toast('Conteo guardado: ' + kdxCant(n, p.medida));
   });
   const activar = v => uno(async () => { const { data, error } = await sb.from('kardex_productos').update({ activo: v }).eq('codigo', p.codigo).select(KDX_COLS).single(); if (error || !data) throw error || new Error('No se pudo guardar.'); onProducto(data); toast(v ? 'Producto activado' : 'Producto retirado'); });
   const verHist = () => uno(async () => { const { data, error } = await sb.from('kardex_historial').select('n,accion,antes,ahora,cuando,quien').eq('codigo', p.codigo).order('n', { ascending: false }).limit(50); if (error) throw error; setHist(data || []); });
@@ -1743,23 +1807,25 @@ function KdxProducto({ p, cuenta, prods, cats, toast, onClose, onCuenta, onProdu
       <div data-t="kdx-ficha" className="space-y-4">
         {p && p.nota && !edit && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">{p.nota}</p>}
         {p && !edit && <dl className="grid grid-cols-2 gap-3 text-sm">{[['Marca', p.marca], ['Categoría', p.categoria], ['Proveedor', p.proveedor], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => <div key={t}><dt className="text-xs text-slate-600">{t}</dt><dd className="font-semibold break-words">{x || 'Sin dato'}</dd></div>)}</dl>}
-        {p && !edit && cuenta && !corrige && <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3"><div><p className="text-xs text-emerald-900">Conteo inicial</p><p className="font-bold text-lg" data-t="kdx-saldo">{kdxCant(cuenta.cantidad, p.medida)}</p><p className="text-xs text-slate-700">{soles(cuenta.costo)} cada {p.medida}. Contó {aUsuario(cuenta.por)}, {fCorta(cuenta.fecha)}</p></div><BtnLapiz nombre="Corregir el conteo" onClick={() => { setCorrige(true); setCant(txt(cuenta.cantidad)); setCosto(txt(cuenta.costo)); setErr(''); }} /></div>}
+        {p && !edit && cuenta && !corrige && <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3"><div><p className="text-xs text-emerald-900">Conteo inicial</p><p className="font-bold text-lg" data-t="kdx-saldo">{kdxCant(cuenta.cantidad, p.medida)}</p><p className="text-xs text-slate-700">{soles(cuenta.costo)} cada {p.medida}. Contó {aUsuario(cuenta.por)}, {fCorta(cuenta.fecha)}</p></div><BtnLapiz nombre="Corregir el conteo" onClick={() => { setCorrige(true); setCant(txt(cuenta.cantidad)); setCosto(txt(cuenta.costo)); setTot(null); setErr(''); }} /></div>}
         {pide && !edit && (p.medida ? <div className="rounded-xl border-2 border-slate-200 p-3 space-y-3">
           <p className="font-bold">{corrige ? 'Corregir el conteo' : 'Conteo inicial'}</p>
-          <div className="grid grid-cols-2 gap-3"><Field label={`¿Cuánto hay? (${p.medida})`}><input value={cant} onChange={e => setCant(e.target.value)} inputMode="decimal" className={inputCls} data-t="kdx-cant" /></Field><Field label={`Costo de cada ${p.medida} (S/)`}><input value={costo} onChange={e => setCosto(e.target.value)} inputMode="decimal" className={inputCls} data-t="kdx-costo" /></Field></div>
-          {!cuenta && p.costo_ref != null && <p className="text-xs text-slate-600 -mt-1">El costo viene de la última compra del Excel. Cámbielo si no es correcto.</p>}
+          <Field label={`¿Cuánto hay? (${p.medida})`}><input value={cant} onChange={e => setCant(e.target.value)} inputMode="decimal" className={inputCls} data-t="kdx-cant" /></Field>
+          <div className="grid grid-cols-2 gap-3"><Field label="Costo unitario (S/)"><input value={costoU} onChange={e => { setTot(null); setCosto(e.target.value); }} inputMode="decimal" className={inputCls} data-t="kdx-costo" /></Field><Field label="Costo total (S/)"><input value={totalV} onChange={e => setTot(e.target.value)} inputMode="decimal" className={inputCls} data-t="kdx-total" /></Field></div>
+          {!cuenta && p.costo_ref != null && <p className="text-xs text-slate-600 -mt-1">El costo es el de la última compra, con IGV. Puede cambiar el unitario o el total; el otro se calcula solo.</p>}
           {corrige && <Field label="Motivo de la corrección"><input value={motivo} onChange={e => setMotivo(e.target.value)} className={inputCls} data-t="kdx-motivo" /></Field>}
           <Btn className="w-full" disabled={busy} onClick={contar}>{busy ? 'Guardando…' : 'Guardar conteo'}</Btn>
           {corrige && <Btn variant="ghost" className="w-full" onClick={() => { setCorrige(false); setErr(''); }}>Cancelar</Btn>}
         </div> : <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 space-y-2"><p className="text-sm text-amber-900">Antes de contarlo hay que definir su medida: galón, litro, botella u otra.</p><Btn variant="ghost" className="w-full" onClick={() => setEdit(true)}>Definir medida</Btn></div>)}
         {edit && <div className="space-y-3">
-          <Field label="Nombre"><input value={f.nombre} onChange={set('nombre')} className={inputCls} data-t="kdx-nombre" /></Field>
-          {igual && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">Ya existe un producto con ese nombre: {igual.codigo}{igual.marca ? `, marca ${igual.marca}` : ''}. Revise si es el mismo.</p>}
+          {!p && <Field label="Código" hint="Es el siguiente de la lista. Puede cambiarlo; después de guardar ya no se cambia."><input value={f.codigo} onChange={set('codigo')} className={inputCls + ' uppercase'} data-t="kdx-codigo" /></Field>}
+          <Field label="Nombre"><input value={f.nombre} onChange={set('nombre')} className={inputCls + ' uppercase'} data-t="kdx-nombre" /></Field>
+          {igual && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900">Ya existe un producto con ese nombre: {igual.codigo}{igual.marca ? `, marca ${igual.marca}` : ''}. Si es de otra marca, está bien que tenga su propio código.</p>}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Categoría"><select value={f.categoria} onChange={set('categoria')} className={inputCls} data-t="kdx-cat"><option value="">Elegir…</option>{cats.map(c => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Medida"><select value={f.medida} onChange={set('medida')} className={inputCls} data-t="kdx-medida"><option value="">Elegir…</option>{medidas.map(c => <option key={c}>{c}</option>)}</select></Field>
-            <Field label="Marca"><input value={f.marca} onChange={set('marca')} className={inputCls} /></Field>
-            <Field label="Proveedor"><input value={f.proveedor} onChange={set('proveedor')} className={inputCls} /></Field>
+            <Field label="Marca"><input value={f.marca} onChange={set('marca')} className={inputCls + ' uppercase'} data-t="kdx-marca" /></Field>
+            <Field label="Proveedor"><input value={f.proveedor} onChange={set('proveedor')} className={inputCls + ' uppercase'} data-t="kdx-prov" /></Field>
             <Field label="Stock mínimo"><input value={f.minimo} onChange={set('minimo')} inputMode="decimal" className={inputCls} data-t="kdx-min" /></Field>
             <Field label="Stock máximo"><input value={f.maximo} onChange={set('maximo')} inputMode="decimal" className={inputCls} data-t="kdx-max" /></Field>
           </div>
