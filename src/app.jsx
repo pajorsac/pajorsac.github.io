@@ -1663,7 +1663,7 @@ const kdxLetras = (a, b, max) => { // letras distintas entre dos palabras (cambi
   for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) { c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (p2 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) c[j] = Math.min(c[j], p2[j - 2] + 1); } p2 = p; p = c; }
   return p[b.length];
 };
-const kdxPalabraIgual = (a, b) => { if (a === b) return 1; if (/\d/.test(a) || /\d/.test(b)) return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a)) ? .9 : 0; const c = Math.min(a.length, b.length); if (c >= 3 && (a.startsWith(b) || b.startsWith(a))) return .9; return c >= 4 && kdxLetras(a, b, c >= 7 ? 2 : 1) <= (c >= 7 ? 2 : 1) ? .8 : 0; };
+const kdxPalabraIgual = (a, b) => { if (a === b) return 1; if (/\d/.test(a) || /\d/.test(b)) return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a)) ? .9 : 0; const c = Math.min(a.length, b.length); if (c >= 3 && (b.startsWith(a) || (a.startsWith(b) && b.length >= a.length * .7))) return .9; return c >= 4 && kdxLetras(a, b, c >= 7 ? 2 : 1) <= (c >= 7 ? 2 : 1) ? .8 : 0; };
 function kdxParecidos(texto, prods, n = 5) {
   const q = kdxPalabras(texto); if (q.join('').length < 3) return []; // hace falta la mitad de las palabras
   return prods.map(p => { const w = kdxPalabras(`${p.nombre} ${p.marca || ''} ${p.codigo}`); const pesos = q.map(a => Math.max(0, ...w.map(b => kdxPalabraIgual(a, b)))); return { p, nota: pesos.reduce((s, x) => s + x, 0) / q.length + (pesos[0] ? .05 : 0) - Math.max(0, w.length - q.length) * .002 }; })

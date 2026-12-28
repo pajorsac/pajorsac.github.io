@@ -2497,7 +2497,7 @@
     };
     const kdxPalabraIgual = (a, b) => { if (a === b)
         return 1; if (/\d/.test(a) || /\d/.test(b))
-        return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a)) ? .9 : 0; const c = Math.min(a.length, b.length); if (c >= 3 && (a.startsWith(b) || b.startsWith(a)))
+        return a.length > 2 && b.length > 2 && (a.includes(b) || b.includes(a)) ? .9 : 0; const c = Math.min(a.length, b.length); if (c >= 3 && (b.startsWith(a) || (a.startsWith(b) && b.length >= a.length * .7)))
         return .9; return c >= 4 && kdxLetras(a, b, c >= 7 ? 2 : 1) <= (c >= 7 ? 2 : 1) ? .8 : 0; };
     function kdxParecidos(texto, prods, n = 5) {
         const q = kdxPalabras(texto);
