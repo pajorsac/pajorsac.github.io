@@ -2596,6 +2596,7 @@
         const [ajustes, setAjustes] = useState([]);
         const [verK, setVerK] = useState(null);
         const intento = useRef('');
+        const [archivos, setArchivos] = useState(null);
         const leer = async () => {
             try {
                 const [p, m, s, c, sa, ci, co, aj] = await Promise.all([leerTodo(() => sb.from('kardex_productos').select(KDX_COLS).order('codigo')), leerTodo(() => sb.from('kardex_movimientos').select('id,codigo,cantidad,costo,fecha,por,datos').eq('tipo', 'inicial').is('anulado', null).order('codigo')),
@@ -2615,6 +2616,19 @@
                 setErr(kdxError(e));
             }
         };
+        const leerArchivos = async () => { try {
+            setArchivos(Object.fromEntries((await leerTodo(() => sb.from('kardex_archivos').select('*').order('path'))).map(x => [x.path, x])));
+        }
+        catch (e) { } };
+        // Documentos de compra: se llevan a Drive apenas se guarda, corrige o anula. Si falla, el servidor reintenta solo cada 10 minutos
+        const aDrive = async (id) => { try {
+            await sb.functions.invoke('kardex-drive', { body: id ? { accion: 'compra', id } : { accion: 'pendientes' } });
+        }
+        catch (e) { } await leerArchivos(); };
+        const huellaFotos = compras.filter(c => c.foto).map(c => c.id + (c.anulado ? '-' : '')).join();
+        useEffect(() => { if (huellaFotos)
+            aDrive(); }, [huellaFotos]);
+        const sinDrive = useMemo(() => archivos ? compras.filter(c => c.foto && !c.anulado && !(archivos[c.foto] || {}).drive_id && (archivos[c.foto] || {}).error) : [], [archivos, compras]);
         useEffect(() => { leer(); }, []);
         // Autos del Sr. Oscar: su mantenimiento se envía a su base apenas se guarda; si no hay señal, se reintenta al volver a entrar
         const porEnviar = useMemo(() => salidas.filter(kdxPorEnviar), [salidas]);
@@ -2698,6 +2712,12 @@
                     ".") : toca),
                 React.createElement("span", { className: "underline font-semibold shrink-0" }, enCurso ? 'Seguir' : 'Ir a contar')),
             React.createElement("div", { className: "grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-2" }, [['productos', 'Productos'], ['compras', 'Compras'], ['salidas', 'Salidas'], ['reportes', 'Reportes'], ['conteo', 'Conteo']].map(([k, l]) => React.createElement("button", { key: k, "data-t": 'kdx-v-' + k, "aria-pressed": vista === k, onClick: () => setVista(k), className: `min-h-[48px] px-1 text-sm sm:text-base rounded-xl font-semibold border-2 ${vista === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+            vista === 'compras' && sinDrive.length > 0 && React.createElement("div", { "data-t": "kdx-sindrive", className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900 flex items-center justify-between gap-3" },
+                React.createElement("p", null,
+                    sinDrive.length === 1 ? '1 documento todavía no llega' : `${sinDrive.length} documentos todavía no llegan`,
+                    " a Google Drive. No se pierde: sigue guardado en la p\u00E1gina y se reintenta solo."),
+                React.createElement("button", { onClick: async () => { for (const c of sinDrive.slice(0, 10))
+                        await aDrive(c.id); }, className: "min-h-[44px] underline font-semibold shrink-0" }, "Reintentar")),
             vista === 'compras' && React.createElement(KdxCompras, { compras: compras, onAbrir: setVerC, onNueva: () => setComprar('nueva') }),
             vista === 'salidas' && React.createElement(KdxSalidas, { salidas: salidas, onAbrir: setVerS, onNueva: () => setSacar('nueva') }),
             vista === 'reportes' && React.createElement(KdxReportes, { db: db, cierres: cierres, onCierre: setVerM, prods: prods, ini: ini, saldos: saldos, compras: compras, salidas: salidas, toast: toast, ver: rep, setVer: setRep, prod: repProd, setProd: setRepProd, onProducto: setAbierto, onCompra: setVerC, onSalida: setVerS }),
@@ -2743,7 +2763,7 @@
                     "Ver m\u00E1s (",
                     lista.length - tope,
                     " restantes)")),
-            compra && !comprar && React.createElement(KdxVerCompra, { key: compra.id, c: compra, compras: compras, prods: prods, toast: toast, onClose: () => setVerC(null), onListo: leer, onAbrir: setVerC, onCorregir: setComprar }),
+            compra && !comprar && React.createElement(KdxVerCompra, { archivo: compra && compra.foto && archivos ? archivos[compra.foto] : null, key: compra.id, c: compra, compras: compras, prods: prods, toast: toast, onClose: () => setVerC(null), onListo: leer, onAbrir: setVerC, onCorregir: setComprar }),
             comprar && React.createElement(KdxCompra, { prods: prods, cats: cats, ini: ini, saldos: saldos, compras: compras, corrige: comprar === 'nueva' ? null : comprar, toast: toast, onClose: id => { setComprar(null); if (id)
                     setVerC(comprar === 'nueva' ? null : id); }, onListo: leer, onProducto: r => setProds(l => [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))) }),
             verM && React.createElement(KdxCierre, { key: verM.id || verM.mes, c: verM, cierres: cierres, toast: toast, onClose: () => setVerM(null), onListo: leer, onSalida: setVerS }),
@@ -2927,8 +2947,21 @@
         const total = x.tot != null ? t : n != null && u != null ? Math.round(n * u * 100) / 100 : null;
         return { n, u, total, uTxt: x.tot == null ? x.costo : u == null ? '' : String(u), tTxt: x.tot != null ? x.tot : total == null ? '' : String(total) };
     };
+    // El documento de cada compra se guarda en Google Drive (función de servidor «kardex-drive»); la copia de la página se borra cuando Drive lo confirma
     async function kdxVerArchivo(path, toast) {
         const w = window.open('', '_blank');
+        let a = null;
+        try {
+            a = (await sb.from('kardex_archivos').select('*').eq('path', path).maybeSingle()).data;
+        }
+        catch (e) { }
+        if (a && a.url) {
+            if (w)
+                w.location.href = a.url;
+            else
+                window.location.href = a.url;
+            return;
+        }
         const { data, error } = await sb.storage.from('kardex').createSignedUrl(path, 600);
         if (error || !data) {
             if (w)
@@ -3402,7 +3435,7 @@
                     React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : corrige ? 'Guardar corrección' : 'Guardar compra'))),
             nuevo != null && React.createElement(KdxProducto, { p: null, prods: prods, cats: cats, toast: toast, inicial: { nombre: nuevo, proveedores: prov.length > 1 ? [prov] : [] }, usar: "Agregar a la compra", onUsar: x => { setNuevo(null); agregar(x); }, onClose: () => setNuevo(null), compras: compras, onCuenta: () => { }, onProducto: r => { onProducto(r); setNuevo(null); agregar(r, { habia: '0' }); } })));
     }
-    function KdxVerCompra({ c, compras, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
+    function KdxVerCompra({ c, archivo, compras, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
         const [modo, setModo] = useState('');
         const [motivo, setMotivo] = useState('');
         const [dev, setDev] = useState({});
@@ -3509,7 +3542,7 @@
                     React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setModo(''); setMotivo(''); setErr(''); } }, "Cancelar")),
                 err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
                 !modo && React.createElement("div", { className: "flex flex-wrap gap-x-5 text-sm" },
-                    c.foto && React.createElement("button", { onClick: () => kdxVerArchivo(c.foto, toast), className: enlace }, "Ver documento"),
+                    c.foto && React.createElement("button", { onClick: () => kdxVerArchivo(c.foto, toast), className: enlace }, archivo && archivo.url ? 'Ver documento en Drive' : 'Ver documento'),
                     !c.anulado && !esDev && !devs.length && React.createElement("button", { onClick: () => onCorregir(c), className: enlace }, "Corregir"),
                     !c.anulado && !esDev && c.items.some(i => queda(i) > 0) && React.createElement("button", { onClick: () => { setModo('devolver'); setErr(''); }, className: enlace }, "Devolver al proveedor"),
                     !c.anulado && !devs.length && React.createElement("button", { onClick: () => { setModo('anular'); setErr(''); }, className: enlace }, "Anular"),
