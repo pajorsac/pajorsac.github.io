@@ -2506,13 +2506,76 @@
         return prods.map(p => { const w = kdxPalabras(`${p.nombre} ${p.marca || ''} ${p.codigo}`); const pesos = q.map(a => Math.max(0, ...w.map(b => kdxPalabraIgual(a, b)))); return { p, nota: pesos.reduce((s, x) => s + x, 0) / q.length + (pesos[0] ? .05 : 0) - Math.max(0, w.length - q.length) * .002 }; })
             .filter(x => x.nota >= .5).sort((a, b) => b.nota - a.nota || (b.p.activo - a.p.activo) || a.p.codigo.localeCompare(b.p.codigo)).slice(0, n).map(x => x.p);
     }
-    const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
+    const KDX_COLS = 'codigo,nombre,categoria,marca,proveedor,proveedores,vehiculos,medida,minimo,maximo,costo_ref,costo_ref_fecha,nota,activo';
+    // Proveedores y vehículos de cada producto (29 dic 2026). El primero de «proveedores» es el principal. Lo comprado y vigente también cuenta: si la compra se anula, deja de contar sola.
+    const KDX_UNIVERSAL = 'CUALQUIER VEHÍCULO';
+    const kdxProvs = p => p.proveedores && p.proveedores.length ? p.proveedores : p.proveedor ? [p.proveedor] : [];
+    const kdxVehs = p => p.vehiculos || [];
+    function kdxQuienVende(prods, compras) {
+        const m = Object.fromEntries(prods.map(p => [p.codigo, [...kdxProvs(p)]]));
+        compras.forEach(c => { if (c.tipo === 'compra' && !c.anulado)
+            c.items.forEach(i => { const l = m[i.codigo]; if (l && !l.includes(c.proveedor))
+                l.push(c.proveedor); }); });
+        return m;
+    }
+    const kdxProvClave = t => norm(t).replace(/[^a-z0-9]/g, '').replace(/(sac|sa|eirl|srl)$/, ''); // «ABC PERU SAC» y «Abc Perú S.A.» son el mismo
+    // El modelo de cada auto está escrito de varias formas en las fichas: aquí se llevan todas a un solo nombre
+    const KDX_AUTOS = [['NISSAN VERSA', /versa/], ['NISSAN SENTRA', /sentra/], ['NISSAN TIIDA', /tiida/], ['DFSK GLORY 330', /glory ?330/], ['DFSK GLORY 560', /glory ?560/], ['DFSK GLORY 580', /glory ?580/], ['CHERY ARRIZO 5 PRO', /arr?i[sz]+o/], ['CHERY TIGGO 2', /tiggo/], ['KIA RIO', /\brio\b/], ['KIA CERATO', /cerato/], ['KIA SOLUTO', /soluto/], ['KIA SPORTAGE', /sportage/], ['KIA PICANTO', /picanto/], ['HYUNDAI ACCENT', /accent/], ['HYUNDAI ELANTRA', /elantra/], ['HYUNDAI TUCSON', /tucson/], ['HYUNDAI SANTA FE', /santa ?fe/], ['TOYOTA YARIS', /yaris/], ['TOYOTA COROLLA', /corolla/], ['CHEVROLET PRISMA', /prisma/], ['CHEVROLET SAIL', /sail/], ['CHEVROLET N300', /n300/], ['JINBEI KONECT', /konect/], ['CHANGAN ALSVIN', /alsvin/], ['JAC JS2', /js2/], ['RENAULT LOGAN', /logan/]];
+    const kdxAuto = t => { const n = norm(t || ''), x = KDX_AUTOS.find(a => a[1].test(n)); return x ? x[0] : /glory/.test(n) ? '' : kdxMayus(t); }; // «Glory» sin número no dice cuál es
+    const kdxNoVa = (p, auto) => { const l = kdxVehs(p); return !!auto && l.length > 0 && !l.includes(KDX_UNIVERSAL) && !l.includes(auto); };
+    const kdxTodosAutos = prods => [...new Set(prods.filter(p => p.activo).flatMap(kdxVehs))].sort((a, b) => (a === KDX_UNIVERSAL) - (b === KDX_UNIVERSAL) || a.localeCompare(b, 'es'));
+    const kdxFiltraAuto = (p, v) => !v || (v === '-' ? !kdxVehs(p).length : kdxVehs(p).includes(v));
+    const KdxElegirAuto = ({ valor, onValor, autos, sin }) => React.createElement("select", { value: valor, onChange: e => onValor(e.target.value), "aria-label": "Veh\u00EDculo", className: inputCls, "data-t": "kdx-auto" },
+        React.createElement("option", { value: "" }, "Todos los veh\u00EDculos"),
+        autos.map(x => React.createElement("option", { key: x }, x)),
+        sin && React.createElement("option", { value: "-" }, "Sin veh\u00EDculo todav\u00EDa"));
+    // Casilla que se puede escribir o elegir de una lista
+    function KdxDesplegable({ etiqueta, pista, valor, onTexto, onElegir, opciones, dato, dt, ejemplo, siempre }) {
+        const [abre, setAbre] = useState('');
+        const caja = useRef(null);
+        const pal = abre === 'todo' ? [] : norm(valor).split(/\s+/).filter(Boolean);
+        const hall = opciones.filter(o => pal.every(w => norm(o).includes(w)));
+        const ver = abre && hall.length > 0 && !(!siempre && abre !== 'todo' && hall.length === 1 && norm(hall[0]) === norm(valor).trim());
+        const elegir = o => { onElegir(o); setAbre(''); };
+        return React.createElement("div", { className: "relative", ref: caja, onBlur: e => { if (!caja.current.contains(e.relatedTarget))
+                setAbre(''); }, onKeyDown: e => { if (e.key === 'Escape' && ver) {
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                setAbre('');
+            } if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+                e.preventDefault();
+                if (hall.length === 1 && pal.length)
+                    elegir(hall[0]);
+                else if (!hall.length && valor.trim())
+                    elegir(valor);
+            } } },
+            React.createElement(Field, { label: etiqueta, hint: pista },
+                React.createElement("span", { className: "relative block" },
+                    React.createElement("input", { value: valor, onChange: e => { onTexto(e.target.value); setAbre('si'); }, onFocus: () => setAbre(a => a || 'si'), autoComplete: "off", placeholder: ejemplo, className: inputCls + ' uppercase pr-12', "data-t": dt }),
+                    React.createElement("button", { type: "button", "aria-label": `Ver la lista: ${etiqueta}`, onMouseDown: e => e.preventDefault(), onClick: e => { e.preventDefault(); setAbre(ver ? '' : 'todo'); e.currentTarget.previousSibling.focus(); }, className: "absolute right-0 top-0 bottom-0 w-12 inline-flex items-center justify-center text-slate-600", "data-t": dt + '-abrir' },
+                        React.createElement(ChevronRight, { className: "w-5 h-5 rotate-90" })))),
+            ver && React.createElement("ul", { onMouseDown: e => e.preventDefault(), className: "absolute left-0 right-0 z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border-2 border-slate-300 bg-white shadow-lg divide-y divide-slate-200", "data-t": dt + '-lista' }, hall.map(o => React.createElement("li", { key: o },
+                React.createElement("button", { type: "button", onClick: () => elegir(o), "data-op": o, className: "w-full text-left p-3 min-h-[44px] flex items-center justify-between gap-3 text-sm hover:bg-slate-50" },
+                    React.createElement("span", { className: "font-semibold break-words min-w-0" }, o),
+                    dato && React.createElement("span", { className: "shrink-0 text-xs text-slate-600" }, dato(o)))))));
+    }
+    // Varios valores en una casilla: los elegidos se ven como etiquetas. Lo escrito sin elegir también se guarda.
+    const KdxVarios = ({ lista, texto, onCambio, opciones, dt, ...x }) => {
+        const mete = o => { const y = kdxMayus(o); onCambio(y && !lista.includes(y) ? [...lista, y] : lista, ''); };
+        return React.createElement("div", { className: "space-y-2" },
+            React.createElement(KdxDesplegable, { ...x, siempre: true, dt: dt, valor: texto, onTexto: t => onCambio(lista, t), onElegir: mete, opciones: opciones.filter(o => !lista.includes(o)) }),
+            lista.length > 0 && React.createElement("ul", { className: "flex flex-wrap gap-2", "data-t": dt + '-puestos' }, lista.map(o => React.createElement("li", { key: o, className: "rounded-full border border-slate-300 bg-slate-50 pl-3 inline-flex items-center text-sm font-semibold max-w-full" },
+                React.createElement("span", { className: "min-w-0 break-words py-1" }, o),
+                React.createElement("button", { type: "button", onClick: () => onCambio(lista.filter(y => y !== o), texto), "aria-label": `Quitar ${o}`, className: "min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-slate-600" },
+                    React.createElement(X, { className: "w-4 h-4" }))))));
+    };
     function Kardex({ toast, db }) {
         const [prods, setProds] = useState(null);
         const [ini, setIni] = useState({});
         const [err, setErr] = useState('');
         const [q, setQ] = useState('');
         const [cat, setCat] = useState('');
+        const [veh, setVeh] = useState('');
         const [fil, setFil] = useState('todos');
         const [tope, setTope] = useState(60);
         const [abierto, setAbierto] = useState(null);
@@ -2574,9 +2637,10 @@
             catch (e) { }
         };
         useEffect(() => { enviar(); }, [porEnviar]);
-        useEffect(() => { setTope(60); }, [q, cat, fil]);
+        useEffect(() => { setTope(60); }, [q, cat, veh, fil]);
         const act = useMemo(() => (prods || []).filter(p => p.activo), [prods]);
         const porComprar = useMemo(() => kdxPorComprar(prods || [], ini, saldos).length, [prods, ini, saldos]);
+        const autosK = useMemo(() => kdxTodosAutos(prods || []), [prods]);
         const cats = useMemo(() => [...new Set((prods || []).map(p => p.categoria))].sort((a, b) => a.localeCompare(b, 'es')), [prods]);
         if (err && !prods)
             return React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-5 space-y-3" },
@@ -2587,7 +2651,7 @@
         const FIL = [['todos', 'Todos', () => true], ['falta', 'Por contar', p => !ini[p.codigo]], ['listo', 'Contados', p => !!ini[p.codigo]], ['medida', 'Falta medida', p => !p.medida], ...(fil === 'nota' || act.some(p => p.nota) ? [['nota', 'Por revisar', p => !!p.nota]] : [])];
         const pal = norm(q).split(/\s+/).filter(Boolean);
         const base = fil === 'retirados' ? prods.filter(p => !p.activo) : act.filter(FIL.find(f => f[0] === fil)[2]);
-        const lista = base.filter(p => (!cat || p.categoria === cat) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${p.proveedor || ''}`).includes(w))));
+        const lista = base.filter(p => (!cat || p.categoria === cat) && kdxFiltraAuto(p, veh) && (!pal.length || pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${kdxProvs(p).join(' ')} ${kdxVehs(p).join(' ')}`).includes(w))));
         const quizas = !lista.length && pal.length ? kdxParecidos(q, prods) : [];
         const cont = act.filter(p => ini[p.codigo]);
         const valor = act.reduce((s, p) => s + Number((saldos[p.codigo] || {}).valor || 0), 0);
@@ -2642,11 +2706,12 @@
                 React.createElement("section", { className: "grid grid-cols-3 gap-2", "data-t": "kdx-resumen" }, [['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor del almacén', soles(valor)]].map(([t, v]) => React.createElement("div", { key: t, className: "bg-white rounded-2xl border border-slate-200 p-3" },
                     React.createElement("p", { className: "text-xs text-slate-600" }, t),
                     React.createElement("p", { className: "font-bold text-base sm:text-xl break-words" }, v)))),
-                React.createElement("div", { className: "grid sm:grid-cols-[1fr_260px] gap-2" },
+                React.createElement("div", { className: `grid gap-2 ${autosK.length ? 'sm:grid-cols-[1fr_230px_230px]' : 'sm:grid-cols-[1fr_260px]'}` },
                     React.createElement("input", { value: q, onChange: e => setQ(e.target.value), className: inputCls, placeholder: "Buscar por c\u00F3digo, nombre o marca", "aria-label": "Buscar producto", type: "search", "data-buscador": true }),
                     React.createElement("select", { value: cat, onChange: e => setCat(e.target.value), className: inputCls, "aria-label": "Categor\u00EDa" },
                         React.createElement("option", { value: "" }, "Todas las categor\u00EDas"),
-                        cats.map(c => React.createElement("option", { key: c, value: c }, c)))),
+                        cats.map(c => React.createElement("option", { key: c, value: c }, c))),
+                    autosK.length > 0 && React.createElement(KdxElegirAuto, { valor: veh, onValor: setVeh, autos: autosK, sin: act.some(p => !kdxVehs(p).length) })),
                 React.createElement(Deslizable, { foco: fil, className: "flex gap-2 py-1" }, [...FIL, ...(ret ? [['retirados', 'Retirados']] : [])].map(([k, l, f]) => React.createElement("button", { key: k, "data-t": 'kdx-f-' + k, "aria-pressed": fil === k, onClick: () => setFil(k), className: `shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` },
                     l,
                     " ",
@@ -2687,7 +2752,7 @@
             sacar && React.createElement(KdxSalida, { ajustes: ajustes, prods: prods, ini: ini, saldos: saldos, salidas: salidas, db: db, corrige: sacar === 'nueva' ? null : sacar, toast: toast, onClose: id => { setSacar(null); if (id)
                     setVerS(sacar === 'nueva' ? null : id); }, onListo: leer }),
             abierto === 'lote' && React.createElement(KdxLote, { prods: prods, ini: ini, toast: toast, onClose: () => setAbierto(null), onListo: leer }),
-            abierto && (sel || abierto === 'nuevo') && React.createElement(KdxProducto, { key: abierto, p: sel, onMovs: () => { setRepProd(sel.codigo); setRep('producto'); setVista('reportes'); setAbierto(null); }, cuenta: sel && ini[sel.codigo], saldo: sel && saldos[sel.codigo], prods: prods, cats: cats, toast: toast, onClose: () => setAbierto(null), onUsar: x => setAbierto(x.codigo), onCuenta: m => { if (ajustes.some(x => x.codigo === m.codigo)) {
+            abierto && (sel || abierto === 'nuevo') && React.createElement(KdxProducto, { key: abierto, p: sel, onMovs: () => { setRepProd(sel.codigo); setRep('producto'); setVista('reportes'); setAbierto(null); }, cuenta: sel && ini[sel.codigo], saldo: sel && saldos[sel.codigo], prods: prods, compras: compras, cats: cats, toast: toast, onClose: () => setAbierto(null), onUsar: x => setAbierto(x.codigo), onCuenta: m => { if (ajustes.some(x => x.codigo === m.codigo)) {
                     leer();
                     return;
                 } const a = ini[m.codigo], s = saldos[m.codigo] || { codigo: m.codigo, saldo: 0, valor: 0 }; const v = x => x ? Number(x.cantidad) * Number(x.costo) : 0; setSaldos({ ...saldos, [m.codigo]: { ...s, saldo: Number(s.saldo) - Number(a ? a.cantidad : 0) + Number(m.cantidad), valor: Number(s.valor) - v(a) + v(m) } }); setIni(x => ({ ...x, [m.codigo]: m })); }, onProducto: r => { setProds(l => l.some(x => x.codigo === r.codigo) ? l.map(x => x.codigo === r.codigo ? r : x) : [...l, r].sort((a, b) => a.codigo.localeCompare(b.codigo))); if (!sel)
@@ -2877,12 +2942,27 @@
             window.location.href = data.signedUrl;
     }
     // Buscador de productos para compras y salidas: si no encuentra lo escrito, ofrece los parecidos y, si no es ninguno, crear uno nuevo
-    function KdxBuscar({ prods, etiqueta, onElegir, onNuevo, dato }) {
+    // Con «suyos» (los productos del proveedor elegido) salen primero esos, y los demás aparte.
+    function KdxBuscar({ prods, etiqueta, onElegir, onNuevo, dato, suyos, prov, vende }) {
         const [q, setQ] = useState('');
+        const [todos, setTodos] = useState(false);
         const pal = norm(q).split(/\s+/).filter(Boolean);
-        const hall = pal.length ? prods.filter(p => pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''}`).includes(w))) : [];
+        const hall = pal.length ? prods.filter(p => pal.every(w => norm(`${p.codigo} ${p.nombre} ${p.marca || ''} ${kdxVehs(p).join(' ')}`).includes(w))) : [];
         const quizas = useMemo(() => pal.length && !hall.length ? kdxParecidos(q, prods) : [], [q, prods]);
-        const elegir = hall.find(p => norm(p.codigo) === norm(q).trim()) || hall[0];
+        const mios = suyos ? hall.filter(p => suyos.has(p.codigo)) : hall, ajenos = suyos ? hall.filter(p => !suyos.has(p.codigo)) : [];
+        const elegir = hall.find(p => norm(p.codigo) === norm(q).trim()) || mios[0] || ajenos[0];
+        const gama = suyos ? prods.filter(p => suyos.has(p.codigo)) : [];
+        const fila = (p, otro) => React.createElement("li", { key: p.codigo },
+            React.createElement("button", { type: "button", onClick: () => onElegir(p), "data-add": p.codigo, className: "w-full text-left p-3 min-h-[44px] flex items-center justify-between gap-3 hover:bg-slate-50" },
+                React.createElement("span", { className: "min-w-0" },
+                    React.createElement("span", { className: "block font-semibold text-sm break-words" }, p.nombre),
+                    React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                        React.createElement("span", null, p.codigo),
+                        p.marca && React.createElement("span", null, p.marca),
+                        otro && (vende[p.codigo] || []).length > 0 && React.createElement("span", null,
+                            "Proveedor: ",
+                            vende[p.codigo].join(', ')))),
+                dato && React.createElement("span", { className: "shrink-0 text-xs text-slate-600" }, dato(p))));
         return (React.createElement(React.Fragment, null,
             React.createElement(Field, { label: etiqueta },
                 React.createElement("input", { value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') {
@@ -2890,19 +2970,29 @@
                         if (elegir)
                             onElegir(elegir);
                     } }, type: "search", autoComplete: "off", placeholder: "C\u00F3digo, nombre o marca", className: inputCls, "data-t": "kdc-buscar" })),
+            !pal.length && gama.length > 0 && React.createElement("div", { className: "rounded-xl border border-slate-200" },
+                React.createElement("button", { type: "button", onClick: () => setTodos(!todos), "aria-expanded": todos, className: "w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-3 text-left text-sm font-semibold", "data-t": "kdc-gama" },
+                    React.createElement("span", { className: "min-w-0 break-words" },
+                        gama.length === 1 ? '1 producto' : `${fmt(gama.length)} productos`,
+                        " de ",
+                        prov),
+                    React.createElement(ChevronRight, { className: `w-5 h-5 shrink-0 ${todos ? '-rotate-90' : 'rotate-90'}` })),
+                todos && React.createElement("ul", { className: "max-h-72 overflow-y-auto border-t border-slate-200 divide-y divide-slate-200" }, gama.map(p => fila(p)))),
             pal.length > 0 && React.createElement("ul", { className: "rounded-xl border border-slate-200 divide-y divide-slate-200", "data-t": "kdc-hall" },
                 quizas.length > 0 && React.createElement("li", { className: "p-3 text-sm text-slate-600" }, "No hay uno escrito as\u00ED. Quiz\u00E1s es uno de estos:"),
-                (hall.length ? hall.slice(0, 8) : quizas).map(p => React.createElement("li", { key: p.codigo },
-                    React.createElement("button", { type: "button", onClick: () => onElegir(p), "data-add": p.codigo, className: "w-full text-left p-3 min-h-[44px] flex items-center justify-between gap-3 hover:bg-slate-50" },
-                        React.createElement("span", { className: "min-w-0" },
-                            React.createElement("span", { className: "block font-semibold text-sm break-words" }, p.nombre),
-                            React.createElement("span", { className: "flex gap-x-3 text-xs text-slate-600" },
-                                React.createElement("span", null, p.codigo),
-                                p.marca && React.createElement("span", null, p.marca))),
-                        dato && React.createElement("span", { className: "shrink-0 text-xs text-slate-600" }, dato(p))))),
-                hall.length > 8 && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
+                (hall.length ? mios.slice(0, 8) : quizas).map(p => fila(p, suyos && !suyos.has(p.codigo))),
+                mios.length > 8 && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
                     "Hay ",
-                    hall.length - 8,
+                    mios.length - 8,
+                    " m\u00E1s. Escriba algo m\u00E1s para encontrarlo."),
+                ajenos.length > 0 && React.createElement("li", { className: "p-3 text-sm font-semibold bg-slate-100", "data-t": "kdc-ajenos" },
+                    "No figuran con ",
+                    prov,
+                    ":"),
+                ajenos.slice(0, mios.length ? 4 : 8).map(p => fila(p, true)),
+                ajenos.length > (mios.length ? 4 : 8) && React.createElement("li", { className: "p-3 text-sm text-slate-600" },
+                    "Hay ",
+                    ajenos.length - (mios.length ? 4 : 8),
                     " m\u00E1s. Escriba algo m\u00E1s para encontrarlo."),
                 onNuevo ? React.createElement("li", null,
                     React.createElement("button", { type: "button", onClick: () => onNuevo(q.trim()), className: "w-full text-left p-3 min-h-[44px] font-semibold text-sm inline-flex items-center gap-2 hover:bg-slate-50" },
@@ -3023,7 +3113,11 @@
         const set = k => e => { const v = e.target.value; setD(x => ({ ...x, [k]: v })); };
         const pon = (cod, c) => setD(x => ({ ...x, items: x.items.map(i => i.codigo === cod ? { ...i, ...c } : i) }));
         const porCod = useMemo(() => Object.fromEntries(prods.map(p => [p.codigo, p])), [prods]);
-        const provs = useMemo(() => [...new Set([...compras.map(c => c.proveedor), ...prods.map(p => p.proveedor)].filter(Boolean))].sort(), [prods, compras]);
+        const vende = useMemo(() => kdxQuienVende(prods, compras), [prods, compras]);
+        const porProv = useMemo(() => { const m = {}; compras.forEach(c => { if (!c.anulado)
+            m[c.proveedor] = m[c.proveedor] || new Set(); }); Object.entries(vende).forEach(([c, l]) => { if (porCod[c].activo)
+            l.forEach(k => (m[k] = m[k] || new Set()).add(c)); }); return m; }, [vende]);
+        const provs = useMemo(() => Object.keys(porProv).sort((a, b) => a.localeCompare(b, 'es')), [porProv]);
         const agregar = (p, x) => { setD(y => y.items.some(i => i.codigo === p.codigo) ? y : { ...y, items: [...y.items, { codigo: p.codigo, cant: '', costo: '', tot: null, medida: '', habia: '', despues: false, ...x }] }); setErr(''); enfocar.current = p.codigo; };
         const enfocar = useRef(null);
         useEffect(() => { if (!enfocar.current)
@@ -3034,6 +3128,10 @@
         const libres = useMemo(() => prods.filter(p => p.activo && !d.items.some(i => i.codigo === p.codigo)), [prods, d.items]);
         const prov = d.proveedor.trim().replace(/\s+/g, ' ').toUpperCase(), clave = d.doc_tipo === 'sin' ? '' : kdxClave(d.doc_num);
         const totalDoc = kdxR2(d.items.reduce((s, i) => s + (kdxLinea(i).total || 0), 0)), total = kdxR2(d.items.reduce((s, i) => s + enSol(kdxLinea(i)), 0));
+        // ¿Ese proveedor vende ese producto? Solo avisa si los dos ya se conocen; se guarda si lo confirman, y desde entonces ya figura con él
+        const suyos = porProv[prov] && porProv[prov].size ? porProv[prov] : null, ajeno = i => !!suyos && (vende[i.codigo] || []).length > 0 && !vende[i.codigo].includes(prov);
+        const porConfirmar = d.items.filter(i => ajeno(i) && i.si !== prov);
+        const gemelo = prov.length > 3 && !porProv[prov] && provs.find(x => kdxProvClave(x) === kdxProvClave(prov));
         const otras = compras.filter(c => c.tipo === 'compra' && !c.anulado && (!corrige || c.id !== corrige.id));
         const igual = clave ? otras.find(c => c.doc_clave === clave && c.doc_tipo === d.doc_tipo) : null;
         const parecida = !igual && total > 0 && otras.find(c => c.proveedor === prov && c.fecha === d.fecha && Math.abs(c.total - total) < .01);
@@ -3075,6 +3173,8 @@
                     const h = ini[i.codigo] ? null : kdxNum(i.habia);
                     if (!ini[i.codigo] && h == null)
                         no('escriba cuánto había antes de esta compra. Si no había, ponga 0.');
+                    if (ajeno(i) && i.si !== prov)
+                        no(`no figura con ${prov}. Confirme que lo compró ahí, o quítelo.`);
                     if (contadoDespues(i) && !i.despues)
                         no('confirme si esta mercadería llegó después del conteo.');
                     return { codigo: i.codigo, cantidad: l.n, costo: l.u, total: l.total, medida: p.medida || i.medida, habia: h };
@@ -3134,9 +3234,13 @@
                     recuperada && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3' },
                         React.createElement("p", null, "Se recuper\u00F3 la compra que estaba llenando."),
                         React.createElement("button", { onClick: () => { setD(vacia()); setArch(null); setRecuperada(false); }, className: "min-h-[44px] underline font-semibold shrink-0" }, "Vaciar")),
-                    React.createElement(Field, { label: "Proveedor", hint: prov.length > 2 && !provs.includes(prov) ? 'Es un proveedor nuevo. Si ya compró ahí, elija el nombre de la lista.' : null },
-                        React.createElement("input", { value: d.proveedor, onChange: set('proveedor'), list: "kdx-provs", autoComplete: "off", className: inputCls + ' uppercase', "data-t": "kdc-prov" })),
-                    React.createElement("datalist", { id: "kdx-provs" }, provs.map(x => React.createElement("option", { key: x, value: x }))),
+                    React.createElement(KdxDesplegable, { etiqueta: "Proveedor", pista: prov.length > 2 && !porProv[prov] && !gemelo ? 'Es un proveedor nuevo. Si ya compró ahí, elija el nombre de la lista.' : null, valor: d.proveedor, onTexto: v => setD(x => ({ ...x, proveedor: v })), onElegir: v => setD(x => ({ ...x, proveedor: v })), opciones: provs, dato: o => porProv[o].size === 1 ? '1 producto' : `${fmt(porProv[o].size)} productos`, dt: "kdc-prov" }),
+                    gemelo && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3', "data-t": "kdc-gemelo" },
+                        React.createElement("p", null,
+                            "\u00BFEs ",
+                            gemelo,
+                            "? Ya est\u00E1 registrado con ese nombre."),
+                        React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, proveedor: gemelo })), className: "min-h-[44px] underline font-semibold shrink-0" }, "Usar ese")),
                     React.createElement("div", { className: "grid grid-cols-2 md:grid-cols-3 gap-3" },
                         React.createElement(Field, { label: "Documento" },
                             React.createElement("select", { value: d.doc_tipo, onChange: set('doc_tipo'), className: inputCls, "data-t": "kdc-tipo" }, Object.entries(KDX_DOC).map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))),
@@ -3188,6 +3292,13 @@
                                     " m\u00E1s")),
                             React.createElement("textarea", { value: pegar, onChange: e => setPegar(e.target.value), rows: 5, "aria-label": "Lista copiada de Excel", className: inputCls + ' py-2 text-sm', "data-t": "kdc-pegtxt" }),
                             React.createElement(Btn, { variant: "ghost", disabled: !pegar.trim(), onClick: pegarLista }, "Agregar a la compra")),
+                        porConfirmar.length > 1 && React.createElement("div", { className: aviso + ' flex items-center justify-between gap-3', "data-t": "kdc-porconfirmar" },
+                            React.createElement("p", null,
+                                porConfirmar.length,
+                                " productos no figuran con ",
+                                prov,
+                                "."),
+                            React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, items: x.items.map(i => ajeno(i) ? { ...i, si: prov } : i) })), className: "min-h-[44px] underline font-semibold shrink-0" }, "Confirmar todos")),
                         d.items.length > 0 && (() => {
                             const lm = d.items.some(i => porCod[i.codigo] && !porCod[i.codigo].medida), lh = d.items.some(i => !ini[i.codigo]);
                             const cols = `minmax(0,1fr) 84px 104px 112px${lm ? ' 116px' : ''}${lh ? ' 92px' : ''} 44px`;
@@ -3251,6 +3362,14 @@
                                             ", ahora ",
                                             soles(uS),
                                             ". Revise que est\u00E9 bien escrito."),
+                                        ajeno(i) && React.createElement("label", { className: aviso + ' flex items-start gap-3 cursor-pointer' },
+                                            React.createElement("input", { type: "checkbox", checked: i.si === prov, onChange: e => pon(i.codigo, { si: e.target.checked ? prov : null }), className: "w-6 h-6 shrink-0", "data-t": "kdl-ajeno" }),
+                                            React.createElement("span", null,
+                                                "No figura con ",
+                                                prov,
+                                                ". Lo vende: ",
+                                                vende[i.codigo].join(', '),
+                                                ". Confirmo que esta vez lo compr\u00E9 aqu\u00ED.")),
                                         contadoDespues(i) && React.createElement("label", { className: aviso + ' flex items-start gap-3 cursor-pointer' },
                                             React.createElement("input", { type: "checkbox", checked: i.despues, onChange: e => pon(i.codigo, { despues: e.target.checked }), className: "w-6 h-6 shrink-0", "data-t": "kdl-despues" }),
                                             React.createElement("span", null,
@@ -3260,7 +3379,7 @@
                                 }));
                         })(),
                         d.items.some(i => !ini[i.codigo]) && React.createElement("p", { className: "text-xs text-slate-600" }, "Hab\u00EDa antes: cu\u00E1nto quedaba en el almac\u00E9n antes de esta compra. Si no quedaba nada, ponga 0."),
-                        React.createElement(KdxBuscar, { key: d.items.length, etiqueta: d.items.length ? 'Agregar otro producto' : 'Agregar producto', prods: libres, onElegir: p => agregar(p), onNuevo: setNuevo })),
+                        React.createElement(KdxBuscar, { key: d.items.length, etiqueta: d.items.length ? 'Agregar otro producto' : 'Agregar producto', prods: libres, onElegir: p => agregar(p), onNuevo: setNuevo, suyos: suyos, prov: prov, vende: vende })),
                     React.createElement("div", { className: "rounded-xl bg-slate-100 p-3 flex items-center justify-between gap-3" },
                         React.createElement("div", { className: "min-w-0" },
                             React.createElement("p", { className: "font-bold" }, "Total de la compra"),
@@ -3281,7 +3400,7 @@
                         React.createElement("input", { value: d.motivo, onChange: set('motivo'), className: inputCls, "data-t": "kdc-motivo" })),
                     err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
                     React.createElement(Btn, { className: "w-full", disabled: busy, onClick: guardar }, busy ? 'Guardando…' : corrige ? 'Guardar corrección' : 'Guardar compra'))),
-            nuevo != null && React.createElement(KdxProducto, { p: null, prods: prods, cats: cats, toast: toast, inicial: { nombre: nuevo, proveedor: prov }, usar: "Agregar a la compra", onUsar: x => { setNuevo(null); agregar(x); }, onClose: () => setNuevo(null), onCuenta: () => { }, onProducto: r => { onProducto(r); setNuevo(null); agregar(r, { habia: '0' }); } })));
+            nuevo != null && React.createElement(KdxProducto, { p: null, prods: prods, cats: cats, toast: toast, inicial: { nombre: nuevo, proveedores: prov.length > 1 ? [prov] : [] }, usar: "Agregar a la compra", onUsar: x => { setNuevo(null); agregar(x); }, onClose: () => setNuevo(null), compras: compras, onCuenta: () => { }, onProducto: r => { onProducto(r); setNuevo(null); agregar(r, { habia: '0' }); } })));
     }
     function KdxVerCompra({ c, compras, prods, toast, onClose, onListo, onCorregir, onAbrir }) {
         const [modo, setModo] = useState('');
@@ -3542,6 +3661,7 @@
         const vM = d.destino === 'minaya' && db.vehicles.find(v => v.placa === d.placa);
         const unidad = d.destino === 'minaya' ? vM && { km: vM.kmActual, componentes: vM.componentes || {}, mants: db.records.filter(r => r.placa === d.placa && mantAplicado(r)) } : d.destino === 'oscar' && uO && uO.placa === d.placa ? uO : null;
         const sel = d.placa && (autos.find(a => a.placa === d.placa && a.destino === d.destino) || { placa: d.placa });
+        const autoV = auto && sel ? kdxAuto(`${sel.marca || ''} ${sel.modelo || ''}`.trim()) : '';
         const viejo = c => corrige ? corrige.items.filter(i => i.codigo === c).reduce((s, i) => s + Number(i.cantidad), 0) : 0;
         const viejoV = c => corrige ? corrige.items.filter(i => i.codigo === c).reduce((s, i) => s + Number(i.total), 0) : 0;
         // Si la fecha es anterior a un conteo, se compara con lo que había antes de ese conteo (igual que kardex_lugar en la base). «b»: el conteo que vino después de la salida que se corrige.
@@ -3724,6 +3844,12 @@
                                 React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, items: x.items.filter(y => y.codigo !== i.codigo) })), "aria-label": `Quitar ${i.codigo}`, className: "min-h-[44px] underline text-sm shrink-0" }, "Quitar")),
                             React.createElement(Field, { label: `Cantidad que sale${m ? ` (${m})` : ''}`, hint: !ini[i.codigo] ? null : lugar(i.codigo).a ? `Antes del conteo había ${kdxCant(h, m)}` : `Hay ${kdxCant(h, m)}` },
                                 React.createElement("input", { value: i.cant, onChange: e => pon(i.codigo, { cant: e.target.value }), inputMode: "decimal", className: inputCls, "data-t": "kdl-cant" })),
+                            kdxNoVa(p, autoV) && React.createElement("p", { className: aviso, "data-t": "kdl-auto" },
+                                "Este producto figura para ",
+                                kdxVehs(p).join(', '),
+                                ", no para ",
+                                autoV,
+                                ". Revise que sea el correcto."),
                             !p.medida && React.createElement(Field, { label: "Medida: c\u00F3mo se cuenta" },
                                 React.createElement("select", { value: i.medida, onChange: e => pon(i.codigo, { medida: e.target.value }), className: inputCls, "data-t": "kdl-medida" },
                                     React.createElement("option", { value: "" }, "Elegir\u2026"),
@@ -4767,6 +4893,7 @@
                 setErr(kdxError(e).replace('no se guardó', 'no se pudo leer'));
         } };
         const [due, setDue] = useState('');
+        const [veh, setVeh] = useState('');
         useEffect(() => { leer(); }, [compras, salidas, ini]);
         useEffect(() => { setTope(60); }, [ver, desde, hasta, q, des, due]);
         // De quién es cada auto: sale de su ficha. Los del Sr. Oscar se piden a su base.
@@ -4795,7 +4922,8 @@
         const lim = t => norm(t).replace(/[^a-z0-9]/g, '');
         const casa = t => !lim(q) || lim(t).includes(lim(q));
         const periodo = malRango ? '' : desde.slice(0, 7) === hasta.slice(0, 7) && desde.endsWith('-01') && hasta === fin(hasta.slice(0, 7)) ? mesTxt(desde.slice(0, 7)) : `${kdxDia(desde)} al ${kdxDia(hasta)}`;
-        const pedir = useMemo(() => kdxPorComprar(prods, ini, saldos), [prods, ini, saldos]);
+        const autosK = useMemo(() => kdxTodosAutos(prods), [prods]);
+        const pedirT = useMemo(() => kdxPorComprar(prods, ini, saldos), [prods, ini, saldos]), pedir = pedirT.filter(x => kdxFiltraAuto(x.p, veh));
         const sinContar = prods.filter(p => p.activo && !ini[p.codigo]).length, sinMin = prods.filter(p => p.activo && ini[p.codigo] && !(Number(p.minimo) > 0)).length;
         const gastos = useMemo(() => malRango ? [] : kdxGasto(salidas, desde, hasta, ver === 'oscar' ? 'oscar' : des).map(g => ({ ...g, ...auto(g.destino, g.quien) })), [salidas, desde, hasta, des, ver, fichasYa]);
         const duenos = [...new Set(gastos.map(g => g.dueno).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -4809,13 +4937,16 @@
         const estimado = pedir.reduce((a, x) => a + x.pedir * (x.costo || 0), 0), sinCosto = pedir.filter(x => x.costo == null).length;
         const provs = [...new Set(pedir.map(x => x.prov))];
         const copia = async (t) => toast(await copiar(t) ? 'Copiado. Ya puede pegarlo en WhatsApp' : 'No se pudo copiar');
-        const txtCompra = () => `*Lista de compra, ${fCorta(Date.now())}*\n` + provs.map(k => `\n*${k}*\n` + pedir.filter(x => x.prov === k).map(x => `- ${kdxCant(x.pedir, x.p.medida)}: ${x.p.nombre}${x.p.marca ? `, ${x.p.marca}` : ''} (${x.p.codigo}). Queda ${kdxCant(x.saldo, x.p.medida)}`).join('\n')).join('\n');
+        const txtCompra = () => `*Lista de compra, ${fCorta(Date.now())}*\n` + provs.map(k => `\n*${k}*\n` + pedir.filter(x => x.prov === k).map(x => `- ${kdxCant(x.pedir, x.p.medida)}: ${x.p.nombre}${x.p.marca ? `, ${x.p.marca}` : ''} (${x.p.codigo}).${kdxVehs(x.p).length && !kdxVehs(x.p).includes(KDX_UNIVERSAL) ? ` Para ${kdxVehs(x.p).join(', ')}.` : ''} Queda ${kdxCant(x.saldo, x.p.medida)}`).join('\n')).join('\n');
         const txtOscar = () => `*Cuenta del Sr. Oscar, ${periodo}*\n` + grupos.map(g => `\n*${g.quien}*: ${soles(g.total)}\n` + g.filas.map(x => `- ${kdxDia(x.s.fecha)}: ${x.s.tipo === 'retorno' ? 'volvió ' : ''}${detalle(x)}. ${x.rep < 0 ? '− ' : ''}${soles(Math.abs(x.rep))}${x.mano ? ` + mano de obra ${soles(x.mano)}` : ''}`).join('\n')).join('\n') + `\n\nRepuestos: ${soles(suma(grupos, 'rep'))}\nMano de obra: ${soles(suma(grupos, 'mano'))}\n*Total: ${soles(suma(grupos, 'total'))}*`;
         const hojaResumen = (lista, nota) => { const cd = lista.some(r => r.dif); /* la diferencia de conteos solo sale si hubo */ /* la diferencia de conteos solo sale si hubo */ return { nombre: 'Resumen', titulo: 'Resumen del almacén', nota, suma: cd ? [5, 7, 9, 11, 13, 15] : [5, 7, 9, 11, 13], cols: [{ h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Categoría', w: 22 }, { h: 'Medida', w: 11 }, { h: 'Había', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Conteo inicial', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Ingresos', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Consumo', w: 10 }, { h: 'Valor', fmt: F.sol }, ...(cd ? [{ h: 'Diferencia de conteo', w: 12 }, { h: 'Valor', fmt: F.sol }] : []), { h: 'Queda', w: 10 }, { h: 'Valor', fmt: F.sol }], filas: lista.map(r => { const x = porCod[r.codigo] || {}; return [r.codigo, x.nombre, x.categoria, x.medida, r.habia, kdxR2(r.vHabia), r.conto, kdxR2(r.vConto), r.entro, kdxR2(r.vEntro), r.salio, kdxR2(r.vSalio), ...(cd ? [r.dif, kdxR2(r.vDif)] : []), r.queda, kdxR2(r.vQueda)]; }) }; };
+        const vende = useMemo(() => kdxQuienVende(prods, compras), [prods, compras]);
         const hojas = () => {
             const nota = `Periodo: ${periodo}. Costos con IGV. Generado el ${fLarga(Date.now())}`;
             if (ver === 'comprar')
-                return [{ nombre: 'Lista de compra', titulo: 'Lista de compra', nota: `Productos en su mínimo o por debajo. Costo estimado con la última compra. Generado el ${fLarga(Date.now())}`, suma: [9], cols: [{ h: 'Proveedor', w: 24 }, { h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Marca', w: 14 }, { h: 'Medida', w: 11 }, { h: 'Hay', w: 9 }, { h: 'Mínimo', w: 9 }, { h: 'Pedir', w: 9 }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo estimado', fmt: F.sol }], filas: pedir.map(x => [x.prov, x.p.codigo, x.p.nombre, x.p.marca, x.p.medida, x.saldo, Number(x.p.minimo), x.pedir, x.costo, x.costo == null ? null : kdxR2(x.costo * x.pedir)]) }];
+                return [{ nombre: 'Lista de compra', titulo: 'Lista de compra', nota: `Productos en su mínimo o por debajo. Costo estimado con la última compra. ${veh ? `Vehículo: ${veh === '-' ? 'sin definir' : veh}. ` : ''}Generado el ${fLarga(Date.now())}`, suma: [10], cols: [{ h: 'Proveedor', w: 24 }, { h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Vehículos', w: 34 }, { h: 'Marca', w: 14 }, { h: 'Medida', w: 11 }, { h: 'Hay', w: 9 }, { h: 'Mínimo', w: 9 }, { h: 'Pedir', w: 9 }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo estimado', fmt: F.sol }], filas: pedir.map(x => [x.prov, x.p.codigo, x.p.nombre, kdxVehs(x.p).join(', '), x.p.marca, x.p.medida, x.saldo, Number(x.p.minimo), x.pedir, x.costo, x.costo == null ? null : kdxR2(x.costo * x.pedir)]) },
+                    // una fila por producto y vehículo: así el filtro del Excel muestra con un clic todo lo que lleva cada auto
+                    { nombre: 'Repuestos por vehículo', titulo: 'Repuestos de cada vehículo', nota: `Todos los productos activos. Filtre la primera columna para ver un vehículo. Generado el ${fLarga(Date.now())}`, suma: [], cols: [{ h: 'Vehículo', w: 26 }, { h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Categoría', w: 24 }, { h: 'Marca', w: 14 }, { h: 'Proveedores', w: 40 }, { h: 'Medida', w: 11 }, { h: 'Hay', w: 12 }], filas: [...autosK, ''].flatMap(v => prods.filter(p => p.activo && kdxFiltraAuto(p, veh) && (!veh || veh === '-' || v === veh) && (v ? kdxVehs(p).includes(v) : !kdxVehs(p).length)).map(p => { var _a; return [v || 'SIN DEFINIR', p.codigo, p.nombre, p.categoria, p.marca, (vende[p.codigo] || []).join(', '), p.medida, ini[p.codigo] ? Number((_a = (saldos[p.codigo] || {}).saldo) !== null && _a !== void 0 ? _a : ini[p.codigo].cantidad) : 'Sin contar']; })) }];
             if (ver === 'producto')
                 return [{ nombre: 'Kardex', titulo: `${p.codigo} ${p.nombre}`, nota: `${nota}. Medida: ${p.medida || 'por definir'}`, grupos: KDX_GRUPOS, cols: KDX_COLS_TARJETA, filas: kdxFilasTarjeta(hechos[p.codigo], desde, hasta) }];
             if (ver === 'mes')
@@ -4869,7 +5000,7 @@
             React.createElement("p", { className: "font-bold text-base sm:text-xl break-words" }, x))));
         const vacio = t => React.createElement("p", { className: "bg-white rounded-2xl border border-slate-200 p-5 text-slate-600" }, t);
         const caja = 'bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200';
-        const hay = ver === 'comprar' ? pedir.length : malRango || !movs ? 0 : ver === 'producto' ? (p ? mios.length : 0) : ver === 'mes' ? resumen.length : grupos.length;
+        const hay = ver === 'comprar' ? prods.length : malRango || !movs ? 0 : ver === 'producto' ? (p ? mios.length : 0) : ver === 'mes' ? resumen.length : grupos.length;
         const rango = (a, b) => { setDesde(a); setHasta(b); };
         const chip = (l, a, b) => React.createElement("button", { key: l, type: "button", "aria-pressed": desde === a && hasta === b, onClick: () => rango(a, b), className: `min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${desde === a && hasta === b ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l);
         return (React.createElement("div", { className: "space-y-4", "data-t": "kdx-reportes" },
@@ -4920,10 +5051,11 @@
                 React.createElement(Btn, { variant: "ghost", disabled: busy, onClick: () => bajar(false) },
                     React.createElement(Download, { className: "w-5 h-5" }),
                     busy ? 'Espere…' : 'Excel'),
-                (ver === 'comprar' || ver === 'oscar') && React.createElement(Btn, { variant: "ghost", onClick: () => copia(ver === 'comprar' ? txtCompra() : txtOscar()) },
+                (ver === 'oscar' || (ver === 'comprar' && pedir.length > 0)) && React.createElement(Btn, { variant: "ghost", onClick: () => copia(ver === 'comprar' ? txtCompra() : txtOscar()) },
                     React.createElement(Copy, { className: "w-5 h-5" }),
                     "Copiar para WhatsApp")),
             ver === 'comprar' && React.createElement(React.Fragment, null,
+                autosK.length > 0 && React.createElement(KdxElegirAuto, { valor: veh, onValor: setVeh, autos: autosK, sin: prods.some(p => p.activo && !kdxVehs(p).length) }),
                 pedir.length > 0 && cifra([['Productos por comprar', fmt(pedir.length)], ['Costo estimado', soles(estimado)]], 'grid-cols-2'),
                 provs.map(k => React.createElement("section", { key: k, className: "space-y-2", "data-prov": k },
                     React.createElement("h3", { className: "font-bold" }, k),
@@ -4936,13 +5068,16 @@
                                     x.p.marca && React.createElement("span", null, x.p.marca),
                                     React.createElement("span", null,
                                         "M\u00EDnimo ",
-                                        kdxCant(x.p.minimo, x.p.medida)))),
+                                        kdxCant(x.p.minimo, x.p.medida))),
+                                kdxVehs(x.p).length > 0 && React.createElement("span", { className: "block text-xs text-slate-600", "data-t": "kdr-veh" },
+                                    "Para ",
+                                    kdxVehs(x.p).join(', '))),
                             React.createElement("span", { className: "shrink-0 text-right text-sm" },
                                 React.createElement("b", null,
                                     "Pedir ",
                                     kdxCant(x.pedir, x.p.medida)),
                                 React.createElement("span", { className: `block text-xs ${x.saldo > 0 ? 'text-amber-900' : 'text-red-800'}` }, x.saldo > 0 ? `Queda ${kdxCant(x.saldo, x.p.medida)}` : 'No queda nada')))))))),
-                !pedir.length && vacio('Ningún producto contado llegó a su mínimo.'),
+                !pedir.length && vacio(pedirT.length ? 'Ningún producto de ese vehículo llegó a su mínimo.' : 'Ningún producto contado llegó a su mínimo.'),
                 React.createElement("div", { className: "text-sm text-slate-600 space-y-1", "data-t": "kdr-notas" },
                     pedir.length > 0 && React.createElement("p", null,
                         "Se sugiere pedir hasta el m\u00E1ximo de cada producto. El costo es el de su \u00FAltima compra",
@@ -5077,10 +5212,10 @@
                     "Repuestos al costo, con IGV. Lo que vuelve al almac\u00E9n se resta en la fecha en que volvi\u00F3.",
                     ver === 'oscar' ? ' Solo suma lo registrado como salida del almacén.' : '')) : vacio(ver === 'oscar' ? 'No hay salidas a autos del Sr. Oscar en esas fechas.' : 'No hay salidas en esas fechas.'))));
     }
-    function KdxProducto({ p, onMovs, cuenta, saldo, inicial, usar = 'Abrir', onUsar, prods, cats, toast, onClose, onCuenta, onProducto }) {
+    function KdxProducto({ p, onMovs, cuenta, saldo, inicial, usar = 'Abrir', onUsar, prods, compras = [], cats, toast, onClose, onCuenta, onProducto }) {
         const txt = v => v == null ? '' : String(Number(v));
         const sigCod = 'A' + String(Math.max(0, ...prods.map(x => Number((x.codigo.match(/^A(\d+)$/) || [])[1]) || 0)) + 1).padStart(3, '0');
-        const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedor: (x && x.proveedor) || '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
+        const de = x => ({ codigo: x ? x.codigo : sigCod, nombre: x ? x.nombre : '', categoria: x ? x.categoria : '', marca: (x && x.marca) || '', proveedores: x ? kdxProvs(x) : [], provTxt: '', vehiculos: x ? kdxVehs(x) : [], vehTxt: '', medida: (x && x.medida) || '', minimo: txt(x && x.minimo), maximo: txt(x && x.maximo), nota: (x && x.nota) || '' });
         const [f, setF] = useState(() => ({ ...de(p), ...(p ? {} : inicial) }));
         const [edit, setEdit] = useState(!p);
         const [busy, setBusy] = useState(false);
@@ -5091,6 +5226,9 @@
         const [motivo, setMotivo] = useState('');
         const [corrige, setCorrige] = useState(false);
         const [hist, setHist] = useState(null);
+        const vende = useMemo(() => p ? kdxQuienVende([p], compras)[p.codigo] : [], [p, compras]);
+        const provsK = useMemo(() => [...new Set([...prods.flatMap(kdxProvs), ...compras.filter(c => !c.anulado).map(c => c.proveedor)])].sort((a, b) => a.localeCompare(b, 'es')), [prods, compras]);
+        const autosK = useMemo(() => [...new Set([KDX_UNIVERSAL, ...[...KDX_AUTOS.map(a => a[0]), ...kdxTodosAutos(prods)].sort((a, b) => a.localeCompare(b, 'es'))])], [prods]);
         const ocupado = useRef(false);
         const uno = async (fn) => { if (ocupado.current)
             return; ocupado.current = true; setBusy(true); setErr(''); try {
@@ -5120,8 +5258,9 @@
                 throw new Error('El mínimo y el máximo deben ser números.');
             if (mi != null && ma != null && ma < mi)
                 throw new Error('El máximo no puede ser menor que el mínimo.');
+            const junta = (l, t) => { const y = kdxMayus(t); return y && !l.includes(y) ? [...l, y] : l; };
             const may = t => t.trim().replace(/\s+/g, ' ').toUpperCase() || null;
-            const fila = { nombre: may(f.nombre), categoria: f.categoria, marca: may(f.marca), proveedor: may(f.proveedor), medida: f.medida, minimo: mi, maximo: ma, nota: f.nota.trim() || null };
+            const fila = { nombre: may(f.nombre), categoria: f.categoria, marca: may(f.marca), proveedores: junta(f.proveedores, f.provTxt), vehiculos: junta(f.vehiculos, f.vehTxt), medida: f.medida, minimo: mi, maximo: ma, nota: f.nota.trim() || null };
             const { data, error } = await (p ? sb.from('kardex_productos').update(fila).eq('codigo', cod) : sb.from('kardex_productos').insert({ codigo: cod, ...fila })).select(KDX_COLS).single();
             if (error || !data)
                 throw error || new Error('No se pudo guardar.');
@@ -5157,8 +5296,8 @@
         const comprado = saldo && saldo.ult_costo != null;
         const verHist = () => uno(async () => { const { data, error } = await sb.from('kardex_historial').select('n,accion,antes,ahora,cuando,quien').eq('codigo', p.codigo).order('n', { ascending: false }).limit(50); if (error)
             throw error; setHist(data || []); });
-        const NOM = { nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', proveedor: 'Proveedor', medida: 'Medida', minimo: 'Mínimo', maximo: 'Máximo', nota: 'Nota', activo: 'Activo' };
-        const v = x => x == null || x === '' ? 'vacío' : x === true ? 'sí' : x === false ? 'no' : String(x);
+        const NOM = { nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', proveedor: 'Proveedor', proveedores: 'Proveedores', vehiculos: 'Vehículos', medida: 'Medida', minimo: 'Mínimo', maximo: 'Máximo', nota: 'Nota', activo: 'Activo' };
+        const v = x => x == null || x === '' || (Array.isArray(x) && !x.length) ? 'vacío' : Array.isArray(x) ? x.join(', ') : x === true ? 'sí' : x === false ? 'no' : String(x);
         const linea = h => { const a = h.antes || {}, n = h.ahora || {}; if (/^movimiento/.test(h.accion) && n.tipo === 'ajuste') {
             const t = `Conteo: había ${kdxCant(n.datos.contado, p.medida)}${Number(n.cantidad) ? `, ${n.cantidad < 0 ? 'faltaba' : 'sobraba'} ${kdxCant(Math.abs(n.cantidad), p.medida)}` : ', coincide'}`;
             return !h.antes ? t : n.anulado ? `Conteo anulado o corregido. Motivo: ${n.anulado.motivo || ''}` : `Diferencia recalculada. ${t}`;
@@ -5169,13 +5308,13 @@
             return h.antes ? `Anulado. ${t}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : t;
         } if (/^movimiento/.test(h.accion))
             return h.antes ? `Conteo anulado: ${kdxCant(a.cantidad, p.medida)}. Motivo: ${(n.anulado && n.anulado.motivo) || ''}` : `Conteo inicial: ${kdxCant(n.cantidad, p.medida)} a ${soles(n.costo)}`; if (!h.antes)
-            return 'Producto creado'; return Object.keys(NOM).filter(k => JSON.stringify(a[k]) !== JSON.stringify(n[k])).map(k => `${NOM[k]}: de ${v(a[k])} a ${v(n[k])}`).join('. ') || 'Sin cambios'; };
+            return 'Producto creado'; return Object.keys(NOM).filter(k => !(k === 'proveedor' && n.proveedores) && JSON.stringify(a[k]) !== JSON.stringify(n[k])).map(k => `${NOM[k]}: de ${v(a[k])} a ${v(n[k])}`).join('. ') || 'Sin cambios'; };
         const medidas = f.medida && !KDX_MEDIDAS.includes(f.medida) ? [...KDX_MEDIDAS, f.medida] : KDX_MEDIDAS;
         const pide = p && p.activo && (!cuenta || corrige);
         return (React.createElement(Sheet, { title: p ? `${p.codigo} ${p.nombre}` : 'Agregar producto', icon: HardDrive, onClose: onClose },
             React.createElement("div", { "data-t": "kdx-ficha", className: "space-y-4" },
                 p && p.nota && !edit && React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, p.nota),
-                p && !edit && React.createElement("dl", { className: "grid grid-cols-2 gap-3 text-sm" }, [['Marca', p.marca], ['Categoría', p.categoria], ['Proveedor', p.proveedor], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', comprado ? `${soles(saldo.ult_costo)}, ${kdxDia(saldo.ult_fecha)}, ${saldo.ult_proveedor}` : p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => React.createElement("div", { key: t },
+                p && !edit && React.createElement("dl", { className: "grid grid-cols-2 gap-3 text-sm" }, [['Marca', p.marca], ['Categoría', p.categoria], ['Proveedores', vende.join(', ')], ['Vehículos', kdxVehs(p).join(', ')], ['Medida', p.medida || 'Por definir'], ['Stock mínimo', p.minimo == null ? null : kdxCant(p.minimo, p.medida)], ['Última compra', comprado ? `${soles(saldo.ult_costo)}, ${kdxDia(saldo.ult_fecha)}, ${saldo.ult_proveedor}` : p.costo_ref == null ? null : soles(p.costo_ref) + (p.costo_ref_fecha ? ', ' + fCorta(p.costo_ref_fecha + 'T12:00') : '')]].map(([t, x]) => React.createElement("div", { key: t },
                     React.createElement("dt", { className: "text-xs text-slate-600" }, t),
                     React.createElement("dd", { className: "font-semibold break-words" }, x || 'Sin dato')))),
                 p && !edit && cuenta && !corrige && React.createElement("div", { className: "rounded-xl bg-emerald-50 border border-emerald-300 p-3 flex items-center justify-between gap-3" },
@@ -5244,10 +5383,13 @@
                             React.createElement("select", { value: f.medida, onChange: set('medida'), className: inputCls, "data-t": "kdx-medida" },
                                 React.createElement("option", { value: "" }, "Elegir\u2026"),
                                 medidas.map(c => React.createElement("option", { key: c }, c)))),
-                        React.createElement(Field, { label: "Marca" },
-                            React.createElement("input", { value: f.marca, onChange: set('marca'), className: inputCls + ' uppercase', "data-t": "kdx-marca" })),
-                        React.createElement(Field, { label: "Proveedor" },
-                            React.createElement("input", { value: f.proveedor, onChange: set('proveedor'), className: inputCls + ' uppercase', "data-t": "kdx-prov" })),
+                        React.createElement("div", { className: "col-span-2" },
+                            React.createElement(Field, { label: "Marca" },
+                                React.createElement("input", { value: f.marca, onChange: set('marca'), className: inputCls + ' uppercase', "data-t": "kdx-marca" }))),
+                        React.createElement("div", { className: "col-span-2" },
+                            React.createElement(KdxVarios, { etiqueta: "Proveedores", pista: "Puede poner varios. El primero es el principal.", ejemplo: "Escriba o elija", lista: f.proveedores, texto: f.provTxt, onCambio: (l, t) => setF(x => ({ ...x, proveedores: l, provTxt: t })), opciones: provsK, dt: "kdx-prov" })),
+                        React.createElement("div", { className: "col-span-2" },
+                            React.createElement(KdxVarios, { etiqueta: "Veh\u00EDculos que lo usan", ejemplo: "Escriba o elija", lista: f.vehiculos, texto: f.vehTxt, onCambio: (l, t) => setF(x => ({ ...x, vehiculos: l, vehTxt: t })), opciones: autosK, dt: "kdx-veh" })),
                         React.createElement(Field, { label: "Stock m\u00EDnimo" },
                             React.createElement("input", { value: f.minimo, onChange: set('minimo'), inputMode: "decimal", className: inputCls, "data-t": "kdx-min" })),
                         React.createElement(Field, { label: "Stock m\u00E1ximo" },
