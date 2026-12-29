@@ -10385,7 +10385,7 @@
     const plazoCorteTxt = (inicio, fin) => { const { m, dias } = plazoHasta(inicio, fin); return `${m} ${m === 1 ? 'mes' : 'meses'}${dias ? ` y ${dias} ${dias === 1 ? 'día' : 'días'}` : ''}`; };
     const conCorte = c => !!(c && c.unidad !== 'dias' && esISO(c.finCorte));
     const finDeContrato = c => { if (esVenta(c))
-        return avUltima(c.av || {}); if (conCorte(c)) {
+        return avFin(c.av || {}); if (conCorte(c)) {
         const [a, b, e] = c.finCorte.split('-').map(Number);
         return new Date(a, b - 1, e);
     } const [y, mo, dd] = String(c.inicio).split('-').map(Number); return c.unidad === 'dias' ? new Date(y, mo - 1, dd + Number(c.plazo)) : new Date(y, mo - 1 + Number(c.plazo), dd); };
@@ -10467,8 +10467,8 @@
        Mismo contrato digital (firma, huella, celular, checklist, Drive), con otro texto y otras condiciones: c.modalidad = 'venta' y c.av = {precio, inicial, cuota…}.
        Las partes se siguen llamando EL ARRENDADOR y EL ARRENDATARIO: así el PDF del servidor y la página del conductor no cambian. */
     const esVenta = x => !!x && (x.modalidad === 'venta' || !!(x.datos && x.datos.c && x.datos.c.modalidad === 'venta'));
-    const AV_FREC = [['diaria', 'Diaria'], ['semanal', 'Semanal'], ['mensual', 'Mensual']];
-    const AV_FREC_TXT = { diaria: 'diarias', semanal: 'semanales', mensual: 'mensuales' };
+    const AV_FREC = [['diaria', 'Diaria'], ['semanal', 'Semanal'], ['quincenal', 'Quincenal (cada 14 días)'], ['mensual', 'Mensual']];
+    const AV_FREC_TXT = { diaria: 'diarias', semanal: 'semanales', quincenal: 'quincenales', mensual: 'mensuales' };
     const AV_SALTA = [['no', 'Se paga todos los días'], ['dom', 'No se paga los domingos'], ['sab', 'No se paga los sábados']];
     const AV_GASTOS = [['mant', 'Mantenimiento preventivo (aceite, filtros, frenos)'], ['desg', 'Reparaciones por desgaste normal'], ['soat', 'SOAT'], ['rt', 'Revisión técnica'], ['gas', 'Certificación de gas y cilindro', 1], ['gps', 'GPS', 1], ['imp', 'Impuesto al patrimonio vehicular'], ['seg', 'Seguro contra robo o choque', 1], ['res', 'Inscribir la reserva de propiedad en SUNARP', 1], ['tra', 'Notaría y SUNARP de la transferencia final']];
     const AV_QUIEN = { arr: 'EL ARRENDADOR', con: 'EL ARRENDATARIO', mitad: 'ambas partes, por mitades' };
@@ -10482,8 +10482,8 @@
             const m = mo - 1 + n - 1;
             return new Date(y, m, Math.min(dd, new Date(y, m + 1, 0).getDate()));
         }
-        if (a.frec === 'semanal')
-            return new Date(y, mo - 1, dd + 7 * (n - 1));
+        if (a.frec === 'semanal' || a.frec === 'quincenal')
+            return new Date(y, mo - 1, dd + (a.frec === 'semanal' ? 7 : 14) * (n - 1));
         const no = a.salta === 'dom' ? 0 : a.salta === 'sab' ? 6 : -1;
         const d = new Date(y, mo - 1, dd);
         if (no < 0) {
@@ -10501,7 +10501,9 @@
         }
         return d;
     };
-    const avLimpio = a => ({ ...a, ...Object.fromEntries(['precio', 'inicial', 'cuota', 'nCuotas', 'final', 'garDias', 'transDias', 'atrasoN', 'atrasoDias', 'devDias', 'devMonto', 'devPct', 'kmSem'].map(k => [k, avN(a[k])])), salta: a.frec === 'diaria' ? a.salta : 'no', cargasTxt: a.cargas === 'si' ? String(a.cargasTxt || '').trim().toUpperCase() : '' });
+    // Último pago: con la última cuota, o una cuota después (un saldo menor que queda al final)
+    const avFin = a => avN(a.final) && a.finalCuando === 'sig' ? avUltima({ ...a, nCuotas: avN(a.nCuotas) + 1 }) : avUltima(a);
+    const avLimpio = a => ({ ...a, ...Object.fromEntries(['precio', 'inicial', 'cuota', 'nCuotas', 'final', 'garDias', 'transDias', 'atrasoN', 'atrasoDias', 'devDias', 'devMonto', 'devPct', 'kmSem'].map(k => [k, avN(a[k])])), papDias: avN(a.papDias) || 10, salta: a.frec === 'diaria' ? a.salta : 'no', cargasTxt: a.cargas === 'si' ? String(a.cargasTxt || '').trim().toUpperCase() : '' });
     const avFalta = (c, hoy) => {
         const a = c.av || {};
         const g = a.gastos || {};
@@ -10549,7 +10551,7 @@
             return 'Indique cuánto se retiene por el uso del vehículo y cada cuánto.';
         if (a.devModo === 'pct' && (a.devPct === '' || a.devPct == null || avN(a.devPct) > 100))
             return 'Indique qué porcentaje de lo pagado se retiene (de 0 a 100).';
-        if (!(avN(a.devDias) > 0))
+        if (!(a.devModo === 'pct' && avN(a.devPct) === 100) && !(avN(a.devDias) > 0))
             return 'Indique en cuántos días se devuelve lo que corresponda.';
         return '';
     };
@@ -10570,19 +10572,19 @@
             `Conste por el presente documento el contrato de arrendamiento-venta que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR (vendedor); y de otra parte don(ña) ${V('nombre')}, identificado con ${d.docTxt || 'D.N.I'} N.º ${V('dni')}, de estado civil ${V('civil')} y con domicilio en ${V('domicilio')}, con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO (comprador), en los términos siguientes:`,
             `EL ARRENDADOR es propietario del vehículo usado, marca ${U(u.marca)}, modelo ${U(u.modelo)}, año de fabricación ${U(u.anio)}, de color ${U(u.color)}, N.º de motor ${U(u.motor)}, N.º de serie ${U(u.serie)} y con placa de rodaje N.º ${U(u.placa)}, con un recorrido de ${V('km')} km a la fecha. ${a.cargas === 'si' ? `Declara que sobre el vehículo pesan únicamente las siguientes cargas: ${a.cargasTxt}. EL ARRENDADOR se obliga a levantarlas antes de la transferencia.` : 'Declara que sobre el vehículo no pesan embargos, garantías ni otras cargas.'}`,
             'EL ARRENDADOR entrega el vehículo en uso a EL ARRENDATARIO, quien se obliga a pagar las cuotas pactadas. Cuando EL ARRENDATARIO haya pagado el íntegro del precio total adquirirá la propiedad del vehículo, conforme a los artículos 1583, 1584 y 1585 del Código Civil.',
-            `El precio total del vehículo es de ${S(a.precio)}, que EL ARRENDATARIO paga así: ${a.inicial ? `una cuota inicial de ${S(a.inicial)}, a la fecha de suscripción de este documento; ` : 'sin cuota inicial; '}${a.nCuotas === 1 ? `una cuota de ${S(a.cuota)}, el ${F(a.primera)}` : `${N(a.nCuotas, 'cuota', 'cuotas')} ${AV_FREC_TXT[a.frec]} de ${S(a.cuota)} cada una, que suman ${S(saldo)}, desde el ${F(a.primera)} hasta el ${V('fin')}${a.frec === 'diaria' && a.salta !== 'no' ? `, sin contar los días ${a.salta === 'dom' ? 'domingo' : 'sábado'}, en que no se paga cuota` : ''}`}; ${a.final ? `y un pago final de ${S(a.final)}, el ${V('fin')}` : 'sin pago final adicional'}. La suma de estos pagos es igual al precio total y todos se cuentan como parte del precio. No se cobrarán intereses ni montos distintos de los escritos en este contrato.`,
+            `El precio total del vehículo es de ${S(a.precio)}, que EL ARRENDATARIO paga así: ${a.inicial ? `una cuota inicial de ${S(a.inicial)}, a la fecha de suscripción de este documento; ` : 'sin cuota inicial; '}${a.nCuotas === 1 ? `una cuota de ${S(a.cuota)}, el ${F(a.primera)}` : `${N(a.nCuotas, 'cuota', 'cuotas')} ${AV_FREC_TXT[a.frec]} de ${S(a.cuota)} cada una, que suman ${S(saldo)}, desde el ${F(a.primera)} hasta el ${fLargaMay(avUltima(a))}${a.frec === 'quincenal' ? ', una cada catorce días' : ''}${a.frec === 'diaria' && a.salta !== 'no' ? `, sin contar los días ${a.salta === 'dom' ? 'domingo' : 'sábado'}, en que no se paga cuota` : ''}`}; ${a.final ? `y un pago final de ${S(a.final)}, el ${V('fin')}` : 'sin pago final adicional'}. La suma de estos pagos es igual al precio total y todos se cuentan como parte del precio. No se cobrarán intereses ni montos distintos de los escritos en este contrato.`,
             'Los pagos se harán por transferencia o depósito bancario a la cuenta de EL ARRENDADOR, quien dará constancia de cada pago y, cuando se le pida, un estado con lo pagado y lo que falta. EL ARRENDATARIO puede adelantar pagos o pagar todo el saldo antes del plazo, sin penalidad.',
             `EL ARRENDADOR conserva la propiedad del vehículo hasta que se pague el íntegro del precio total, aunque el vehículo ya haya sido entregado. Mientras tanto, EL ARRENDATARIO no puede venderlo, darlo en garantía, subarrendarlo ni entregarlo a otra persona. ${g.res === 'na' ? 'Las partes acuerdan no inscribir por ahora la reserva de propiedad en el Registro de Propiedad Vehicular; cualquiera de ellas podrá pedirlo después y la otra se obliga a firmar lo necesario.' : `Las partes se obligan a firmar ante notario los documentos necesarios para inscribir la reserva de propiedad en el Registro de Propiedad Vehicular, a fin de que pueda oponerse a terceros. Los gastos de este trámite los asume: ${AV_QUIEN[g.res]}.`}`,
             `Pagado el íntegro del precio total, las partes firmarán el acta notarial de transferencia dentro de los ${N(a.transDias, 'día', 'días')} calendario siguientes, para su inscripción en SUNARP. Los gastos notariales y registrales los asume: ${AV_QUIEN[g.tra]}. Las papeletas, multas y tributos de cargo de EL ARRENDATARIO deberán estar pagados antes de la firma del acta.`,
             'EL ARRENDADOR entrega el vehículo con sus llaves y documentos, en el estado que consta en la checklist, las fotos y el video de entrega, que forman parte de este contrato.',
             `Durante el contrato, los gastos del vehículo se reparten así. ${gastos} Las reparaciones por mal uso o choque son de cargo de EL ARRENDATARIO.`,
             `El vehículo se usará para transporte particular y/o taxi por aplicativo. Solo puede conducirlo EL ARRENDATARIO, con licencia vigente, salvo autorización escrita de EL ARRENDADOR. No podrá salir de Lima Metropolitana y Callao sin permiso escrito. ${a.kmSem ? `No podrá exceder el recorrido de ${fmt(a.kmSem)} kilómetros semanales.` : 'No hay límite de recorrido.'} Todos los días ${V('dia')} de cada semana, en el horario de ${V('horario')}, EL ARRENDATARIO llevará el vehículo a una inspección presencial en el punto que indique EL ARRENDADOR.${g.gps === 'na' ? '' : ' EL ARRENDATARIO acepta que el vehículo tenga GPS mientras dure el contrato.'}`,
-            'Desde la entrega, EL ARRENDATARIO responde por las papeletas, multas y daños a terceros que se originen por el uso del vehículo. Pagará las papeletas en un plazo de diez días, salvo acuerdo escrito distinto.',
+            `Desde la entrega, EL ARRENDATARIO responde por las papeletas, multas y daños a terceros que se originen por el uso del vehículo. Pagará las papeletas en un plazo de ${N(a.papDias, 'día', 'días')}, salvo acuerdo escrito distinto.`,
             'Desde la entrega, EL ARRENDATARIO asume el riesgo de pérdida o deterioro del vehículo. En caso de robo, pérdida o choque avisará de inmediato a EL ARRENDADOR y hará la denuncia policial cuando corresponda. Lo que pague un seguro se aplicará primero a la reparación o al saldo pendiente, y el exceso será de EL ARRENDATARIO.',
             Number(d.garantia) > 0 ? `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR ${S(Number(d.garantia))} como garantía. La garantía no es parte del precio. Se devuelve, sin intereses, dentro de los ${N(a.garDias, 'día hábil', 'días hábiles')} siguientes a la transferencia o a la devolución del vehículo, después de descontar papeletas, daños y deudas comprobadas.` : 'EL ARRENDATARIO no entrega garantía en este contrato.',
             `Si EL ARRENDATARIO se atrasa en el pago de ${N(a.atrasoN, 'cuota', 'cuotas, seguidas o no')}, EL ARRENDADOR le pedirá por escrito que se ponga al día en ${N(a.atrasoDias, 'día', 'días')}. Si no paga en ese plazo, EL ARRENDADOR podrá dar por terminado el contrato mediante carta notarial y pedir la devolución del vehículo, dentro de lo que permite la ley.`,
             'EL ARRENDADOR también podrá terminar el contrato, mediante carta notarial, si EL ARRENDATARIO vende, empeña, subarrienda o entrega el vehículo a otra persona; retira o anula el GPS; conduce bajo efectos del alcohol o drogas; o usa el vehículo para un delito.',
-            `Si el contrato termina por incumplimiento de EL ARRENDATARIO, o porque este decide devolver el vehículo, lo devolverá de inmediato. Respecto de lo ya pagado, ${a.devModo === 'uso' ? `EL ARRENDADOR retiene ${S(a.devMonto)} por cada ${a.devCada} de uso, como compensación por el uso del vehículo, y devuelve lo que exceda` : a.devPct === 0 ? 'EL ARRENDADOR devuelve el íntegro' : `EL ARRENDADOR retiene, a título de indemnización, el ${a.devPct} % de lo pagado${a.devPct < 100 ? ' y devuelve el resto' : ''}`}${a.devModo === 'pct' && a.devPct === 100 ? '.' : ', luego de descontar daños, papeletas y deudas comprobadas.'} La devolución que corresponda se hará en un plazo de ${N(a.devDias, 'día', 'días')}. Si el incumplimiento es de EL ARRENDADOR, se aplicará lo que dispone la ley.`,
+            `Si el contrato termina por incumplimiento de EL ARRENDATARIO, o porque este decide devolver el vehículo, lo devolverá de inmediato. Respecto de lo ya pagado, ${a.devModo === 'uso' ? `EL ARRENDADOR retiene ${S(a.devMonto)} por cada ${a.devCada} de uso, como compensación por el uso del vehículo, y devuelve lo que exceda` : a.devPct === 0 ? 'EL ARRENDADOR devuelve el íntegro' : `EL ARRENDADOR retiene, a título de indemnización, el ${a.devPct} % de lo pagado${a.devPct < 100 ? ' y devuelve el resto' : ''}`}${a.devModo === 'pct' && a.devPct === 100 ? '.' : ', luego de descontar daños, papeletas y deudas comprobadas.'} ${a.devModo === 'pct' && a.devPct === 100 ? '' : `La devolución que corresponda se hará en un plazo de ${N(a.devDias, 'día', 'días')}. `}Si el incumplimiento es de EL ARRENDADOR, se aplicará lo que dispone la ley.`,
             'EL ARRENDATARIO no hará cambios al motor, al sistema de gas ni a la carrocería sin permiso escrito de EL ARRENDADOR mientras no haya pagado el precio total.',
             'Las comunicaciones se harán en los domicilios indicados al inicio de este documento. Todo cambio se avisará por escrito. En lo no previsto se aplica el Código Civil. Los conflictos se resolverán ante los jueces de Lima.',
             'Este documento contiene todo lo acordado. Cualquier cambio debe constar por escrito y estar firmado por ambas partes.',
@@ -10630,7 +10632,11 @@
                 React.createElement(Field, { label: "Fecha de la primera cuota" },
                     React.createElement("input", { type: "date", value: a.primera || '', min: c.inicio, onChange: e => pon({ primera: e.target.value }), className: inputCls })),
                 a.frec === 'diaria' && React.createElement(Field, { label: "\u00BFAlg\u00FAn d\u00EDa sin pago?" }, Sel(a.salta, x => pon({ salta: x }), AV_SALTA)),
-                N('final', 'Pago final (S/)', 'Junto con la última cuota. Vacío si no hay.')),
+                N('final', 'Pago final (S/)', 'Vacío si no hay.'),
+                avN(a.final) > 0 && React.createElement(Field, { label: "\u00BFCu\u00E1ndo se paga el pago final?" },
+                    React.createElement("select", { value: a.finalCuando || 'junto', onChange: e => pon({ finalCuando: e.target.value }), className: inputCls },
+                        React.createElement("option", { value: "junto" }, "Junto con la \u00FAltima cuota"),
+                        React.createElement("option", { value: "sig" }, "Una cuota despu\u00E9s de la \u00FAltima")))),
             listo && React.createElement("div", { "data-t": "venta-cuadre", className: `text-sm rounded-lg border p-2 ${dif ? 'bg-red-50 border-red-300 text-red-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}` },
                 React.createElement("p", null,
                     soles(avN(a.inicial)),
@@ -10652,7 +10658,7 @@
                     soles(avN(a.precio)),
                     ". As\u00ED no se puede firmar.") : React.createElement("p", { className: "font-semibold" },
                     "\u2713 Cuadra con el precio.",
-                    conFin ? ` Última cuota: ${fLargaMay(avUltima(a)).toLowerCase()}.` : ''),
+                    conFin ? ` Último pago: ${fLargaMay(avFin(a)).toLowerCase()}.` : ''),
                 avN(a.final) + dif > 0 && dif !== 0 && React.createElement("button", { type: "button", onClick: () => pon({ final: String(avN(a.final) + dif) }), className: "underline font-semibold min-h-[44px]" },
                     "Dejar ",
                     soles(avN(a.final) + dif),
@@ -10673,6 +10679,8 @@
                 Number(c.garantia) > 0 ? N('garDias', 'Días hábiles para devolverla') : React.createElement("span", null),
                 N('transDias', 'Días para firmar la transferencia', 'Desde que termina de pagar.'),
                 N('kmSem', 'Límite de km por semana', 'Vacío = sin límite.'),
+                N('papDias', 'Días para pagar una papeleta', 'Vacío = 10.'),
+                React.createElement("span", null),
                 N('atrasoN', 'Cuotas atrasadas para avisarle'),
                 N('atrasoDias', 'Días para ponerse al día')),
             c.garAnt && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
@@ -10687,8 +10695,10 @@
                     N('devMonto', 'Se retiene (S/)'),
                     React.createElement(Field, { label: "Por cada" }, Sel(a.devCada, x => pon({ devCada: x }), [['día', 'Día de uso'], ['semana', 'Semana de uso'], ['mes', 'Mes de uso']]))),
                 a.devModo === 'pct' && N('devPct', 'Porcentaje que se retiene (%)'),
-                a.devModo && N('devDias', 'Días para devolverle el resto')),
-            a.devModo === 'pct' && avN(a.devPct) > 50 && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" }, "Es un porcentaje alto: cons\u00FAltelo con el abogado, porque el conductor podr\u00EDa reclamarlo."));
+                a.devModo && !(a.devModo === 'pct' && avN(a.devPct) === 100) && N('devDias', 'Días para devolverle el resto')),
+            a.devModo === 'pct' && avN(a.devPct) > 50 && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
+                "Es un porcentaje alto: cons\u00FAltelo con el abogado, porque el conductor podr\u00EDa reclamarlo.",
+                avN(a.devPct) === 100 ? ' El Código Civil (art. 1563) permite pactar que se retengan algunas cuotas, no dice que todas.' : ''));
     }
     /* Terminó de pagar: cierra el contrato (no se borra) y deja anotada la transferencia */
     const MOTIVO_TRANSF = 'Terminó de pagar: vehículo transferido';
@@ -13654,7 +13664,7 @@
                     React.createElement(Field, { label: "Horario de inspecci\u00F3n" },
                         React.createElement("input", { value: c.horario, onChange: set('horario'), className: inputCls })),
                     React.createElement("p", { className: "text-sm text-slate-600" },
-                        esVenta(c) ? 'Última cuota: ' : 'Vence el ',
+                        esVenta(c) ? 'Último pago: ' : 'Vence el ',
                         " ",
                         React.createElement("b", null, finTxt),
                         !esVenta(c) && Number(c.renta) > 0 ? React.createElement(React.Fragment, null,
