@@ -2636,7 +2636,7 @@
             React.createElement("div", { className: "grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-2" }, [['productos', 'Productos'], ['compras', 'Compras'], ['salidas', 'Salidas'], ['reportes', 'Reportes'], ['conteo', 'Conteo']].map(([k, l]) => React.createElement("button", { key: k, "data-t": 'kdx-v-' + k, "aria-pressed": vista === k, onClick: () => setVista(k), className: `min-h-[48px] px-1 text-sm sm:text-base rounded-xl font-semibold border-2 ${vista === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
             vista === 'compras' && React.createElement(KdxCompras, { compras: compras, onAbrir: setVerC, onNueva: () => setComprar('nueva') }),
             vista === 'salidas' && React.createElement(KdxSalidas, { salidas: salidas, onAbrir: setVerS, onNueva: () => setSacar('nueva') }),
-            vista === 'reportes' && React.createElement(KdxReportes, { cierres: cierres, onCierre: setVerM, prods: prods, ini: ini, saldos: saldos, compras: compras, salidas: salidas, toast: toast, ver: rep, setVer: setRep, prod: repProd, setProd: setRepProd, onProducto: setAbierto, onCompra: setVerC, onSalida: setVerS }),
+            vista === 'reportes' && React.createElement(KdxReportes, { db: db, cierres: cierres, onCierre: setVerM, prods: prods, ini: ini, saldos: saldos, compras: compras, salidas: salidas, toast: toast, ver: rep, setVer: setRep, prod: repProd, setProd: setRepProd, onProducto: setAbierto, onCompra: setVerC, onSalida: setVerS }),
             vista === 'conteo' && React.createElement(KdxConteos, { conteos: conteos, prods: prods, ini: ini, saldos: saldos, salidas: salidas, ajustes: ajustes, toast: toast, onAbrir: setVerK, onListo: leer }),
             vista === 'productos' && React.createElement(React.Fragment, null,
                 React.createElement("section", { className: "grid grid-cols-3 gap-2", "data-t": "kdx-resumen" }, [['Productos', fmt(act.length)], ['Contados', `${fmt(cont.length)} de ${fmt(act.length)}`], ['Valor del almacén', soles(valor)]].map(([t, v]) => React.createElement("div", { key: t, className: "bg-white rounded-2xl border border-slate-200 p-3" },
@@ -3298,6 +3298,7 @@
     /* Kardex, paso 3 (28 dic 2026): salidas del almacén. Se guardan solo con funciones de la base (kardex_salida_guardar, kardex_retornar, kardex_salida_anular).
        Una salida a una placa crea sola su mantenimiento. Autos del Sr. Minaya: en la misma operación. Autos del Sr. Oscar: la función de servidor «kardex-taller» de su base lee la salida guardada y lo registra allá. */
     const KDX_BORRADOR_S = 'kdx_borrador_salida';
+    const KDX_DEST_XLS = d => d === 'venta' ? 'Venta a otra persona' : d === 'taller' ? 'Uso del taller' : 'Vehículo';
     const KDX_DESTINO = { minaya: 'Auto del Sr. Minaya', oscar: 'Auto del Sr. Oscar', venta: 'Venta a otra persona', taller: 'Uso del taller' };
     const kdxPorEnviar = s => s.tipo === 'salida' && s.destino === 'oscar' && Number((s.enviado && s.enviado.version) || 0) < Number(s.version);
     const KDX_CAT_MANT = { 'FRENOS': 'Frenos', 'LLANTAS': 'Llantas', 'CAJA': 'Transmisión/Embrague', 'EMBRAGUE': 'Transmisión/Embrague', 'GAS': 'Sistema de gas (GNV/GLP)', 'ELECTRICO': 'Sistema Eléctrico', 'ARRANCADOR': 'Sistema Eléctrico', 'FOCOS': 'Sistema Eléctrico', 'FAROS Y ACCESORIOS': 'Sistema Eléctrico', 'AMORTIGUADORES DELANTEROS': 'Suspensión/Dirección', 'AMORTIGUADORES POSTERIOR': 'Suspensión/Dirección', 'RESORTE': 'Suspensión/Dirección', 'RODAJE DELANTERO': 'Suspensión/Dirección', 'RODAJE POSTERIOR': 'Suspensión/Dirección', 'SUSPENSION Y DIRECCION': 'Suspensión/Dirección', 'TRAPECIO': 'Suspensión/Dirección', 'ACCESORIO': 'Documentos/Carrocería/Auxilio', 'OTROS': 'Documentos/Carrocería/Auxilio' };
@@ -3829,7 +3830,7 @@
     }
     /* Kardex, paso 4 (28 dic 2026): avisos y reportes. Solo lee: todo sale de los mismos movimientos, compras y salidas; lo anulado no cuenta.
        Cada movimiento lleva la fecha de su documento (no el día en que se anotó). Lo que vuelve al almacén resta en la fecha en que volvió. */
-    const KDX_REPS = [['comprar', 'Lista de compra'], ['producto', 'Movimientos de un producto'], ['mes', 'Resumen del almacén'], ['placa', 'Gasto por placa'], ['oscar', 'Cuenta del Sr. Oscar']];
+    const KDX_REPS = [['comprar', 'Lista de compra'], ['producto', 'Kardex de un producto'], ['mes', 'Resumen del almacén'], ['placa', 'Gasto por placa'], ['oscar', 'Cuenta del Sr. Oscar']];
     const kdxR2 = n => Math.round(n * 100) / 100;
     const kdxR3 = n => Math.round(n * 1000) / 1000;
     // Lo contado que llegó a su mínimo. Se pide hasta el máximo, en enteros. Sin mínimo (o mínimo 0) no hay aviso.
@@ -3883,14 +3884,105 @@
         });
         return Object.values(g).map(x => ({ ...x, total: kdxR2(x.rep + x.mano) })).sort((a, b) => b.total - a.total || a.quien.localeCompare(b.quien));
     }
+    // Kardex promedio ponderado de un producto entre dos fechas. Ingresos: lo que aumenta el almacén. Consumo: lo que lo baja. Saldo: cantidad, costo promedio y valor.
+    function kdxTarjeta(l, desde, hasta) {
+        let s = 0, v = 0, previo = null;
+        const filas = [];
+        (l || []).forEach(m => { s = kdxR3(s + m.cant); v += m.valor; const x = { ...m, s, v, prom: s > 0 ? v / s : null }; if (m.f < desde)
+            previo = x;
+        else if (m.f <= hasta)
+            filas.push(x); });
+        return { previo, filas, ahora: { s, v, prom: s > 0 ? v / s : null } };
+    }
+    const KDX_COLS_TARJETA = [{ h: 'Fecha', w: 13, fmt: F.fecha }, { h: 'Detalle', w: 44 }, { h: 'Cantidad' }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo total', fmt: F.sol }, { h: 'Cantidad' }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo total', fmt: F.sol }, { h: 'Cantidad' }, { h: 'Costo promedio', fmt: F.sol }, { h: 'Valor', fmt: F.sol }];
+    const KDX_GRUPOS = [['', 1, 2], ['INGRESOS', 3, 5], ['CONSUMO', 6, 8], ['SALDO', 9, 11]];
+    function kdxFilasTarjeta(l, desde, hasta) {
+        const { previo, filas } = kdxTarjeta(l, desde, hasta);
+        const fin = x => [x.s, x.prom == null ? null : kdxUn4(x.prom), kdxR2(x.v)];
+        return [...(previo ? [[xdia(desde), 'Saldo anterior', null, null, null, null, null, null, ...fin(previo)]] : []), ...filas.map(m => { const c = m.cant || m.ini ? [Math.abs(m.cant), m.cant ? kdxUn4(m.valor / m.cant) : null, kdxR2(Math.abs(m.valor))] : [null, null, null], no = [null, null, null]; return [xdia(m.f), m.que, ...(m.cant < 0 ? [...no, ...c] : [...c, ...no]), ...fin(m)]; })];
+    }
+    // Hoja «Consulta»: se escribe un código o parte del nombre en el recuadro amarillo y sale su kardex. Los datos van en una hoja oculta.
+    function kdxHojaConsulta(wb, { prods, hechos, desde, hasta, nota, elegido }) {
+        const ws = wb.addWorksheet('Consulta', { views: [{ state: 'frozen', ySplit: 10 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } }), dt = wb.addWorksheet('Datos', { state: 'hidden' });
+        const D = 'Datos!', C = 'Consulta!$B$4';
+        const pinta = c => { c.font = { bold: true, color: { argb: XC.oro } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; };
+        const borde = { style: 'thin', color: { argb: XC.borde } };
+        const l = prods.filter(p => p.activo || hechos[p.codigo]);
+        const tarj = Object.fromEntries(l.map(p => [p.codigo, kdxFilasTarjeta(hechos[p.codigo], desde, hasta)]));
+        let k = 1, max = 1;
+        l.forEach(p => { tarj[p.codigo].forEach((f, i) => { dt.getCell(k, 1).value = `${p.codigo}|${i + 1}`; f.forEach((x, j) => { if (x != null)
+            dt.getCell(k, j + 2).value = x; }); k++; }); max = Math.max(max, tarj[p.codigo].length); });
+        const ini = l.find(p => p.codigo === elegido) || l.find(p => tarj[p.codigo].length) || l[0], texto = p => `${p.codigo} ${p.nombre}${p.marca ? ' ' + p.marca : ''}`;
+        const pos = l.indexOf(ini) + 2, n = l.length + 1;
+        dt.getCell('S1').value = 0;
+        let van = 0;
+        const hall = l.filter(p => texto(p).includes(ini.codigo));
+        l.forEach((p, i) => { const r = i + 2; if (hall.includes(p))
+            van++; dt.getCell('N' + r).value = texto(p); dt.getCell('O' + r).value = p.codigo; dt.getCell('P' + r).value = p.nombre; dt.getCell('Q' + r).value = p.marca || 'Sin marca'; dt.getCell('R' + r).value = p.medida || 'Por definir'; dt.getCell('S' + r).value = { formula: `S${r - 1}+IF(ISNUMBER(SEARCH(SUBSTITUTE(TRIM(${C})," ","*"),N${r})),1,0)`, result: van }; });
+        dt.getCell('U1').value = { formula: `IF(TRIM(${C})="",0,IFERROR(MATCH(TRIM(${C}),O1:O${n},0),IFERROR(MATCH(TRIM(${C}),N1:N${n},0),IFERROR(MATCH(1,S1:S${n},0),0))))`, result: pos };
+        dt.getCell('U2').value = { formula: `IF(U1=0,"",INDEX(O1:O${n},U1))`, result: ini.codigo };
+        ws.columns = [...KDX_COLS_TARJETA.map((c, i) => ({ width: i === 1 ? 46 : 15 })), { width: 3 }, { width: 60 }];
+        ws.mergeCells('A1:K1');
+        ws.mergeCells('A2:K2');
+        ws.mergeCells('B4:F4');
+        ws.mergeCells('B5:F5');
+        ws.mergeCells('B6:F6');
+        ws.getCell('A1').value = 'PAJOR SAC. Kardex por producto';
+        pinta(ws.getCell('A1'));
+        ws.getCell('A1').alignment = { vertical: 'middle' };
+        ws.getRow(1).height = 28;
+        ws.getCell('A2').value = nota;
+        ws.getCell('A2').font = { italic: true, size: 10 };
+        const rot = (c, x) => { ws.getCell(c).value = x; ws.getCell(c).font = { bold: true }; };
+        rot('A4', 'Buscar');
+        const b = ws.getCell('B4');
+        b.value = ini.codigo;
+        b.font = { bold: true, size: 14 };
+        b.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2B3' } };
+        b.border = { top: borde, bottom: borde, left: borde, right: borde };
+        b.alignment = { vertical: 'middle' };
+        ws.getRow(4).height = 26;
+        b.dataValidation = { type: 'list', allowBlank: true, showErrorMessage: false, showInputMessage: true, promptTitle: 'Buscar producto', prompt: 'Escriba el código o parte del nombre, o elija de la lista.', formulae: [`${D}$N$2:$N$${n}`] };
+        ws.getCell('B5').value = { formula: `IF(${D}U1=0,"No hay ningún producto con ese texto",IF(${D}S${n}>1,"Hay "&${D}S${n}&" parecidos: están a la derecha. Para ver otro, escriba su código",""))`, result: van > 1 ? `Hay ${van} parecidos: están a la derecha. Para ver otro, escriba su código` : '' };
+        ws.getCell('B5').font = { italic: true, size: 10 };
+        rot('A6', 'Producto');
+        ws.getCell('B6').value = { formula: `IF(${D}U1=0,"",${D}U2&"  "&INDEX(${D}P1:P${n},${D}U1)&"  "&INDEX(${D}Q1:Q${n},${D}U1))`, result: `${ini.codigo}  ${ini.nombre}  ${ini.marca || 'Sin marca'}` };
+        ws.getCell('B6').font = { bold: true };
+        rot('A7', 'Medida');
+        ws.getCell('B7').value = { formula: `IF(${D}U1=0,"",INDEX(${D}R1:R${n},${D}U1))`, result: ini.medida || 'Por definir' };
+        const T = tarj[ini.codigo], ult = T[T.length - 1];
+        dt.getCell('U3').value = { formula: `IF(U1=0,0,COUNTIF(A1:A${Math.max(k - 1, 1)},U2&"|*"))`, result: T.length };
+        [['H', 'Queda', 8], ['I', 'Costo promedio', 9], ['J', 'Valor', 10]].forEach(([c, h, i]) => { var _a; ws.getCell(c + 6).value = h; pinta(ws.getCell(c + 6)); ws.getCell(c + 6).alignment = { horizontal: 'center' }; const L = 'BCDEFGHIJKL'[i], x = ws.getCell(c + 7), m = `INDEX(${D}$${L}:$${L},MATCH(${D}$U$2&"|"&${D}$U$3,${D}$A:$A,0))`; x.value = { formula: `IFERROR(IF(${m}="","",${m}),"Sin contar")`, result: ult ? (_a = ult[i]) !== null && _a !== void 0 ? _a : '' : 'Sin contar' }; if (i > 8)
+            x.numFmt = F.sol; x.font = { bold: true, size: 13 }; x.alignment = { horizontal: 'center' }; });
+        KDX_GRUPOS.forEach(([txt, a, z]) => { for (let i = a; i <= z; i++)
+            pinta(ws.getCell(9, i)); ws.mergeCells(9, a, 9, z); ws.getCell(9, a).value = txt || null; ws.getCell(9, a).alignment = { horizontal: 'center' }; });
+        KDX_COLS_TARJETA.forEach((c, i) => { const x = ws.getCell(10, i + 1); x.value = c.h; pinta(x); x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+        ws.getCell('M10').value = 'Productos parecidos';
+        pinta(ws.getCell('M10'));
+        for (let i = 1; i <= max; i++) {
+            const w = `${D}$W$${i}`;
+            dt.getCell('W' + i).value = { formula: `IFERROR(MATCH($U$2&"|${i}",$A:$A,0),0)`, result: T[i - 1] ? l.slice(0, l.indexOf(ini)).reduce((s, p) => s + tarj[p.codigo].length, 0) + i : 0 };
+            KDX_COLS_TARJETA.forEach((c, j) => { const L = 'BCDEFGHIJKL'[j], x = ws.getCell(10 + i, j + 1), v = T[i - 1] && T[i - 1][j]; x.value = { formula: `IF(${w}=0,"",IF(INDEX(${D}$${L}:$${L},${w})="","",INDEX(${D}$${L}:$${L},${w})))`, result: v == null ? '' : v }; if (c.fmt)
+                x.numFmt = c.fmt; x.border = { bottom: borde }; x.alignment = { vertical: 'top', wrapText: j === 1, horizontal: j > 1 ? 'right' : 'left' }; });
+        }
+        for (let i = 1; i <= 25; i++)
+            ws.getCell('M' + (10 + i)).value = { formula: `IFERROR(INDEX(${D}$N$1:$N$${n},MATCH(${i},${D}$S$1:$S$${n},0)),"")`, result: hall[i - 1] ? texto(hall[i - 1]) : '' };
+        wb.calcProperties = { fullCalcOnLoad: true };
+    }
+    const fmt3 = n => Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 });
+    const kdxMayus = t => String(t || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    function useAncho(px) { const q = `(min-width:${px}px)`; const [si, setSi] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q), f = () => setSi(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []); return si; }
     async function kdxExcel(hojas) {
         const ExcelJS = await cargarExcelJS();
         const wb = new ExcelJS.Workbook();
         wb.creator = 'Pajor SAC';
-        hojas.forEach(({ nombre, titulo, nota, cols, filas, suma = [] }) => {
-            const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 3 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+        hojas.forEach(({ nombre, titulo, nota, cols, filas, suma = [], grupos, arma }) => {
+            if (arma)
+                return arma(wb);
+            const H = grupos ? 4 : 3; // fila de los títulos
+            const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: H }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
             const n = cols.length;
-            ws.columns = cols.map(c => ({ width: c.w || 14 }));
+            ws.columns = cols.map(c => ({ width: Math.max(c.w || 14, ...c.h.split(' ').map(x => x.length + 5)) })); // sitio para la flecha del filtro
             const pinta = c => { c.font = { bold: true, color: { argb: XC.oro } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XC.negro } }; };
             ws.mergeCells(1, 1, 1, n);
             ws.mergeCells(2, 1, 2, n);
@@ -3900,19 +3992,24 @@
             ws.getCell(1, 1).alignment = { vertical: 'middle' };
             ws.getCell(2, 1).value = nota;
             ws.getCell(2, 1).font = { italic: true, size: 10 };
-            cols.forEach((c, i) => { const x = ws.getCell(3, i + 1); x.value = c.h; pinta(x); x.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; });
-            filas.forEach((f, r) => cols.forEach((c, i) => { const x = ws.getCell(4 + r, i + 1); x.value = f[i] == null || f[i] === '' ? null : f[i]; if (c.fmt)
+            (grupos || []).forEach(([txt, a, b]) => { for (let i = a; i <= b; i++)
+                pinta(ws.getCell(3, i)); if (b > a)
+                ws.mergeCells(3, a, 3, b); const x = ws.getCell(3, a); x.value = txt || null; x.alignment = { horizontal: 'center' }; });
+            cols.forEach((c, i) => { const x = ws.getCell(H, i + 1); x.value = c.h; pinta(x); x.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; });
+            ws.getRow(H).height = 34;
+            filas.forEach((f, r) => cols.forEach((c, i) => { const x = ws.getCell(H + 1 + r, i + 1); x.value = f[i] == null || f[i] === '' ? null : f[i]; if (c.fmt)
                 x.numFmt = c.fmt; x.alignment = { vertical: 'top', wrapText: true }; x.border = { bottom: { style: 'thin', color: { argb: XC.borde } } }; }));
             if (filas.length) {
-                ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + filas.length, column: n } };
-                const r = 4 + filas.length;
+                ws.autoFilter = { from: { row: H, column: 1 }, to: { row: H + filas.length, column: n } };
+                const r = H + 1 + filas.length;
                 for (let i = 1; i <= n; i++)
                     pinta(ws.getCell(r, i));
                 ws.getCell(r, 1).value = suma.length ? 'TOTAL' : null;
-                suma.forEach(i => { const L = ws.getColumn(i + 1).letter, x = ws.getCell(r, i + 1); x.value = { formula: `SUBTOTAL(9,${L}4:${L}${r - 1})`, result: kdxR2(filas.reduce((s, f) => s + (Number(f[i]) || 0), 0)) }; x.numFmt = F.sol; });
+                suma.forEach(i => { const L = ws.getColumn(i + 1).letter, x = ws.getCell(r, i + 1); x.value = { formula: `SUBTOTAL(9,${L}${H + 1}:${L}${r - 1})`, result: kdxR2(filas.reduce((s, f) => s + (Number(f[i]) || 0), 0)) }; if (cols[i].fmt)
+                    x.numFmt = cols[i].fmt; });
             }
             else
-                ws.getCell(4, 1).value = 'Sin datos en este periodo';
+                ws.getCell(H + 1, 1).value = 'Sin datos en este periodo';
         });
         return wb.xlsx.writeBuffer();
     }
@@ -4492,7 +4589,7 @@
                         React.createElement("button", { onClick: () => va('acomp'), className: enlace }, "Cambiar qui\u00E9n acompa\u00F1\u00F3")),
                     React.createElement("button", { onClick: () => va('anular'), className: enlace }, "Anular conteo")))));
     }
-    function KdxReportes({ cierres, onCierre, prods, ini, saldos, compras, salidas, toast, ver, setVer, prod, setProd, onProducto, onCompra, onSalida }) {
+    function KdxReportes({ db, cierres, onCierre, prods, ini, saldos, compras, salidas, toast, ver, setVer, prod, setProd, onProducto, onCompra, onSalida }) {
         const hoy = dayKey(Date.now()), mes = monthKey(Date.now()), ant = mesPrevio(mes);
         const fin = m => dayKey(new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0, 12));
         const [desde, setDesde] = useState(mes + '-01');
@@ -4513,8 +4610,28 @@
             if (t === turno.current)
                 setErr(kdxError(e).replace('no se guardó', 'no se pudo leer'));
         } };
+        const [due, setDue] = useState('');
         useEffect(() => { leer(); }, [compras, salidas, ini]);
-        useEffect(() => { setTope(60); }, [ver, desde, hasta, q, des]);
+        useEffect(() => { setTope(60); }, [ver, desde, hasta, q, des, due]);
+        // De quién es cada auto: sale de su ficha. Los del Sr. Oscar se piden a su base.
+        const [autosO, setAutosO] = useState(null);
+        const [errO, setErrO] = useState('');
+        const ancho = useAncho(900);
+        const pideO = async () => { setErrO(''); try {
+            const j = await kdxTaller({ accion: 'placas' });
+            const l = j.todas || j.placas || [];
+            setAutosO(l);
+            return l;
+        }
+        catch (e) {
+            setErrO('No se pudo leer de quién son los autos del Sr. Oscar.');
+            return null;
+        } };
+        useEffect(() => { if ((ver === 'placa' || ver === 'oscar') && !autosO)
+            pideO(); }, [ver]);
+        const fichas = o => Object.fromEntries([...((db && db.vehicles) || []).map(x => ['minaya' + x.placa, x]), ...(o || []).map(x => ['oscar' + x.placa, x])]);
+        const fichasYa = useMemo(() => fichas(autosO), [db, autosO]);
+        const auto = (destino, placa, f = fichasYa) => { const x = f[destino + placa] || {}; return { vehiculo: kdxMayus(`${x.marca || ''} ${x.modelo || ''}`), dueno: ['minaya', 'oscar'].includes(destino) ? kdxMayus(x.propietario) || 'SIN PROPIETARIO' : '' }; };
         const porCod = useMemo(() => Object.fromEntries(prods.map(p => [p.codigo, p])), [prods]);
         const hechos = useMemo(() => movs ? kdxPorProducto(movs, compras, salidas) : {}, [movs, compras, salidas]);
         const malRango = !desde || !hasta || desde > hasta;
@@ -4524,37 +4641,64 @@
         const periodo = malRango ? '' : desde.slice(0, 7) === hasta.slice(0, 7) && desde.endsWith('-01') && hasta === fin(hasta.slice(0, 7)) ? mesTxt(desde.slice(0, 7)) : `${kdxDia(desde)} al ${kdxDia(hasta)}`;
         const pedir = useMemo(() => kdxPorComprar(prods, ini, saldos), [prods, ini, saldos]);
         const sinContar = prods.filter(p => p.activo && !ini[p.codigo]).length, sinMin = prods.filter(p => p.activo && ini[p.codigo] && !(Number(p.minimo) > 0)).length;
-        const grupos = useMemo(() => malRango ? [] : kdxGasto(salidas, desde, hasta, ver === 'oscar' ? 'oscar' : des), [salidas, desde, hasta, des, ver]).filter(g => casa(g.quien));
+        const gastos = useMemo(() => malRango ? [] : kdxGasto(salidas, desde, hasta, ver === 'oscar' ? 'oscar' : des).map(g => ({ ...g, ...auto(g.destino, g.quien) })), [salidas, desde, hasta, des, ver, fichasYa]);
+        const duenos = [...new Set(gastos.map(g => g.dueno).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        const elDue = duenos.includes(due) ? due : '';
+        const grupos = gastos.filter(g => (!elDue || g.dueno === elDue) && casa(g.quien));
         const suma = (l, k) => kdxR2(l.reduce((s, x) => s + x[k], 0));
         const resumen = useMemo(() => malRango ? [] : kdxResumen(hechos, desde, hasta), [hechos, desde, hasta]).filter(r => casa(`${r.codigo} ${(porCod[r.codigo] || {}).nombre} ${(porCod[r.codigo] || {}).marca || ''}`));
         const p = porCod[prod];
-        let s = 0, v = 0;
-        const todos = (hechos[prod] || []).map(m => { s = kdxR3(s + m.cant); v += m.valor; return { ...m, s, v }; });
-        const mios = malRango ? [] : todos.filter(m => m.f >= desde && m.f <= hasta);
-        const previo = malRango ? null : todos.filter(m => m.f < desde).pop();
+        const tar = kdxTarjeta(hechos[prod], desde, hasta), mios = malRango ? [] : tar.filas, previo = malRango ? null : tar.previo;
         const detalle = x => !x.s.items.length ? (x.s.mant && x.s.mant.trabajo) || 'Mano de obra' : x.s.items.map(i => `${kdxCant(i.cantidad, (porCod[i.codigo] || {}).medida)} ${(porCod[i.codigo] || {}).nombre || i.codigo}`).join(', ');
         const estimado = pedir.reduce((a, x) => a + x.pedir * (x.costo || 0), 0), sinCosto = pedir.filter(x => x.costo == null).length;
         const provs = [...new Set(pedir.map(x => x.prov))];
         const copia = async (t) => toast(await copiar(t) ? 'Copiado. Ya puede pegarlo en WhatsApp' : 'No se pudo copiar');
         const txtCompra = () => `*Lista de compra, ${fCorta(Date.now())}*\n` + provs.map(k => `\n*${k}*\n` + pedir.filter(x => x.prov === k).map(x => `- ${kdxCant(x.pedir, x.p.medida)}: ${x.p.nombre}${x.p.marca ? `, ${x.p.marca}` : ''} (${x.p.codigo}). Queda ${kdxCant(x.saldo, x.p.medida)}`).join('\n')).join('\n');
         const txtOscar = () => `*Cuenta del Sr. Oscar, ${periodo}*\n` + grupos.map(g => `\n*${g.quien}*: ${soles(g.total)}\n` + g.filas.map(x => `- ${kdxDia(x.s.fecha)}: ${x.s.tipo === 'retorno' ? 'volvió ' : ''}${detalle(x)}. ${x.rep < 0 ? '− ' : ''}${soles(Math.abs(x.rep))}${x.mano ? ` + mano de obra ${soles(x.mano)}` : ''}`).join('\n')).join('\n') + `\n\nRepuestos: ${soles(suma(grupos, 'rep'))}\nMano de obra: ${soles(suma(grupos, 'mano'))}\n*Total: ${soles(suma(grupos, 'total'))}*`;
+        const hojaResumen = (lista, nota) => { const cd = lista.some(r => r.dif); /* la diferencia de conteos solo sale si hubo */ /* la diferencia de conteos solo sale si hubo */ return { nombre: 'Resumen', titulo: 'Resumen del almacén', nota, suma: cd ? [5, 7, 9, 11, 13, 15] : [5, 7, 9, 11, 13], cols: [{ h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Categoría', w: 22 }, { h: 'Medida', w: 11 }, { h: 'Había', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Conteo inicial', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Ingresos', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Consumo', w: 10 }, { h: 'Valor', fmt: F.sol }, ...(cd ? [{ h: 'Diferencia de conteo', w: 12 }, { h: 'Valor', fmt: F.sol }] : []), { h: 'Queda', w: 10 }, { h: 'Valor', fmt: F.sol }], filas: lista.map(r => { const x = porCod[r.codigo] || {}; return [r.codigo, x.nombre, x.categoria, x.medida, r.habia, kdxR2(r.vHabia), r.conto, kdxR2(r.vConto), r.entro, kdxR2(r.vEntro), r.salio, kdxR2(r.vSalio), ...(cd ? [r.dif, kdxR2(r.vDif)] : []), r.queda, kdxR2(r.vQueda)]; }) }; };
         const hojas = () => {
             const nota = `Periodo: ${periodo}. Costos con IGV. Generado el ${fLarga(Date.now())}`;
             if (ver === 'comprar')
                 return [{ nombre: 'Lista de compra', titulo: 'Lista de compra', nota: `Productos en su mínimo o por debajo. Costo estimado con la última compra. Generado el ${fLarga(Date.now())}`, suma: [9], cols: [{ h: 'Proveedor', w: 24 }, { h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Marca', w: 14 }, { h: 'Medida', w: 11 }, { h: 'Hay', w: 9 }, { h: 'Mínimo', w: 9 }, { h: 'Pedir', w: 9 }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo estimado', fmt: F.sol }], filas: pedir.map(x => [x.prov, x.p.codigo, x.p.nombre, x.p.marca, x.p.medida, x.saldo, Number(x.p.minimo), x.pedir, x.costo, x.costo == null ? null : kdxR2(x.costo * x.pedir)]) }];
             if (ver === 'producto')
-                return [{ nombre: 'Movimientos', titulo: `${p.codigo} ${p.nombre}`, nota: `${nota}. Medida: ${p.medida || 'por definir'}`, cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Movimiento', w: 44 }, { h: 'Entra', w: 10 }, { h: 'Sale', w: 10 }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Valor', fmt: F.sol }, { h: 'Saldo', w: 10 }, { h: 'Valor del saldo', fmt: F.sol }], filas: [...(previo ? [[xdia(desde), 'Saldo anterior', null, null, null, null, previo.s, kdxR2(previo.v)]] : []), ...mios.map(m => [xdia(m.f), m.que, m.cant >= 0 ? m.cant : null, m.cant < 0 ? -m.cant : null, m.cant ? kdxUn4(m.valor / m.cant) : null, kdxR2(m.valor), m.s, kdxR2(m.v)])] }];
-            const cd = resumen.some(r => r.dif); // la diferencia de conteos solo sale si hubo
+                return [{ nombre: 'Kardex', titulo: `${p.codigo} ${p.nombre}`, nota: `${nota}. Medida: ${p.medida || 'por definir'}`, grupos: KDX_GRUPOS, cols: KDX_COLS_TARJETA, filas: kdxFilasTarjeta(hechos[p.codigo], desde, hasta) }];
             if (ver === 'mes')
-                return [{ nombre: 'Resumen', titulo: 'Resumen del almacén', nota, suma: cd ? [5, 7, 9, 11, 13, 15] : [5, 7, 9, 11, 13], cols: [{ h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Categoría', w: 22 }, { h: 'Medida', w: 11 }, { h: 'Había', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Conteo inicial', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Entró', w: 10 }, { h: 'Valor', fmt: F.sol }, { h: 'Salió', w: 10 }, { h: 'Valor', fmt: F.sol }, ...(cd ? [{ h: 'Diferencia de conteo', w: 12 }, { h: 'Valor', fmt: F.sol }] : []), { h: 'Queda', w: 10 }, { h: 'Valor', fmt: F.sol }], filas: resumen.map(r => { const x = porCod[r.codigo] || {}; return [r.codigo, x.nombre, x.categoria, x.medida, r.habia, kdxR2(r.vHabia), r.conto, kdxR2(r.vConto), r.entro, kdxR2(r.vEntro), r.salio, kdxR2(r.vSalio), ...(cd ? [r.dif, kdxR2(r.vDif)] : []), r.queda, kdxR2(r.vQueda)]; }) }];
+                return [hojaResumen(resumen, nota)];
             const tit = ver === 'oscar' ? 'Cuenta del Sr. Oscar' : 'Gasto por placa';
-            return [{ nombre: 'Por placa', titulo: tit, nota, suma: [2, 3, 4], cols: [{ h: 'Placa o persona', w: 26 }, { h: 'Destino', w: 24 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: grupos.map(g => [g.quien, KDX_DESTINO[g.destino], g.rep, g.mano, g.total]) },
-                { nombre: 'Detalle', titulo: `${tit}, detalle`, nota, suma: [5, 6, 7], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Placa o persona', w: 22 }, { h: 'Salida', w: 9 }, { h: 'Movimiento', w: 16 }, { h: 'Productos', w: 60 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: grupos.flatMap(g => g.filas.map(x => [xdia(x.s.fecha), g.quien, x.s.n, x.s.tipo === 'retorno' ? 'Volvió' : 'Salida', detalle(x), x.rep, x.mano, x.total])) }];
+            return [{ nombre: 'Por placa', titulo: tit, nota, suma: [4, 5, 6], cols: [{ h: 'Placa o persona', w: 24 }, { h: 'Vehículo', w: 24 }, { h: 'Propietario', w: 26 }, { h: 'Destino', w: 22 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: grupos.map(g => [g.quien, g.vehiculo, g.dueno, KDX_DEST_XLS(g.destino), g.rep, g.mano, g.total]) },
+                { nombre: 'Detalle', titulo: `${tit}, detalle`, nota, suma: [7, 8, 9], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Placa o persona', w: 22 }, { h: 'Vehículo', w: 24 }, { h: 'Propietario', w: 26 }, { h: 'Salida', w: 9 }, { h: 'Movimiento', w: 16 }, { h: 'Productos', w: 60 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: grupos.flatMap(g => g.filas.map(x => [xdia(x.s.fecha), g.quien, g.vehiculo, g.dueno, x.s.n, x.s.tipo === 'retorno' ? 'Volvió' : 'Salida', detalle(x), x.rep, x.mano, x.total])) }];
         };
-        const bajar = async () => { if (busy)
+        // Todo el Kardex en un solo Excel: consulta por producto, resumen, ingresos y consumo, cada hoja con sus filtros
+        const completo = async () => {
+            const o = autosO || await pideO(), f = fichas(o);
+            const nota = `Periodo: ${periodo}. Costos con IGV. Generado el ${fLarga(Date.now())}${o ? '' : '. Falta el propietario de los autos del Sr. Oscar: no hubo conexión con su base'}`;
+            const co = Object.fromEntries(compras.map(c => [c.id, c])), sa = Object.fromEntries(salidas.map(c => [c.id, c]));
+            const ing = [], con = [];
+            Object.entries(hechos).forEach(([k, l]) => {
+                const x = porCod[k] || {};
+                l.filter(m => m.f >= desde && m.f <= hasta).forEach(m => {
+                    const dat = [k, x.nombre, x.marca, x.categoria], cu = m.cant ? kdxUn4(m.valor / m.cant) : null;
+                    const c = co[m.compra], s = sa[m.salida];
+                    if (c) {
+                        const d = c.tipo === 'devolucion' ? co[c.origen] || c : c;
+                        ing.push([m.f, m.n, xdia(m.f), c.tipo === 'devolucion' ? 'Devolución' : 'Compra', c.proveedor, d.doc_tipo ? kdxDoc(d) : '', ...dat, m.cant, x.medida, cu, kdxR2(m.valor)]);
+                    }
+                    if (s) {
+                        const a = auto(s.destino, s.placa, f);
+                        con.push([m.f, m.n, xdia(m.f), s.tipo === 'retorno' ? 'Volvió' : 'Salida', kdxQuien(s), a.vehiculo, a.dueno, KDX_DEST_XLS(s.destino), ...dat, -m.cant, x.medida, cu, kdxR2(-m.valor)]);
+                    }
+                });
+            });
+            const orden = l => l.sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]).map(x => x.slice(2));
+            const prodC = [{ h: 'Código', w: 10 }, { h: 'Producto', w: 46 }, { h: 'Marca', w: 14 }, { h: 'Categoría', w: 24 }, { h: 'Cantidad' }, { h: 'Medida', w: 11 }, { h: 'Costo unitario', fmt: F.sol }, { h: 'Costo total', fmt: F.sol }];
+            return [{ arma: wb => kdxHojaConsulta(wb, { prods, hechos, desde, hasta, nota, elegido: prod }) }, hojaResumen(kdxResumen(hechos, desde, hasta), nota),
+                { nombre: 'Ingresos', titulo: 'Ingresos al almacén', nota: `${nota}. Lo devuelto al proveedor va en negativo`, suma: [8, 11], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Movimiento', w: 14 }, { h: 'Proveedor', w: 34 }, { h: 'Documento', w: 24 }, ...prodC], filas: orden(ing) },
+                { nombre: 'Consumo', titulo: 'Consumo del almacén', nota: `${nota}. Lo que volvió al almacén va en negativo`, suma: [10, 13], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Movimiento', w: 14 }, { h: 'Placa o persona', w: 22 }, { h: 'Vehículo', w: 24 }, { h: 'Propietario', w: 26 }, { h: 'Destino', w: 22 }, ...prodC], filas: orden(con) }];
+        };
+        const bajar = async (todo) => { if (busy)
             return; setBusy(true); try {
-            const buf = await kdxExcel(hojas());
-            const nombre = `Pajor_Kardex_${{ comprar: 'Lista_de_compra', producto: 'Movimientos_' + prod, mes: 'Resumen', placa: 'Gasto_por_placa', oscar: 'Cuenta_Sr_Oscar' }[ver]}_${conFechas ? `${desde}_a_${hasta}` : hoy}.xlsx`;
+            const buf = await kdxExcel(todo ? await completo() : hojas());
+            const nombre = `Pajor_Kardex_${todo ? 'completo' : { comprar: 'Lista_de_compra', producto: prod, mes: 'Resumen', placa: 'Gasto_por_placa', oscar: 'Cuenta_Sr_Oscar' }[ver]}_${todo || conFechas ? `${desde}_a_${hasta}` : hoy}.xlsx`;
             if (downloadsNS)
                 await downloadsNS.save({ filename: nombre, data: buf });
             else
@@ -4595,16 +4739,29 @@
                         p.marca && React.createElement("span", null, p.marca))),
                 React.createElement("button", { onClick: () => setProd(''), className: "min-h-[44px] underline text-sm shrink-0" }, "Cambiar"))
                 : React.createElement(KdxBuscar, { etiqueta: "\u00BFDe qu\u00E9 producto?", prods: prods, onElegir: x => setProd(x.codigo), dato: x => ini[x.codigo] ? kdxCant((saldos[x.codigo] || {}).saldo || 0, x.medida) : 'Sin contar' })),
-            (ver === 'mes' || ver === 'placa' || ver === 'oscar') && React.createElement("div", { className: `grid gap-2 ${ver === 'placa' ? 'sm:grid-cols-[1fr_260px]' : ''}` },
+            (ver === 'mes' || ver === 'placa' || ver === 'oscar') && React.createElement("div", { className: `grid gap-2 ${ver === 'placa' ? 'sm:grid-cols-[1fr_220px_220px]' : ver === 'oscar' ? 'sm:grid-cols-[1fr_220px]' : ''}` },
                 React.createElement("input", { value: q, onChange: e => setQ(e.target.value), type: "search", "data-buscador": true, "aria-label": "Buscar en el reporte", placeholder: ver === 'mes' ? 'Código, nombre o marca' : 'Placa', className: inputCls }),
                 ver === 'placa' && React.createElement("select", { value: des, onChange: e => setDes(e.target.value), "aria-label": "Destino del reporte", className: inputCls },
                     React.createElement("option", { value: "" }, "Todos los destinos"),
-                    Object.entries(KDX_DESTINO).map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))),
+                    Object.entries(KDX_DESTINO).map(([k, l]) => React.createElement("option", { key: k, value: k }, l))),
+                ver !== 'mes' && React.createElement("select", { value: elDue, onChange: e => setDue(e.target.value), "aria-label": "Propietario", className: inputCls },
+                    React.createElement("option", { value: "" }, "Todos los propietarios"),
+                    duenos.map(x => React.createElement("option", { key: x }, x)))),
+            conFechas && movs && !malRango && React.createElement("div", { className: "rounded-2xl border border-slate-200 bg-white p-3 sm:px-4 flex flex-wrap items-center justify-between gap-3", "data-t": "kdr-todo" },
+                React.createElement("p", { className: "text-sm text-slate-700 flex-1 min-w-[220px]" },
+                    React.createElement("b", { className: "block text-base text-slate-900" }, "Kardex completo"),
+                    "Un solo Excel con estas fechas: b\u00FAsqueda por producto, resumen, ingresos y consumo, con filtros."),
+                React.createElement(Btn, { disabled: busy, onClick: () => bajar(true) },
+                    React.createElement(Download, { className: "w-5 h-5" }),
+                    busy ? 'Espere…' : 'Descargar todo')),
+            (ver === 'placa' || ver === 'oscar') && errO && React.createElement("div", { role: "alert", className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900 flex items-center justify-between gap-3" },
+                React.createElement("p", null, errO),
+                React.createElement("button", { onClick: pideO, className: "min-h-[44px] underline font-semibold" }, "Reintentar")),
             err && React.createElement("div", { role: "alert", className: "text-sm bg-red-50 border border-red-300 rounded-xl p-3 text-red-800 flex items-center justify-between gap-3" },
                 React.createElement("p", null, err),
                 React.createElement("button", { onClick: leer, className: "min-h-[44px] underline font-semibold" }, "Reintentar")),
             hay > 0 && React.createElement("div", { className: "flex flex-wrap gap-2" },
-                React.createElement(Btn, { variant: "ghost", disabled: busy, onClick: bajar },
+                React.createElement(Btn, { variant: "ghost", disabled: busy, onClick: () => bajar(false) },
                     React.createElement(Download, { className: "w-5 h-5" }),
                     busy ? 'Espere…' : 'Excel'),
                 (ver === 'comprar' || ver === 'oscar') && React.createElement(Btn, { variant: "ghost", onClick: () => copia(ver === 'comprar' ? txtCompra() : txtOscar()) },
@@ -4639,26 +4796,57 @@
                     sinMin > 0 && React.createElement("p", null, sinMin === 1 ? '1 producto contado no tiene mínimo.' : `${fmt(sinMin)} productos contados no tienen mínimo.`))),
             conFechas && !movs && !err && React.createElement("p", { className: "text-slate-600" }, "Cargando el reporte\u2026"),
             ver === 'producto' && p && movs && !malRango && React.createElement(React.Fragment, null,
-                React.createElement("ul", { className: caja, "data-t": "kdr-movs" },
-                    previo && React.createElement("li", { className: "p-3 sm:px-4 flex justify-between gap-3 text-sm" },
-                        React.createElement("span", null, "Saldo anterior"),
-                        React.createElement("b", null, kdxCant(previo.s, p.medida))),
-                    mios.map(m => { const abre = m.salida ? () => onSalida(m.salida) : m.compra ? () => onCompra(m.compra) : null; const C = abre ? 'button' : 'div'; return React.createElement("li", { key: m.id },
-                        React.createElement(C, { ...(abre ? { onClick: abre } : {}), "data-mov": true, className: `w-full text-left p-3 sm:px-4 flex items-center gap-3 ${abre ? 'hover:bg-slate-50' : ''}` },
-                            React.createElement("span", { className: "flex-1 min-w-0" },
-                                React.createElement("span", { className: "block font-semibold break-words" }, m.que),
-                                React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
-                                    React.createElement("span", null, kdxDia(m.f)),
-                                    React.createElement("span", null, soles(Math.abs(m.valor)))),
-                                m.s < 0 && React.createElement("span", { className: "block text-xs text-amber-900" }, "Ese d\u00EDa no hab\u00EDa tanto: revise la fecha de la salida o de la compra.")),
-                            React.createElement("span", { className: "shrink-0 text-right text-sm" },
-                                React.createElement("b", null,
-                                    m.cant > 0 && !m.ini ? '+ ' : m.cant < 0 ? '− ' : '',
-                                    kdxCant(Math.abs(m.cant), p.medida)),
-                                React.createElement("span", { className: "block text-xs text-slate-600" },
-                                    "Saldo ",
-                                    kdxCant(m.s, p.medida))))); }),
-                    !mios.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No tuvo movimientos en esas fechas.")),
+                ini[p.codigo] && React.createElement("div", { "data-t": "kdr-ahora" }, cifra([['Hay ahora', kdxCant(tar.ahora.s, p.medida)], ['Costo promedio', tar.ahora.prom == null ? 'Sin saldo' : soles(tar.ahora.prom)], ['Valor', soles(tar.ahora.v)]])),
+                ancho ? React.createElement("div", { className: "bg-white rounded-2xl border border-slate-200 overflow-x-auto" },
+                    React.createElement("table", { className: "w-full text-sm border-collapse", "data-t": "kdr-movs" },
+                        React.createElement("thead", { className: "bg-black text-[#ecc35e]" },
+                            React.createElement("tr", null,
+                                React.createElement("th", { colSpan: "2" }),
+                                React.createElement("th", { colSpan: "3", className: "p-2 border-l border-slate-600" }, "Ingresos"),
+                                React.createElement("th", { colSpan: "3", className: "p-2 border-l border-slate-600" }, "Consumo"),
+                                React.createElement("th", { colSpan: "3", className: "p-2 border-l border-slate-600" }, "Saldo")),
+                            React.createElement("tr", { className: "text-xs" }, ['Fecha', 'Detalle', 'Cantidad', 'Costo unit.', 'Total', 'Cantidad', 'Costo unit.', 'Total', 'Cantidad', 'Promedio', 'Valor'].map((x, i) => React.createElement("th", { key: i, className: `p-2 font-semibold ${i < 2 ? 'text-left' : 'text-right'} ${[2, 5, 8].includes(i) ? 'border-l border-slate-600' : ''}` }, x)))),
+                        React.createElement("tbody", { className: "divide-y divide-slate-200" },
+                            previo && React.createElement("tr", null,
+                                React.createElement("td", { className: "p-2 whitespace-nowrap" }, kdxDia(desde)),
+                                React.createElement("td", { className: "p-2", colSpan: "7" }, "Saldo anterior"),
+                                [fmt3(previo.s), previo.prom == null ? '' : soles(previo.prom), soles(previo.v)].map((x, i) => React.createElement("td", { key: i, className: `p-2 text-right whitespace-nowrap font-semibold ${i ? '' : 'border-l border-slate-200'}` }, x))),
+                            mios.map(m => {
+                                const abre = m.salida ? () => onSalida(m.salida) : m.compra ? () => onCompra(m.compra) : null;
+                                const c = m.cant || m.ini ? [fmt3(Math.abs(m.cant)), m.cant ? soles(m.valor / m.cant) : '', soles(Math.abs(m.valor))] : ['', '', ''], no = ['', '', ''];
+                                const n = [...(m.cant < 0 ? [...no, ...c] : [...c, ...no]), fmt3(m.s), m.prom == null ? '' : soles(m.prom), soles(m.v)];
+                                return React.createElement("tr", { key: m.id, "data-mov": true },
+                                    React.createElement("td", { className: "p-2 whitespace-nowrap" }, kdxDia(m.f)),
+                                    React.createElement("td", { className: "p-2 min-w-[180px]" },
+                                        abre ? React.createElement("button", { onClick: abre, className: "text-left underline min-h-[32px] break-words" }, m.que) : m.que,
+                                        m.s < 0 && React.createElement("span", { className: "block text-xs text-amber-900" }, "Ese d\u00EDa no hab\u00EDa tanto: revise la fecha de la salida o de la compra.")),
+                                    n.map((x, i) => React.createElement("td", { key: i, className: `p-2 text-right whitespace-nowrap ${[0, 3, 6].includes(i) ? 'border-l border-slate-200' : ''} ${i === 6 ? 'font-semibold' : ''}` }, x)));
+                            }),
+                            !mios.length && React.createElement("tr", null,
+                                React.createElement("td", { colSpan: "11", className: "p-5 text-slate-600" }, "No tuvo movimientos en esas fechas.")))))
+                    : React.createElement("ul", { className: caja, "data-t": "kdr-movs" },
+                        previo && React.createElement("li", { className: "p-3 sm:px-4 flex justify-between gap-3 text-sm" },
+                            React.createElement("span", null, "Saldo anterior"),
+                            React.createElement("b", null, kdxCant(previo.s, p.medida))),
+                        mios.map(m => { const abre = m.salida ? () => onSalida(m.salida) : m.compra ? () => onCompra(m.compra) : null; const C = abre ? 'button' : 'div'; return React.createElement("li", { key: m.id },
+                            React.createElement(C, { ...(abre ? { onClick: abre } : {}), "data-mov": true, className: `w-full text-left p-3 sm:px-4 flex items-center gap-3 ${abre ? 'hover:bg-slate-50' : ''}` },
+                                React.createElement("span", { className: "flex-1 min-w-0" },
+                                    React.createElement("span", { className: "block font-semibold break-words" }, m.que),
+                                    React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                                        React.createElement("span", null, kdxDia(m.f)),
+                                        React.createElement("span", null, soles(Math.abs(m.valor)))),
+                                    m.s < 0 && React.createElement("span", { className: "block text-xs text-amber-900" }, "Ese d\u00EDa no hab\u00EDa tanto: revise la fecha de la salida o de la compra.")),
+                                React.createElement("span", { className: "shrink-0 text-right text-sm" },
+                                    React.createElement("b", null,
+                                        m.cant > 0 && !m.ini ? '+ ' : m.cant < 0 ? '− ' : '',
+                                        kdxCant(Math.abs(m.cant), p.medida)),
+                                    React.createElement("span", { className: "block text-xs text-slate-600" },
+                                        "Saldo ",
+                                        kdxCant(m.s, p.medida)),
+                                    m.prom != null && React.createElement("span", { className: "block text-xs text-slate-600" },
+                                        "Promedio ",
+                                        soles(m.prom))))); }),
+                        !mios.length && React.createElement("li", { className: "p-5 text-slate-600" }, "No tuvo movimientos en esas fechas.")),
                 (mios.length > 0 || previo) && React.createElement("p", { className: "flex justify-between gap-3 font-bold", "data-t": "kdr-final" },
                     React.createElement("span", null,
                         "Qued\u00F3 el ",
@@ -4668,7 +4856,7 @@
                         ", ",
                         soles((mios[mios.length - 1] || previo).v)))),
             ver === 'mes' && movs && !malRango && (resumen.length ? React.createElement(React.Fragment, null,
-                cifra([['Había', soles(suma(resumen, 'vHabia'))], ...(suma(resumen, 'vConto') ? [['Conteo inicial', soles(suma(resumen, 'vConto'))]] : []), ['Entró', soles(suma(resumen, 'vEntro'))], ['Salió', soles(suma(resumen, 'vSalio'))], ...(resumen.some(r => r.dif) ? [['Diferencia de conteo', kdxMonto(suma(resumen, 'vDif'))]] : []), ['Queda', soles(suma(resumen, 'vQueda'))]], 'grid-cols-2 sm:grid-cols-5'),
+                cifra([['Había', soles(suma(resumen, 'vHabia'))], ...(suma(resumen, 'vConto') ? [['Conteo inicial', soles(suma(resumen, 'vConto'))]] : []), ['Ingresos', soles(suma(resumen, 'vEntro'))], ['Consumo', soles(suma(resumen, 'vSalio'))], ...(resumen.some(r => r.dif) ? [['Diferencia de conteo', kdxMonto(suma(resumen, 'vDif'))]] : []), ['Queda', soles(suma(resumen, 'vQueda'))]], 'grid-cols-2 sm:grid-cols-5'),
                 React.createElement("ul", { className: caja }, resumen.slice(0, tope).map(r => { const x = porCod[r.codigo] || {}; const n = k => kdxCant(r[k], x.medida); return React.createElement("li", { key: r.codigo },
                     React.createElement("button", { onClick: () => { setProd(r.codigo); setVer('producto'); setQ(''); }, "data-res": r.codigo, className: "w-full text-left p-3 sm:px-4 flex items-center gap-3 hover:bg-slate-50" },
                         React.createElement("span", { className: "flex-1 min-w-0" },
@@ -4682,10 +4870,10 @@
                                     "Conteo inicial ",
                                     n('conto')),
                                 React.createElement("span", null,
-                                    "Entr\u00F3 ",
+                                    "Ingresos ",
                                     n('entro')),
                                 React.createElement("span", null,
-                                    "Sali\u00F3 ",
+                                    "Consumo ",
                                     n('salio')),
                                 r.dif !== 0 && React.createElement("span", { className: "text-amber-900" },
                                     "Conteo: ",
@@ -4701,14 +4889,16 @@
                     "Ver m\u00E1s (",
                     resumen.length - tope,
                     " restantes)"),
-                React.createElement("p", { className: "text-sm text-slate-600" }, "Entr\u00F3: compras menos lo devuelto al proveedor. Sali\u00F3: salidas menos lo que volvi\u00F3 al almac\u00E9n.")) : vacio('No hay movimientos hasta esas fechas.')),
+                React.createElement("p", { className: "text-sm text-slate-600" }, "Ingresos: compras menos lo devuelto al proveedor. Consumo: salidas menos lo que volvi\u00F3 al almac\u00E9n.")) : vacio('No hay movimientos hasta esas fechas.')),
             (ver === 'placa' || ver === 'oscar') && !malRango && (grupos.length ? React.createElement(React.Fragment, null,
                 cifra([['Repuestos', soles(suma(grupos, 'rep'))], ['Mano de obra', soles(suma(grupos, 'mano'))], [ver === 'oscar' ? 'Total de esas fechas' : 'Total', soles(suma(grupos, 'total'))]]),
                 grupos.slice(0, tope).map(g => React.createElement("section", { key: g.k, className: caja, "data-grupo": g.quien },
                     React.createElement("div", { className: "p-3 sm:px-4 flex justify-between gap-3" },
                         React.createElement("div", { className: "min-w-0" },
                             React.createElement("p", { className: "font-bold break-words" }, g.quien),
-                            ver === 'placa' && React.createElement("p", { className: "text-xs text-slate-600" }, KDX_DESTINO[g.destino])),
+                            React.createElement("p", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                                g.vehiculo && React.createElement("span", null, g.vehiculo),
+                                React.createElement("span", null, g.dueno || KDX_DESTINO[g.destino]))),
                         React.createElement("p", { className: "font-bold shrink-0" }, soles(g.total))),
                     g.filas.map(x => React.createElement("button", { key: x.s.id, onClick: () => onSalida(x.s.id), "data-fila": x.s.id, className: "w-full text-left p-3 sm:px-4 flex items-center gap-3 text-sm hover:bg-slate-50" },
                         React.createElement("span", { className: "flex-1 min-w-0" },
@@ -4917,7 +5107,7 @@
                 err && React.createElement("p", { role: "alert", className: "text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-xl p-3" }, err),
                 p && !edit && !corrige && React.createElement("div", { className: "flex flex-wrap gap-x-5 text-sm" },
                     React.createElement("button", { onClick: () => { setEdit(true); setErr(''); }, className: "min-h-[44px] underline text-slate-700" }, "Editar producto"),
-                    cuenta && onMovs && React.createElement("button", { onClick: onMovs, className: "min-h-[44px] underline text-slate-700" }, "Movimientos"),
+                    cuenta && onMovs && React.createElement("button", { onClick: onMovs, className: "min-h-[44px] underline text-slate-700" }, "Ver su Kardex"),
                     React.createElement("button", { onClick: () => hist ? setHist(null) : verHist(), className: "min-h-[44px] underline text-slate-700" }, hist ? 'Ocultar cambios' : 'Ver cambios'),
                     React.createElement("button", { onClick: () => activar(!p.activo), disabled: busy, className: "min-h-[44px] underline text-slate-700" }, p.activo ? 'Retirar de la lista' : 'Volver a la lista')),
                 hist && !edit && React.createElement("ul", { className: "text-sm divide-y divide-slate-200", "data-t": "kdx-hist" }, hist.map(h => React.createElement("li", { key: h.n, className: "py-2" },
