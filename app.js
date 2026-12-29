@@ -2947,6 +2947,13 @@
         const total = x.tot != null ? t : n != null && u != null ? Math.round(n * u * 100) / 100 : null;
         return { n, u, total, uTxt: x.tot == null ? x.costo : u == null ? '' : String(u), tTxt: x.tot != null ? x.tot : total == null ? '' : String(total) };
     };
+    // «Viene en caja»: 2 cajas de 24 = 48 unidades. Solo ayuda a llenar la línea: se guardan unidades. Manda el total; pre = null si el precio por caja sale del total.
+    const kdxCaja = (i, c) => {
+        const caja = { ...i.caja, ...c }, n = kdxNum(caja.n), tr = kdxNum(caja.trae), pr = caja.pre == null ? null : kdxNum(caja.pre, 4);
+        return { caja, cant: n > 0 && tr > 0 ? String(Math.round(n * tr * 1000) / 1000) : '', ...(caja.pre == null ? {} : { tot: n > 0 && pr != null ? String(Math.round(n * pr * 100) / 100) : '' }) };
+    };
+    const kdxCajaAbrir = i => { const l = kdxLinea(i); return { caja: { n: i.cant, trae: '', pre: i.tot == null && i.costo ? i.costo : null }, cant: '', tot: l.total == null ? i.tot : String(l.total) }; };
+    const kdxCajaPre = i => { const n = kdxNum(i.caja.n), t = kdxLinea(i).total; return i.caja.pre != null ? i.caja.pre : n > 0 && t != null ? String(Math.round(t / n * 100) / 100) : ''; };
     // El documento de cada compra se guarda en Google Drive (función de servidor «kardex-drive»); la copia de la página se borra cuando Drive lo confirma
     async function kdxVerArchivo(path, toast) {
         const w = window.open('', '_blank');
@@ -3197,6 +3204,8 @@
                         el.scrollIntoView({ block: 'center' }); throw new Error(`${i.codigo}: ${m}`); };
                     if (!p)
                         no('ese producto ya no existe.');
+                    if (i.caja && !(l.n > 0))
+                        no('escriba cuántas cajas son y cuántos trae cada una.');
                     if (!(l.n > 0))
                         no('escriba la cantidad.');
                     if (l.u == null || l.total == null)
@@ -3357,8 +3366,8 @@
                                     const p = porCod[i.codigo];
                                     if (!p)
                                         return null;
-                                    const l = kdxLinea(i), u = ult(p), uS = l.u == null || !tcOk ? null : l.u * tc;
-                                    const cas = [casilla('Cantidad', React.createElement("input", { value: i.cant, onChange: e => pon(i.codigo, { cant: e.target.value }), inputMode: "decimal", "aria-label": `Cantidad de ${i.codigo}`, className: inp, "data-t": "kdl-cant" }), 'c'), casilla(`Costo ${sim}`, React.createElement("input", { value: l.uTxt, onChange: e => pon(i.codigo, { costo: e.target.value, tot: null }), inputMode: "decimal", "aria-label": `Costo unitario de ${i.codigo}`, className: inp, "data-t": "kdl-costo" }), 'u'), casilla(`Total ${sim}`, React.createElement("input", { value: l.tTxt, onChange: e => pon(i.codigo, { tot: e.target.value }), inputMode: "decimal", "aria-label": `Total de ${i.codigo}`, className: inp, "data-t": "kdl-total" }), 't')];
+                                    const l = kdxLinea(i), u = ult(p), uS = l.u == null || !tcOk ? null : l.u * tc, sinPre = i.caja ? { caja: { ...i.caja, pre: null } } : {};
+                                    const cas = [casilla('Cantidad', React.createElement("input", { value: i.cant, onChange: e => pon(i.codigo, { cant: e.target.value, caja: null }), inputMode: "decimal", "aria-label": `Cantidad de ${i.codigo}`, className: inp, "data-t": "kdl-cant" }), 'c'), casilla(`Costo ${sim}`, React.createElement("input", { value: l.uTxt, onChange: e => pon(i.codigo, { costo: e.target.value, tot: null, ...sinPre }), inputMode: "decimal", "aria-label": `Costo unitario de ${i.codigo}`, className: inp, "data-t": "kdl-costo" }), 'u'), casilla(`Total ${sim}`, React.createElement("input", { value: l.tTxt, onChange: e => pon(i.codigo, { tot: e.target.value, ...sinPre }), inputMode: "decimal", "aria-label": `Total de ${i.codigo}`, className: inp, "data-t": "kdl-total" }), 't')];
                                     const med = !p.medida && casilla('Medida', React.createElement("select", { value: i.medida, onChange: e => pon(i.codigo, { medida: e.target.value }), "aria-label": `Medida de ${i.codigo}: cómo se cuenta`, className: inp, "data-t": "kdl-medida" },
                                         React.createElement("option", { value: "" }, "Elegir\u2026"),
                                         KDX_MEDIDAS.map(x => React.createElement("option", { key: x }, x))), 'm');
@@ -3371,7 +3380,8 @@
                                             p.medida && React.createElement("span", null, p.medida),
                                             u != null && React.createElement("span", null,
                                                 "\u00DAltima ",
-                                                soles(u))));
+                                                soles(u)),
+                                            React.createElement("button", { type: "button", onClick: () => pon(i.codigo, i.caja ? { caja: null, cant: i.caja.n } : kdxCajaAbrir(i)), "aria-label": `${i.caja ? 'Quitar caja' : 'Viene en caja'}: ${i.codigo}`, className: "min-h-[44px] -my-3 underline font-semibold", "data-t": "kdl-caja" }, i.caja ? 'Quitar caja' : 'Viene en caja')));
                                     const quita = React.createElement("button", { type: "button", onClick: () => setD(x => ({ ...x, items: x.items.filter(y => y.codigo !== i.codigo) })), "aria-label": `Quitar ${i.codigo}`, className: "min-h-[44px] min-w-[44px] rounded-lg inline-flex items-center justify-center text-slate-600 hover:bg-slate-100" },
                                         React.createElement(Trash2, { className: "w-5 h-5" }));
                                     return React.createElement("div", { key: i.codigo, "data-linea": i.codigo, className: `p-2 space-y-2 ${falla === i.codigo ? 'bg-red-50' : ''}` },
@@ -3389,12 +3399,28 @@
                                                 (med || hab) && React.createElement("div", { className: "grid grid-cols-2 gap-2" },
                                                     med,
                                                     hab)),
+                                        i.caja && React.createElement("div", { className: "rounded-lg bg-slate-100 p-3 space-y-2", "data-t": "kdl-cajas" },
+                                            React.createElement("div", { className: "grid grid-cols-3 gap-2 max-w-md items-end" }, [['n', 'Cajas', i.caja.n], ['trae', 'Trae cada una', i.caja.trae], ['pre', `Precio caja ${sim}`, kdxCajaPre(i)]].map(([k, t, v]) => React.createElement("label", { key: k, className: "block min-w-0" },
+                                                React.createElement("span", { className: "block text-xs text-slate-600 mb-0.5" }, t),
+                                                React.createElement("input", { value: v, onChange: e => pon(i.codigo, kdxCaja(i, { [k]: e.target.value })), autoFocus: k === (i.caja.n ? 'trae' : 'n'), inputMode: "decimal", className: inp, "data-t": `kdl-caja-${k}` })))),
+                                            React.createElement("p", { className: "text-sm", "data-t": "kdl-caja-son" },
+                                                l.n > 0 ? React.createElement(React.Fragment, null,
+                                                    "Entran ",
+                                                    React.createElement("b", null, kdxCant(l.n, p.medida || i.medida || 'unidad')),
+                                                    l.u != null && React.createElement(React.Fragment, null,
+                                                        " a ",
+                                                        React.createElement("b", null, din(l.u)),
+                                                        " c/u"),
+                                                    ".") : 'Escriba cuántas cajas son y cuántos trae cada una.',
+                                                " ",
+                                                React.createElement("span", { className: "text-slate-600" }, "Precio con IGV."))),
                                         u > 0 && uS != null && (uS > u * 1.5 || uS < u * .5) && React.createElement("p", { className: "text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2", "data-t": "kdl-precio" },
                                             "El costo cambi\u00F3 mucho: antes ",
                                             soles(u),
                                             ", ahora ",
                                             soles(uS),
-                                            ". Revise que est\u00E9 bien escrito."),
+                                            ". Revise que est\u00E9 bien escrito.",
+                                            uS > u && !i.caja && ' Si es el precio de una caja, toque «Viene en caja».'),
                                         ajeno(i) && React.createElement("label", { className: aviso + ' flex items-start gap-3 cursor-pointer' },
                                             React.createElement("input", { type: "checkbox", checked: i.si === prov, onChange: e => pon(i.codigo, { si: e.target.checked ? prov : null }), className: "w-6 h-6 shrink-0", "data-t": "kdl-ajeno" }),
                                             React.createElement("span", null,
