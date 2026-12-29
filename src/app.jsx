@@ -5540,7 +5540,9 @@ const textoContrato = s => { const d = datosTexto(s); return [TITULO_CONTRATO, .
 async function sha256Hex(txt) { try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
 const cargarScriptUna = (() => { const m = {}; return url => m[url] || (m[url] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = url; sc.onload = res; sc.onerror = () => { delete m[url]; rej(new Error('No se pudo cargar ' + url)); }; document.head.appendChild(sc); })); })();
 const fichaVacia = v => ({ motor: '', serie: '', horario: '8 am a 12 pm', arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL' }, archivos: [], ...(v.ficha || {}), arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL', ...((v.ficha || {}).arr || {}) } });
-const fichaFaltan = (v, f) => [!v.marca && 'marca', !v.modelo && 'modelo', !v.anio && 'año', !v.color && 'color', !f.motor && 'N.º de motor', !f.serie && 'N.º de serie', !f.arr.nombre && 'nombre del arrendador', !f.arr.doc && (f.arr.tipo === 'persona' ? 'DNI' : 'RUC') + ' del arrendador', !f.arr.domicilio && 'domicilio del arrendador'].filter(Boolean);
+// 29 dic 2026 (CFV-602): si el arrendador es una empresa, el contrato tiene que decir quién la representa
+const sinRepresentante = arr => !!arr && arr.tipo !== 'persona' && !String(arr.rep || '').trim();
+const fichaFaltan = (v, f) => [!v.marca && 'marca', !v.modelo && 'modelo', !v.anio && 'año', !v.color && 'color', !f.motor && 'N.º de motor', !f.serie && 'N.º de serie', !f.arr.nombre && 'nombre del arrendador', !f.arr.doc && (f.arr.tipo === 'persona' ? 'DNI' : 'RUC') + ' del arrendador', !f.arr.domicilio && 'domicilio del arrendador', sinRepresentante(f.arr) && 'representante que firma por la empresa'].filter(Boolean);
 
 /* Lee un contrato .docx y saca los datos fijos de la unidad */
 async function leerDocxContrato(file) {
@@ -6251,12 +6253,14 @@ const ARCH_MAX = 20 * 1024 * 1024;
 async function sha256Archivo(file) { try { const b = await crypto.subtle.digest('SHA-256', await file.arrayBuffer()); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
 // Se ofrece solo si la unidad nunca tuvo un contrato en papel registrado y no tiene uno firmado en curso
 const puedeRegistrarAnterior = (placa, todos) => !(todos || []).some(x => x.placa === placa && (x.estado === 'firmado' || esSubido(x)));
-function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
+function ContratoAnteriorForm({ v, todos, api, onClose, onDone, onNuevo, toast }) {
   const hoy = fechaISO(new Date()); const f = fichaVacia(v);
   const [c, setC] = useState({ nombre: v.conductor ? String(v.conductor).toUpperCase() : '', dni: '', cel: v.telefono || '', domicilio: '', renta: '', garantia: '', garEntrega: '', libre: 'dom', nac: '', inicio: '', fin: '', dia: v.diaRevision == null ? '' : String(v.diaRevision) });
   const [lineas, setLineas] = useState(() => Object.fromEntries(ARR_CONCEPTOS.map(([k]) => [k, { monto: '', nota: '' }]))); const [desde, setDesde] = useState(hoy); const [sinPapel, setSinPapel] = useState(false); const [enlace, setEnlace] = useState('');
   const [arch, setArch] = useState(null); const [aviso, setAviso] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
   const [ponerCond, setPonerCond] = useState(true);
+  // 29 dic 2026 (CFV-602): un conductor nuevo se registró aquí por error y se quedó sin checklist de entrega
+  const [esPapel, setEsPapel] = useState(false); const empiezaHoy = c.inicio === hoy;
   const set = k => e => setC({ ...c, [k]: e.target.value });
   const elegir = async file => {
     if (!file) return;
@@ -6286,6 +6290,7 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
     if (c.garEntrega !== '' && !(Number(c.garEntrega) >= 0 && Number(c.garEntrega) <= Number(c.garantia))) return 'Lo entregado de garantía no puede ser mayor que la garantía del contrato.';
     if (!c.inicio) return 'Indique la fecha de inicio del contrato.';
     if (c.inicio > hoy) return 'La fecha de inicio no puede ser futura: este registro es para contratos ya firmados.';
+    if (empiezaHoy && !esPapel) return 'Este contrato empieza hoy. Si el conductor es nuevo, use «Nuevo contrato»; si de verdad ya firmó en papel, marque la casilla del aviso.';
     if (!c.fin || c.fin <= c.inicio) return 'La fecha de fin debe ser posterior al inicio.';
     if (c.nac && !(c.nac < hoy && c.nac > '1930-01-01')) return 'Revise la fecha de nacimiento.';
     if (!desde || desde > hoy || desde < c.inicio) return 'Revise «Cobranzas cobra la renta desde»: entre el inicio del contrato y hoy.';
@@ -6349,6 +6354,11 @@ function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
         <Field label="Renta diaria (S/)"><input inputMode="decimal" value={c.renta} onChange={e => setC({ ...c, renta: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} /></Field>
         <Field label="Garantía del contrato (S/)"><input inputMode="decimal" value={c.garantia} onChange={e => setC({ ...c, garantia: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} /></Field>
       </div>
+      {empiezaHoy && <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 space-y-2 text-sm text-amber-950" data-t="anterior-hoy">
+        <p><b>Este contrato empieza hoy. ¿Es un conductor nuevo?</b> Entonces va por «Nuevo contrato»: ahí firma y se hace su checklist de entrega. Por aquí no se pide checklist.</p>
+        {onNuevo && <button type="button" onClick={onNuevo} disabled={!!busy} className="min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold">Ir a «Nuevo contrato»</button>}
+        <label className="flex gap-3 items-start cursor-pointer"><input type="checkbox" checked={esPapel} onChange={e => setEsPapel(e.target.checked)} className="w-6 h-6 shrink-0 accent-[#c9962b]" /><span>No es nuevo: ya firmó este contrato en papel y ya tiene la unidad.</span></label>
+      </div>}
       <Field label="¿Cuánto entregó de garantía? (vacío = completa)" hint="Si dio menos de lo que dice el contrato, escriba lo que entregó. Se puede corregir después."><input inputMode="decimal" value={c.garEntrega} onChange={e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') })} className={inputCls} placeholder={c.garantia || ''} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Día de revisión"><select value={c.dia} onChange={set('dia')} className={inputCls}><option value="">—</option>{DIAS_SEM.map((d, i) => <option key={i} value={String(i)}>{d}</option>)}</select></Field>
@@ -6515,7 +6525,7 @@ function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa,
         const ctT = terminar;
         if (!sinCheck && onActa && !yaDevolvioDe(ctT)) { setTerminar(null); onActa({ modo: 'devolucion', conductor: ctT.conductor, km: t.km, fecha: t.fecha, contrato: ctT.codigo, mantenerConductor: true, terminar: { ct: ctT, t, sinCond } }); return; }
         await cerrarContrato(ctT, t, sinCond, v, api, recargar); setTerminar(null); toast('Contrato terminado'); }} />}
-      {anterior && <ContratoAnteriorForm v={v} todos={contratos} api={api} toast={toast} onClose={() => setAnterior(false)} onDone={ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); }} />}
+      {anterior && <ContratoAnteriorForm v={v} todos={contratos} api={api} toast={toast} onClose={() => setAnterior(false)} onNuevo={() => { setAnterior(false); nuevo(null); }} onDone={ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); }} />}
       {ficha && <FichaForm v={v} online={online} toast={toast} onClose={() => setFicha(false)} onSave={patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); }} />}
       {flujo && <FlujoContrato v={v} api={api} toast={toast} renov={flujo.renov} id={flujo.id} contratos={mios} todos={contratos || []} records={records || []} onClose={() => { setFlujo(null); recargar(); }} onActa={onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null} />}
     </div>
@@ -6633,6 +6643,7 @@ const otroConductorTxt = ct => `La unidad ${ct.placa} todavía tiene abierto el 
 const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
 // 24 dic 2026 (pedido de Jefferson): conductor que ya estuvo → su contrato nuevo (misma u otra unidad) se rellena con sus datos y las fotos de su documento y licencia.
 // Nunca se copian la firma, la huella ni las condiciones (renta, garantía, plazo, inicio, día y horario de inspección): son de cada contrato.
+const FALTA_REP = 'Falta el representante que firma por la empresa: complételo en la «Ficha contractual» de la unidad.';
 const CAMPOS_COND = ['nombre', 'civil', 'domicilio', 'cel', 'ref', 'refRel', 'nac', 'libre'];
 const COND_VACIO = { nombre: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', nac: '', libre: '' };
 const claveCond = x => docCt(x).toUpperCase().replace(/[^A-Z0-9]/g, '') || norm((x.datos && x.datos.c && x.datos.c.nombre) || '');
@@ -6872,6 +6883,8 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
     if (!docValido(tipoDocDe(c), c.dni)) return docError(tipoDocDe(c));
     const otra = ctEnOtraUnidad(todos, v.placa, c.dni) || (c.copiadoDe && ctEnOtraUnidad(todos, v.placa, c.copiadoDe.doc)); if (otra) return otraUnidadTxt(otra, tipoDocDe(c));
     const ocupa = ctDeOtroConductor(todos, v.placa, c.dni); if (ocupa) return otroConductorTxt(ocupa);
+    if (sinRepresentante(f.arr)) return FALTA_REP;
+    if (!c.civil) return 'Elija el estado civil del conductor.';
     if (!c.domicilio.trim()) return 'Falta el domicilio.';
     if (!c.cel || telError(c.cel)) return telError(c.cel) || 'Falta el celular.';
     if (c.ref && telError(c.ref)) return 'Celular de referencia: ' + telError(c.ref);
@@ -6902,7 +6915,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
   };
   const firmarArrendador = async (conGuardada) => {
     const img = conGuardada ? guardada.img : firmaA;
-    if (!img) return setErr('Falta la firma.'); if (!nombreA.trim()) return setErr('Indique quién firma.'); setErr(''); setBusy('Guardando firma…');
+    if (!img) return setErr('Falta la firma.'); if (!nombreA.trim()) return setErr('Indique quién firma.'); if (sinRepresentante(row.datos.arr)) return setErr(FALTA_REP + ' Después use «← Corregir datos».'); if (!row.datos.c.civil) return setErr('Falta el estado civil del conductor: use «← Corregir datos».'); setErr(''); setBusy('Guardando firma…');
     try {
       const t = textoContrato(row.datos); const h = await sha256Hex(t);
       const fa = { img, ...(conGuardada ? { guardada: { id: guardada.id, fecha: guardada.created_at, firmante: guardada.firmante } } : {}), nombre: nombreA.trim(), fecha: new Date().toISOString(), ua: navigator.userAgent, email: (await sb.auth.getUser()).data.user.email };
@@ -6994,7 +7007,7 @@ function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, on
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tipo de documento"><TipoDocSelect value={tipoDocDe(c)} onChange={t => setC({ ...c, tipoDoc: t, dni: limpiarDoc(t, c.dni) })} /></Field>
             <Field label={'N.º de ' + DOC_CORTO[tipoDocDe(c)]}><input inputMode={tipoDocDe(c) === 'dni' ? 'numeric' : 'text'} value={c.dni} onChange={e => setC({ ...c, dni: limpiarDoc(tipoDocDe(c), e.target.value) })} className={inputCls + ' uppercase'} /></Field>
-            <Field label="Estado civil"><select value={c.civil} onChange={set('civil')} className={inputCls}>{['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => <option key={x}>{x}</option>)}</select></Field>
+            <Field label="Estado civil"><select value={c.civil || ''} onChange={set('civil')} className={inputCls}>{!c.civil && <option value="">Elija…</option>}{['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => <option key={x}>{x}</option>)}</select></Field>
           </div>
           <Field label="Domicilio"><input value={c.domicilio} onChange={set('domicilio')} className={inputCls + ' uppercase'} /></Field>
           <Field label="Celular"><PhoneInput value={c.cel} onChange={t => setC(x => ({ ...x, cel: t }))} /></Field>
