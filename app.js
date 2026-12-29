@@ -10427,7 +10427,9 @@
     } }
     const cargarScriptUna = (() => { const m = {}; return url => m[url] || (m[url] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = url; sc.onload = res; sc.onerror = () => { delete m[url]; rej(new Error('No se pudo cargar ' + url)); }; document.head.appendChild(sc); })); })();
     const fichaVacia = v => ({ motor: '', serie: '', horario: '8 am a 12 pm', arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL' }, archivos: [], ...(v.ficha || {}), arr: { tipo: 'empresa', nombre: '', doc: '', domicilio: '', rep: '', cargo: 'GERENTE GENERAL', ...((v.ficha || {}).arr || {}) } });
-    const fichaFaltan = (v, f) => [!v.marca && 'marca', !v.modelo && 'modelo', !v.anio && 'año', !v.color && 'color', !f.motor && 'N.º de motor', !f.serie && 'N.º de serie', !f.arr.nombre && 'nombre del arrendador', !f.arr.doc && (f.arr.tipo === 'persona' ? 'DNI' : 'RUC') + ' del arrendador', !f.arr.domicilio && 'domicilio del arrendador'].filter(Boolean);
+    // 29 dic 2026 (CFV-602): si el arrendador es una empresa, el contrato tiene que decir quién la representa
+    const sinRepresentante = arr => !!arr && arr.tipo !== 'persona' && !String(arr.rep || '').trim();
+    const fichaFaltan = (v, f) => [!v.marca && 'marca', !v.modelo && 'modelo', !v.anio && 'año', !v.color && 'color', !f.motor && 'N.º de motor', !f.serie && 'N.º de serie', !f.arr.nombre && 'nombre del arrendador', !f.arr.doc && (f.arr.tipo === 'persona' ? 'DNI' : 'RUC') + ' del arrendador', !f.arr.domicilio && 'domicilio del arrendador', sinRepresentante(f.arr) && 'representante que firma por la empresa'].filter(Boolean);
     /* Lee un contrato .docx y saca los datos fijos de la unidad */
     async function leerDocxContrato(file) {
         await cargarScriptUna('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
@@ -11630,7 +11632,7 @@
     } }
     // Se ofrece solo si la unidad nunca tuvo un contrato en papel registrado y no tiene uno firmado en curso
     const puedeRegistrarAnterior = (placa, todos) => !(todos || []).some(x => x.placa === placa && (x.estado === 'firmado' || esSubido(x)));
-    function ContratoAnteriorForm({ v, todos, api, onClose, onDone, toast }) {
+    function ContratoAnteriorForm({ v, todos, api, onClose, onDone, onNuevo, toast }) {
         const hoy = fechaISO(new Date());
         const f = fichaVacia(v);
         const [c, setC] = useState({ nombre: v.conductor ? String(v.conductor).toUpperCase() : '', dni: '', cel: v.telefono || '', domicilio: '', renta: '', garantia: '', garEntrega: '', libre: 'dom', nac: '', inicio: '', fin: '', dia: v.diaRevision == null ? '' : String(v.diaRevision) });
@@ -11643,6 +11645,9 @@
         const [err, setErr] = useState('');
         const [busy, setBusy] = useState('');
         const [ponerCond, setPonerCond] = useState(true);
+        // 29 dic 2026 (CFV-602): un conductor nuevo se registró aquí por error y se quedó sin checklist de entrega
+        const [esPapel, setEsPapel] = useState(false);
+        const empiezaHoy = c.inicio === hoy;
         const set = k => e => setC({ ...c, [k]: e.target.value });
         const elegir = async (file) => {
             if (!file)
@@ -11692,6 +11697,8 @@
                 return 'Indique la fecha de inicio del contrato.';
             if (c.inicio > hoy)
                 return 'La fecha de inicio no puede ser futura: este registro es para contratos ya firmados.';
+            if (empiezaHoy && !esPapel)
+                return 'Este contrato empieza hoy. Si el conductor es nuevo, use «Nuevo contrato»; si de verdad ya firmó en papel, marque la casilla del aviso.';
             if (!c.fin || c.fin <= c.inicio)
                 return 'La fecha de fin debe ser posterior al inicio.';
             if (c.nac && !(c.nac < hoy && c.nac > '1930-01-01'))
@@ -11806,6 +11813,14 @@
                     React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls })),
                 React.createElement(Field, { label: "Garant\u00EDa del contrato (S/)" },
                     React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls }))),
+            empiezaHoy && React.createElement("div", { className: "rounded-xl border-2 border-amber-400 bg-amber-50 p-3 space-y-2 text-sm text-amber-950", "data-t": "anterior-hoy" },
+                React.createElement("p", null,
+                    React.createElement("b", null, "Este contrato empieza hoy. \u00BFEs un conductor nuevo?"),
+                    " Entonces va por \u00ABNuevo contrato\u00BB: ah\u00ED firma y se hace su checklist de entrega. Por aqu\u00ED no se pide checklist."),
+                onNuevo && React.createElement("button", { type: "button", onClick: onNuevo, disabled: !!busy, className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold" }, "Ir a \u00ABNuevo contrato\u00BB"),
+                React.createElement("label", { className: "flex gap-3 items-start cursor-pointer" },
+                    React.createElement("input", { type: "checkbox", checked: esPapel, onChange: e => setEsPapel(e.target.checked), className: "w-6 h-6 shrink-0 accent-[#c9962b]" }),
+                    React.createElement("span", null, "No es nuevo: ya firm\u00F3 este contrato en papel y ya tiene la unidad."))),
             React.createElement(Field, { label: "\u00BFCu\u00E1nto entreg\u00F3 de garant\u00EDa? (vac\u00EDo = completa)", hint: "Si dio menos de lo que dice el contrato, escriba lo que entreg\u00F3. Se puede corregir despu\u00E9s." },
                 React.createElement("input", { inputMode: "decimal", value: c.garEntrega, onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls, placeholder: c.garantia || '' })),
             React.createElement("div", { className: "grid grid-cols-2 gap-3" },
@@ -12249,7 +12264,7 @@
                     setTerminar(null);
                     toast('Contrato terminado');
                 } }),
-            anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
+            anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onNuevo: () => { setAnterior(false); nuevo(null); }, onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
             flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
     }
@@ -12406,6 +12421,7 @@
     const otraUnidadTxt = (ct, tipo) => `Este conductor (${DOC_CORTO[tipo]} ${ct.datos.c.dni}) todavía tiene un contrato sin terminar en la unidad ${ct.placa} (${ct.codigo}). Primero termínelo: ficha de ${ct.placa} → Contrato → «El conductor deja la unidad».`;
     // 24 dic 2026 (pedido de Jefferson): conductor que ya estuvo → su contrato nuevo (misma u otra unidad) se rellena con sus datos y las fotos de su documento y licencia.
     // Nunca se copian la firma, la huella ni las condiciones (renta, garantía, plazo, inicio, día y horario de inspección): son de cada contrato.
+    const FALTA_REP = 'Falta el representante que firma por la empresa: complételo en la «Ficha contractual» de la unidad.';
     const CAMPOS_COND = ['nombre', 'civil', 'domicilio', 'cel', 'ref', 'refRel', 'nac', 'libre'];
     const COND_VACIO = { nombre: '', civil: 'soltero', domicilio: '', cel: '', ref: '', refRel: '', nac: '', libre: '' };
     const claveCond = x => docCt(x).toUpperCase().replace(/[^A-Z0-9]/g, '') || norm((x.datos && x.datos.c && x.datos.c.nombre) || '');
@@ -12868,6 +12884,10 @@
             const ocupa = ctDeOtroConductor(todos, v.placa, c.dni);
             if (ocupa)
                 return otroConductorTxt(ocupa);
+            if (sinRepresentante(f.arr))
+                return FALTA_REP;
+            if (!c.civil)
+                return 'Elija el estado civil del conductor.';
             if (!c.domicilio.trim())
                 return 'Falta el domicilio.';
             if (!c.cel || telError(c.cel))
@@ -12939,6 +12959,10 @@
                 return setErr('Falta la firma.');
             if (!nombreA.trim())
                 return setErr('Indique quién firma.');
+            if (sinRepresentante(row.datos.arr))
+                return setErr(FALTA_REP + ' Después use «← Corregir datos».');
+            if (!row.datos.c.civil)
+                return setErr('Falta el estado civil del conductor: use «← Corregir datos».');
             setErr('');
             setBusy('Guardando firma…');
             try {
@@ -13166,7 +13190,9 @@
                         React.createElement(Field, { label: 'N.º de ' + DOC_CORTO[tipoDocDe(c)] },
                             React.createElement("input", { inputMode: tipoDocDe(c) === 'dni' ? 'numeric' : 'text', value: c.dni, onChange: e => setC({ ...c, dni: limpiarDoc(tipoDocDe(c), e.target.value) }), className: inputCls + ' uppercase' })),
                         React.createElement(Field, { label: "Estado civil" },
-                            React.createElement("select", { value: c.civil, onChange: set('civil'), className: inputCls }, ['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => React.createElement("option", { key: x }, x))))),
+                            React.createElement("select", { value: c.civil || '', onChange: set('civil'), className: inputCls },
+                                !c.civil && React.createElement("option", { value: "" }, "Elija\u2026"),
+                                ['soltero', 'casado', 'conviviente', 'divorciado', 'viudo'].map(x => React.createElement("option", { key: x }, x))))),
                     React.createElement(Field, { label: "Domicilio" },
                         React.createElement("input", { value: c.domicilio, onChange: set('domicilio'), className: inputCls + ' uppercase' })),
                     React.createElement(Field, { label: "Celular" },
