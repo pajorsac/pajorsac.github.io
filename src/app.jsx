@@ -1244,6 +1244,8 @@ function ConfirmBox({ title, text, onYes, onNo, yes = 'Sí, confirmar', no = 'Co
 function OfflineBadge({ online, corto }) {
   const { pend, flushing: env } = useSync();
   if (corto && online && !pend && !env) return <span role="img" aria-label="Sincronizado" title="Sincronizado" className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10"><CheckCircle2 className="w-5 h-5 text-emerald-400" /></span>;
+  if (corto) { const t = !online ? (pend ? `Sin señal, ${pend} por enviar` : 'Sin señal, guardando en el equipo') : `Enviando ${pend || ''}`.trim(); const I = online ? RefreshCw : WifiOff; // celular: círculo del mismo tamaño que el check, con el número por enviar
+    return <span role="img" aria-label={t} title={t} className={`relative inline-flex items-center justify-center w-9 h-9 rounded-full ${online ? 'bg-white/10 text-[#ecc35e]' : 'bg-amber-400 text-slate-950'}`}><I className={'w-5 h-5' + (online ? ' animate-spin' : '')} />{pend > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-slate-950 text-[10px] font-bold flex items-center justify-center">{pend}</span>}</span>; }
   if (!online) return <span className="nowrap inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-400 text-slate-950"><WifiOff className="w-3.5 h-3.5" />Sin señal{pend ? ` · ${pend} por enviar` : ' · guardando local'}</span>;
   if (pend || env) return <span className="nowrap inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-white/10 text-[#ecc35e]"><RefreshCw className="w-3.5 h-3.5 animate-spin" />Enviando {pend || ''}…</span>;
   return <span className="nowrap inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-white/10 text-zinc-300"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />Sincronizado</span>;
@@ -2872,8 +2874,8 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
     <div className={esCob ? 'h-[100dvh] flex flex-col overflow-hidden pb-[calc(54px+env(safe-area-inset-bottom))] sm:pb-0' : 'min-h-[100dvh]'}>
       <header className="cab-pajor shrink-0 bg-black text-white px-4 lg:px-8 py-2 sm:py-3 sm:sticky top-0 z-20">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap">PAJOR SAC</p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span><span className="saludo-fiesta arriba" /></div></div></div>
-          <div className="flex items-center gap-2"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
+          <div className="flex items-center gap-2 min-w-0"><img src={LOGO} alt="Pajor" className="w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" /><div className="min-w-0"><p className="text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap flex items-center gap-2">PAJOR SAC<span data-t="dueno-cel" className="sm:hidden text-[11px] tracking-normal font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span></p><div className="flex items-center gap-2 min-w-0"><h1 className="font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0">Control de flota</h1><span className="hidden sm:inline nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black">{BASE.nombre}</span><span className="saludo-fiesta arriba" /></div></div></div>
+          <div className="flex items-center gap-2 shrink-0"><span className="hidden sm:inline"><OfflineBadge online={online} /></span><span className="sm:hidden"><OfflineBadge online={online} corto /></span><div className="relative"><button onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Menú de usuario" className="min-h-[44px] px-3 rounded-lg bg-white/10 font-semibold text-sm inline-flex items-center gap-1.5"><Users className="w-4 h-4" /><span className="hidden min-[400px]:inline">{acceso && acceso.nombre ? acceso.nombre.split(' ')[0] : 'Mi cuenta'}</span></button>
             {menu && <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 z-40 overflow-hidden">
               <p className="px-3 py-2 text-xs text-slate-500 border-b break-all">{acceso.nombre ? acceso.nombre + ' · ' : ''}usuario: {aUsuario(acceso.email)}</p>
               <BotonTema />
@@ -2899,7 +2901,7 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
           onEstado={k => { setFil(k); setProb(''); setQ(''); cambiarTab('vehiculos'); }}
           acciones={<>
             <button onClick={() => setModal('masiva')} className="min-h-[44px] px-4 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center justify-center gap-2 hover:bg-zinc-900 col-span-2 sm:col-span-1"><ListChecks className="w-4 h-4" />Registrar revisiones / KM</button>
-            <button onClick={() => setModal('avisar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500"><MessageCircle className="w-4 h-4 text-[#1fa855]" />Avisar a conductores</button>
+            <button onClick={() => setModal('avisar')} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500"><MessageCircle className="w-4 h-4 shrink-0 text-[#1fa855]" /><span className="leading-tight text-left">Avisar a conductores</span></button>
             <button onClick={() => { refrescarCob(); setModal('reportes'); }} className="min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60"><FileSpreadsheet className="w-4 h-4 text-slate-600" />Reportes</button>
           </>}
           arriba={<EntregasEnCurso db={db} onOpen={onOpen} toast={toast} online={online} />}
@@ -2911,14 +2913,14 @@ function Panel({ db, api, acceso, online, onExit, onOpen, toast, contratos, reca
           <Buscador data={data} onOpen={onOpen} q={q} setQ={setQ} />
           <Deslizable foco={fil} className="grid grid-cols-2 sm:flex gap-2 py-2">
             {[['todos', 'Todos', data.length], ['rojo', 'Críticos', cuenta('rojo')], ['ambar', 'Atención', cuenta('ambar')], ['verde', 'Al día', cuenta('verde')]].map(([k, l, c]) => (
-              <button key={k} onClick={() => setFil(k)} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{k !== 'todos' ? <EstadoIcon estado={k} className="w-4 h-4" /> : <Car className="w-4 h-4" />}{l} <span className="opacity-70">{c}</span></button>
+              <button key={k} onClick={() => setFil(k)} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-2 ${fil === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{k !== 'todos' ? <EstadoIcon estado={k} className="w-4 h-4" /> : <Car className="w-4 h-4" />}{l} <span className="opacity-70 ml-auto sm:ml-0">{c}</span></button>
             ))}
           </Deslizable>
-          <Deslizable foco={prob} className="flex flex-wrap items-center gap-2 pb-2">
-            <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1">Ver solo</span>
+          <Deslizable foco={prob} className="filtros-par con-titulo grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pb-2">
+            <span className="col-span-2 sm:col-span-1 shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1">Ver solo</span>
             {PROBS.map(p => { const c = cuentaProb(p); const on = prob === p[0]; const I = p[2] || FileText; return (
-              <button key={p[0]} onClick={() => setProb(on ? '' : p[0])} aria-pressed={on} className={`shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-slate-300 text-slate-900' : 'bg-white border-slate-200 text-slate-500'}`}>
-                <I className="w-4 h-4" />{p[1]}<span className={`min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center ${on ? 'bg-[#ecc35e] text-black' : c ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'}`}>{c}</span>
+              <button key={p[0]} onClick={() => setProb(on ? '' : p[0])} aria-pressed={on} className={`shrink-0 min-h-[44px] px-2 sm:px-3 rounded-full font-semibold text-[13px] tracking-tight sm:text-sm sm:tracking-normal leading-tight text-left border-2 inline-flex items-center gap-1 sm:gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-slate-300 text-slate-900' : 'bg-white border-slate-200 text-slate-500'}`}>
+                <I className="w-4 h-4 shrink-0" /><span>{p[1]}</span><span className={`ml-auto sm:ml-0 shrink-0 min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center ${on ? 'bg-[#ecc35e] text-black' : c ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'}`}>{c}</span>
               </button>); })}
             {(prob || fil !== 'todos') && <button onClick={() => { setProb(''); setFil('todos'); }} className="shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm text-[#a87a1c] underline">Quitar filtros</button>}
           </Deslizable>
@@ -3234,7 +3236,7 @@ function EstadoFlota({ data, db, onOpen, toast, onFiltrar, contratos, onEstado, 
   const total = data.length || 1;
   const c = e => data.filter(d => d.a.estadoGeneral === e).length;
   const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.largo || it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n') + `\n\n*Papeletas pendientes*\n${pend.length ? `🔴 ${pend.length} · ${soles(sumaP(pend))}: ` + pend.map(r => `${r.placa} (${r.entidad || 'sin entidad'} ${soles(r.monto)})`).join('; ') : '🟢 ninguna'}`;
-  const chip = (k, txt, n, niv) => <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} className={`shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 inline-flex items-center gap-1.5 ${filtro === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-900'}`}>{txt}{n > 0 && <span className={`min-w-[20px] h-5 px-1 rounded-full text-xs font-bold inline-flex items-center justify-center ${COLORS[niv].chip}`}>{n}</span>}</button>;
+  const chip = (k, txt, n, niv) => <button key={k} onClick={() => setFiltro(k)} aria-pressed={filtro === k} className={`shrink-0 min-h-[44px] sm:min-h-[40px] px-4 sm:px-3 rounded-full text-sm font-semibold border-2 inline-flex items-center justify-between sm:justify-start gap-1.5 ${filtro === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-900'}`}>{txt}{n > 0 && <span className={`min-w-[20px] h-5 px-1 rounded-full text-xs font-bold inline-flex items-center justify-center ${COLORS[niv].chip}`}>{n}</span>}</button>;
   return (
     <section className="space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
@@ -3258,7 +3260,7 @@ function EstadoFlota({ data, db, onOpen, toast, onFiltrar, contratos, onEstado, 
       {cob && <CobranzaInicio cob={cob} />}
       <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-1">
         <h3 className="font-display font-bold text-lg mr-2">Para atender</h3>
-        <div className="flex flex-wrap gap-2">{chip('todo', 'Todo', 0)}{chip('rojo', 'Solo vencido', temas.reduce((s, t) => s + cuentaT(t, 'rojo'), 0), 'rojo')}{temas.map(t => chip(t.k, t.k === 'dec' ? 'Por decidir' : t.t, 0))}</div>
+        <div className="filtros-par grid grid-cols-2 sm:flex sm:flex-wrap gap-2">{chip('todo', 'Todo', 0)}{chip('rojo', 'Solo vencido', temas.reduce((s, t) => s + cuentaT(t, 'rojo'), 0), 'rojo')}{temas.map(t => chip(t.k, t.k === 'dec' ? 'Por decidir' : t.t, 0))}</div>
       </div>
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3" data-t="para-atender">
         {vistos.map(t => { const I = t.icon, nr = cuentaT(t, 'rojo'), na = cuentaT(t, 'ambar'); return (
@@ -3305,10 +3307,12 @@ function Vehiculo({ db, placa, api, acceso, online, onBack, foco, toast, contrat
 
   return (
     <div className="min-h-[100dvh] pb-12">
-      {bajo && <div className="cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 h-14 flex items-center gap-2">
+      {bajo && <div className="cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 py-1.5 min-h-[56px] flex items-center gap-2" data-t="barra-ficha">
         <button onClick={onBack} aria-label="Volver a la flota" className="min-h-[44px] min-w-[44px] -ml-2 inline-flex items-center justify-center"><ChevronLeft className="w-6 h-6 text-[#e3b54a]" /></button>
-        <Plate placa={v.placa} /><span className="flex-1 min-w-0 truncate text-sm text-zinc-300">{v.conductor || `${v.marca} ${v.modelo}`}</span>
-        <span className="font-display font-extrabold nowrap">{fmt(v.kmActual)} <span className="text-xs font-sans font-normal text-zinc-400">km</span></span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2"><Plate placa={v.placa} /><span className="font-display font-extrabold leading-tight nowrap">{fmt(v.kmActual)} <span className="text-xs font-sans font-normal text-zinc-400">km</span></span></div>
+          <p className="text-xs leading-tight text-zinc-300 mt-1">{v.conductor || `${v.marca} ${v.modelo}`}</p>
+        </div>
       </div>}
       <header className="banner-ficha bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20">
         <div className="max-w-[1440px] mx-auto">
@@ -3588,8 +3592,8 @@ function Historial({ tipoIni, a, esGer, onAnular, onCorregir, onResponsable, onP
   return (
     <section>
       <h3 className="font-display font-extrabold text-lg mb-2 flex items-center gap-2"><History className="w-5 h-5 text-[#a87a1c]" />Historial completo</h3>
-      <Deslizable foco={tipo} fondo="#ffffff" className="flex flex-wrap gap-2 pb-2">
-        {Object.entries(TIPOS).map(([k, [l]]) => <button key={k} onClick={() => { setTipo(k); if (k !== 'mant' && k !== 'todo') setPieza(''); }} className={`shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}
+      <Deslizable foco={tipo} fondo="#ffffff" className="filtros-par grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pb-2">
+        {Object.entries(TIPOS).map(([k, [l]]) => <button key={k} onClick={() => { setTipo(k); if (k !== 'mant' && k !== 'todo') setPieza(''); }} className={`shrink-0 min-h-[44px] px-3 sm:px-4 rounded-full font-semibold text-[13px] sm:text-sm leading-tight text-left sm:text-center border-2 ${tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}`}>{l}</button>)}
       </Deslizable>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1">
         {(tipo === 'mant' || tipo === 'todo') && <label className="col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600">Pieza<select value={pieza} onChange={e => { setPieza(e.target.value); if (e.target.value) setTipo('mant'); }} className={inputCls + ' mt-1'}><option value="">Todas las piezas</option>{piezas.map(p => <option key={p}>{p}</option>)}</select></label>}

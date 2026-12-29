@@ -1831,6 +1831,13 @@
         if (corto && online && !pend && !env)
             return React.createElement("span", { role: "img", "aria-label": "Sincronizado", title: "Sincronizado", className: "inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10" },
                 React.createElement(CheckCircle2, { className: "w-5 h-5 text-emerald-400" }));
+        if (corto) {
+            const t = !online ? (pend ? `Sin señal, ${pend} por enviar` : 'Sin señal, guardando en el equipo') : `Enviando ${pend || ''}`.trim();
+            const I = online ? RefreshCw : WifiOff; // celular: círculo del mismo tamaño que el check, con el número por enviar
+            return React.createElement("span", { role: "img", "aria-label": t, title: t, className: `relative inline-flex items-center justify-center w-9 h-9 rounded-full ${online ? 'bg-white/10 text-[#ecc35e]' : 'bg-amber-400 text-slate-950'}` },
+                React.createElement(I, { className: 'w-5 h-5' + (online ? ' animate-spin' : '') }),
+                pend > 0 && React.createElement("span", { className: "absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-slate-950 text-[10px] font-bold flex items-center justify-center" }, pend));
+        }
         if (!online)
             return React.createElement("span", { className: "nowrap inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-400 text-slate-950" },
                 React.createElement(WifiOff, { className: "w-3.5 h-3.5" }),
@@ -5785,12 +5792,14 @@
                     React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                         React.createElement("img", { src: LOGO, alt: "Pajor", className: "w-12 h-9 sm:w-16 sm:h-12 object-contain shrink-0" }),
                         React.createElement("div", { className: "min-w-0" },
-                            React.createElement("p", { className: "text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap" }, "PAJOR SAC"),
+                            React.createElement("p", { className: "text-[10px] tracking-[.18em] text-zinc-400 font-semibold leading-tight nowrap flex items-center gap-2" },
+                                "PAJOR SAC",
+                                React.createElement("span", { "data-t": "dueno-cel", className: "sm:hidden text-[11px] tracking-normal font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre)),
                             React.createElement("div", { className: "flex items-center gap-2 min-w-0" },
                                 React.createElement("h1", { className: "font-brand font-extrabold text-lg sm:text-xl chrome leading-tight nowrap shrink-0" }, "Control de flota"),
-                                React.createElement("span", { className: "nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre),
+                                React.createElement("span", { className: "hidden sm:inline nowrap shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ecc35e] text-black" }, BASE.nombre),
                                 React.createElement("span", { className: "saludo-fiesta arriba" })))),
-                    React.createElement("div", { className: "flex items-center gap-2" },
+                    React.createElement("div", { className: "flex items-center gap-2 shrink-0" },
                         React.createElement("span", { className: "hidden sm:inline" },
                             React.createElement(OfflineBadge, { online: online })),
                         React.createElement("span", { className: "sm:hidden" },
@@ -5836,8 +5845,8 @@
                                 React.createElement(ListChecks, { className: "w-4 h-4" }),
                                 "Registrar revisiones / KM"),
                             React.createElement("button", { onClick: () => setModal('avisar'), className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500" },
-                                React.createElement(MessageCircle, { className: "w-4 h-4 text-[#1fa855]" }),
-                                "Avisar a conductores"),
+                                React.createElement(MessageCircle, { className: "w-4 h-4 shrink-0 text-[#1fa855]" }),
+                                React.createElement("span", { className: "leading-tight text-left" }, "Avisar a conductores")),
                             React.createElement("button", { onClick: () => { refrescarCob(); setModal('reportes'); }, className: "min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold text-sm inline-flex items-center justify-center gap-2 hover:border-slate-500 disabled:opacity-60" },
                                 React.createElement(FileSpreadsheet, { className: "w-4 h-4 text-slate-600" }),
                                 "Reportes")), arriba: React.createElement(EntregasEnCurso, { db: db, onOpen: onOpen, toast: toast, online: online }), db: db, cob: verCob ? { r: cobRes, ir: irCob } : null })),
@@ -5861,17 +5870,17 @@
                             k !== 'todos' ? React.createElement(EstadoIcon, { estado: k, className: "w-4 h-4" }) : React.createElement(Car, { className: "w-4 h-4" }),
                             l,
                             " ",
-                            React.createElement("span", { className: "opacity-70" }, c))))),
-                        React.createElement(Deslizable, { foco: prob, className: "flex flex-wrap items-center gap-2 pb-2" },
-                            React.createElement("span", { className: "shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1" }, "Ver solo"),
+                            React.createElement("span", { className: "opacity-70 ml-auto sm:ml-0" }, c))))),
+                        React.createElement(Deslizable, { foco: prob, className: "filtros-par con-titulo grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pb-2" },
+                            React.createElement("span", { className: "col-span-2 sm:col-span-1 shrink-0 text-xs font-bold uppercase tracking-wide text-slate-500 pr-1" }, "Ver solo"),
                             PROBS.map(p => {
                                 const c = cuentaProb(p);
                                 const on = prob === p[0];
                                 const I = p[2] || FileText;
-                                return (React.createElement("button", { key: p[0], onClick: () => setProb(on ? '' : p[0]), "aria-pressed": on, className: `shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm border-2 inline-flex items-center gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-slate-300 text-slate-900' : 'bg-white border-slate-200 text-slate-500'}` },
-                                    React.createElement(I, { className: "w-4 h-4" }),
-                                    p[1],
-                                    React.createElement("span", { className: `min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center ${on ? 'bg-[#ecc35e] text-black' : c ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'}` }, c)));
+                                return (React.createElement("button", { key: p[0], onClick: () => setProb(on ? '' : p[0]), "aria-pressed": on, className: `shrink-0 min-h-[44px] px-2 sm:px-3 rounded-full font-semibold text-[13px] tracking-tight sm:text-sm sm:tracking-normal leading-tight text-left border-2 inline-flex items-center gap-1 sm:gap-1.5 ${on ? 'bg-black text-[#ecc35e] border-black' : c ? 'bg-white border-slate-300 text-slate-900' : 'bg-white border-slate-200 text-slate-500'}` },
+                                    React.createElement(I, { className: "w-4 h-4 shrink-0" }),
+                                    React.createElement("span", null, p[1]),
+                                    React.createElement("span", { className: `ml-auto sm:ml-0 shrink-0 min-w-[22px] h-[22px] px-1.5 rounded-full text-xs font-bold inline-flex items-center justify-center ${on ? 'bg-[#ecc35e] text-black' : c ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'}` }, c)));
                             }),
                             (prob || fil !== 'todos') && React.createElement("button", { onClick: () => { setProb(''); setFil('todos'); }, className: "shrink-0 min-h-[44px] px-3 rounded-full font-semibold text-sm text-[#a87a1c] underline" }, "Quitar filtros")),
                         React.createElement("div", { className: "grid lg:grid-cols-2 2xl:grid-cols-3 gap-2" },
@@ -6413,7 +6422,7 @@
         const total = data.length || 1;
         const c = e => data.filter(d => d.a.estadoGeneral === e).length;
         const resumen = `*PAJOR SAC · Estado de flota*\n${fLarga(Date.now())}\nUnidades: ${data.length} (🔴 ${c('rojo')} · 🟡 ${c('ambar')} · 🟢 ${c('verde')})\n` + res.map(g => `\n*${g.t}*\n` + g.items.map(it => `${it.hits.length ? (it.nivel === 'rojo' ? '🔴' : '🟡') : '🟢'} ${it.largo || it.titulo}: ${it.hits.length ? it.hits.map(h => `${h.v.placa} (${h.det})`).join('; ') : 'ninguno'}`).join('\n')).join('\n') + `\n\n*Papeletas pendientes*\n${pend.length ? `🔴 ${pend.length} · ${soles(sumaP(pend))}: ` + pend.map(r => `${r.placa} (${r.entidad || 'sin entidad'} ${soles(r.monto)})`).join('; ') : '🟢 ninguna'}`;
-        const chip = (k, txt, n, niv) => React.createElement("button", { key: k, onClick: () => setFiltro(k), "aria-pressed": filtro === k, className: `shrink-0 min-h-[40px] px-3 rounded-full text-sm font-semibold border-2 inline-flex items-center gap-1.5 ${filtro === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-900'}` },
+        const chip = (k, txt, n, niv) => React.createElement("button", { key: k, onClick: () => setFiltro(k), "aria-pressed": filtro === k, className: `shrink-0 min-h-[44px] sm:min-h-[40px] px-4 sm:px-3 rounded-full text-sm font-semibold border-2 inline-flex items-center justify-between sm:justify-start gap-1.5 ${filtro === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300 text-slate-900'}` },
             txt,
             n > 0 && React.createElement("span", { className: `min-w-[20px] h-5 px-1 rounded-full text-xs font-bold inline-flex items-center justify-center ${COLORS[niv].chip}` }, n));
         return (React.createElement("section", { className: "space-y-4" },
@@ -6448,7 +6457,7 @@
             cob && React.createElement(CobranzaInicio, { cob: cob }),
             React.createElement("div", { className: "flex flex-col lg:flex-row lg:items-center gap-2 pt-1" },
                 React.createElement("h3", { className: "font-display font-bold text-lg mr-2" }, "Para atender"),
-                React.createElement("div", { className: "flex flex-wrap gap-2" },
+                React.createElement("div", { className: "filtros-par grid grid-cols-2 sm:flex sm:flex-wrap gap-2" },
                     chip('todo', 'Todo', 0),
                     chip('rojo', 'Solo vencido', temas.reduce((s, t) => s + cuentaT(t, 'rojo'), 0), 'rojo'),
                     temas.map(t => chip(t.k, t.k === 'dec' ? 'Por decidir' : t.t, 0)))),
@@ -6531,15 +6540,17 @@
             React.createElement(Copy, { className: "w-5 h-5 text-[#e3b54a]" }));
         const close = () => setModal(null);
         return (React.createElement("div", { className: "min-h-[100dvh] pb-12" },
-            bajo && React.createElement("div", { className: "cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 h-14 flex items-center gap-2" },
+            bajo && React.createElement("div", { className: "cab-suave sm:hidden fixed top-0 inset-x-0 z-30 bg-black text-white px-3 py-1.5 min-h-[56px] flex items-center gap-2", "data-t": "barra-ficha" },
                 React.createElement("button", { onClick: onBack, "aria-label": "Volver a la flota", className: "min-h-[44px] min-w-[44px] -ml-2 inline-flex items-center justify-center" },
                     React.createElement(ChevronLeft, { className: "w-6 h-6 text-[#e3b54a]" })),
-                React.createElement(Plate, { placa: v.placa }),
-                React.createElement("span", { className: "flex-1 min-w-0 truncate text-sm text-zinc-300" }, v.conductor || `${v.marca} ${v.modelo}`),
-                React.createElement("span", { className: "font-display font-extrabold nowrap" },
-                    fmt(v.kmActual),
-                    " ",
-                    React.createElement("span", { className: "text-xs font-sans font-normal text-zinc-400" }, "km"))),
+                React.createElement("div", { className: "flex-1 min-w-0" },
+                    React.createElement("div", { className: "flex items-center justify-between gap-2" },
+                        React.createElement(Plate, { placa: v.placa }),
+                        React.createElement("span", { className: "font-display font-extrabold leading-tight nowrap" },
+                            fmt(v.kmActual),
+                            " ",
+                            React.createElement("span", { className: "text-xs font-sans font-normal text-zinc-400" }, "km"))),
+                    React.createElement("p", { className: "text-xs leading-tight text-zinc-300 mt-1" }, v.conductor || `${v.marca} ${v.modelo}`))),
             React.createElement("header", { className: "banner-ficha bg-black text-white px-4 lg:px-8 pt-3 pb-4 sm:sticky top-0 z-20" },
                 React.createElement("div", { className: "max-w-[1440px] mx-auto" },
                     React.createElement("div", { className: "flex items-center justify-between gap-2" },
@@ -7059,8 +7070,8 @@
             React.createElement("h3", { className: "font-display font-extrabold text-lg mb-2 flex items-center gap-2" },
                 React.createElement(History, { className: "w-5 h-5 text-[#a87a1c]" }),
                 "Historial completo"),
-            React.createElement(Deslizable, { foco: tipo, fondo: "#ffffff", className: "flex flex-wrap gap-2 pb-2" }, Object.entries(TIPOS).map(([k, [l]]) => React.createElement("button", { key: k, onClick: () => { setTipo(k); if (k !== 'mant' && k !== 'todo')
-                    setPieza(''); }, className: `shrink-0 min-h-[44px] px-4 rounded-full font-semibold text-sm border-2 ${tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
+            React.createElement(Deslizable, { foco: tipo, fondo: "#ffffff", className: "filtros-par grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pb-2" }, Object.entries(TIPOS).map(([k, [l]]) => React.createElement("button", { key: k, onClick: () => { setTipo(k); if (k !== 'mant' && k !== 'todo')
+                    setPieza(''); }, className: `shrink-0 min-h-[44px] px-3 sm:px-4 rounded-full font-semibold text-[13px] sm:text-sm leading-tight text-left sm:text-center border-2 ${tipo === k ? 'bg-black text-[#ecc35e] border-black' : 'bg-white border-slate-300'}` }, l))),
             React.createElement("div", { className: "grid grid-cols-2 sm:grid-cols-3 gap-2 mt-1" },
                 (tipo === 'mant' || tipo === 'todo') && React.createElement("label", { className: "col-span-2 sm:col-span-1 text-xs font-semibold text-slate-600" },
                     "Pieza",
