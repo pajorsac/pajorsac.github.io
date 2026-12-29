@@ -3373,9 +3373,9 @@
                                         contadoDespues(i) && React.createElement("label", { className: aviso + ' flex items-start gap-3 cursor-pointer' },
                                             React.createElement("input", { type: "checkbox", checked: i.despues, onChange: e => pon(i.codigo, { despues: e.target.checked }), className: "w-6 h-6 shrink-0", "data-t": "kdl-despues" }),
                                             React.createElement("span", null,
-                                                "Se cont\u00F3 el ",
+                                                "Este producto ya se cont\u00F3 el ",
                                                 fCorta(ini[i.codigo].fecha),
-                                                ". Confirmo que esta mercader\u00EDa lleg\u00F3 despu\u00E9s y no est\u00E1 en ese conteo.")));
+                                                ". Marque solo si esta compra lleg\u00F3 despu\u00E9s de contarlo. Si ya estaba en el almac\u00E9n, qu\u00EDtelo para no sumarlo dos veces.")));
                                 }));
                         })(),
                         d.items.some(i => !ini[i.codigo]) && React.createElement("p", { className: "text-xs text-slate-600" }, "Hab\u00EDa antes: cu\u00E1nto quedaba en el almac\u00E9n antes de esta compra. Si no quedaba nada, ponga 0."),
