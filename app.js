@@ -5527,12 +5527,16 @@
                         const x = ctr[c.id] || {};
                         const d = c.datos || {};
                         const fa = c.firma_fecha || (c.firma_arrendatario && c.firma_arrendatario.fecha);
-                        return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}), ...(x.fuera ? { fueraCob: x.fuera } : {}) } };
+                        return { ...c, firma_arrendatario: fa ? { fecha: fa } : null, datos: { ...d, c: { ...(d.c || {}), ...(x.libre ? { libre: x.libre } : {}), ...(x.nac ? { nac: x.nac } : {}) }, ...(x.celActual ? { celActual: x.celActual } : {}), ...(x.tarifas ? { tarifas: x.tarifas } : {}), ...(x.arranque ? { arranque: x.arranque } : {}), ...(x.fuera ? { fueraCob: x.fuera } : esVenta(c) ? { fueraCob: { motivo: 'Alquiler venta' } } : {}) } };
                     });
+                    // Alquiler venta (29 dic): Cobranzas aún no lo lleva. Tampoco avisa «sin contrato» ni «papeleta sin cuenta» de esas unidades mientras dura el contrato.
+                    const ventas = contratos.filter(esVenta);
+                    const enVenta = (placa, dia, quien) => ventas.some(c => c.placa === placa && (c.inicio < dia || (c.inicio === dia && norm(quien) === norm(c.datos.c.nombre))) && (c.estado === 'firmado' || (c.terminado && dia <= c.terminado.fecha)));
                     const filas = cob.filter(r => !String(r.id).startsWith('ctr:'));
                     const base = {};
                     filas.forEach(r => { base[r.id] = JSON.stringify(r.datos); });
-                    const B = window.__COB_BASE = { t: { contratos, vehiculos: vs, registros: [...paps, ...avisos], cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [], leido: Date.now(),
+                    const hoyV = fechaISO(new Date());
+                    const B = window.__COB_BASE = { t: { contratos, vehiculos: vs.map(x => enVenta(x.placa, hoyV, x.conductor) ? { ...x, conductor: '' } : x), registros: [...paps, ...avisos].filter(r => !enVenta(r.placa, diaLima(new Date(r.fecha).getTime()), ((r.datos || {}).responsable || {}).nombre || r.conductor)), cobranzas: filas.map(r => ({ id: r.id, datos: r.datos })) }, usuario: email, partes: { avisos: true }, alCambiar: [], leido: Date.now(),
                         abrirVehiculo: (placa, foco) => { window.focus(); cb.current.onOpen(placa, foco); }, volver: () => { window.focus(); volverAtras(); }, // el teclado pasa del marco a la página (si no, Esc y los atajos quedaban sin efecto)
                         alPintar: () => { const w = ventana(); if (!w)
                             return; if (cargado.current && visto.current && w.COB.UI.vista !== quiere.current)
@@ -6376,6 +6380,8 @@
         const hoyC = fechaISO(new Date());
         const dd = c => Math.round((new Date(c.fin + 'T12:00') - new Date(hoyC + 'T12:00')) / DAY);
         const ult = v => { const c = (contratos || []).filter(c => c.placa === v.placa && (c.estado === 'firmado' || c.estado === 'terminado')).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0]; return c && c.estado === 'firmado' ? c : null; };
+        const ultV = v => { const c = ult(v); return c && esVenta(c) ? c : null; };
+        const ultA = v => { const c = ult(v); return c && !esVenta(c) ? c : null; };
         const comp = est => a => a.componentes.filter(x => x.estado === est).sort((x, y) => x.urg - y.urg).map(x => [x.nombre, compTxt(x)]);
         const GRUPOS = [
             { k: 'rev', t: 'Revisiones y KM', icon: Gauge, items: [
@@ -6385,8 +6391,9 @@
                     { k: 'ritmo', titulo: 'Va por encima de 200 km/día', nivel: 'ambar', f: a => a.enCurso && a.enCurso.exceso > 0 ? `${fmt(a.enCurso.km)}/${fmt(a.enCurso.limite)} km` : null, p: a => [[`límite a hoy ${fmt(a.enCurso.limite)} km`, `${fmt(a.enCurso.km)} km`]], s: a => a.enCurso ? a.enCurso.exceso : 0 },
                 ] },
             ...(Array.isArray(contratos) ? [{ k: 'ctr', t: 'Contratos', icon: FileText, items: [
-                        { k: 'ctrv', foco: 'contrato', titulo: 'Vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ult(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, p: (a, v) => [[v.conductor || ult(v).conductor, `hace ${-dd(ult(v))} d`]], s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
-                        { k: 'ctrp', foco: 'contrato', titulo: 'Por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ult(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, p: (a, v) => [[v.conductor || ult(v).conductor, dd(ult(v)) === 0 ? 'hoy' : `${dd(ult(v))} días`]], s: (a, v) => { const c = ult(v); return c ? -dd(c) : 0; } },
+                        { k: 'ctrv', foco: 'contrato', titulo: 'Vencidos sin renovar', nivel: 'rojo', f: (a, v) => { const c = ultA(v); return c && dd(c) < 0 ? `${c.conductor.split(' ')[0]} · venció hace ${-dd(c)} d` : null; }, p: (a, v) => [[v.conductor || ultA(v).conductor, `hace ${-dd(ultA(v))} d`]], s: (a, v) => { const c = ultA(v); return c ? -dd(c) : 0; } },
+                        { k: 'ctrp', foco: 'contrato', titulo: 'Por vencer (15 días)', nivel: 'ambar', f: (a, v) => { const c = ultA(v); return c && dd(c) >= 0 && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) === 0 ? 'vence hoy' : dd(c) + ' d'}` : null; }, p: (a, v) => [[v.conductor || ultA(v).conductor, dd(ultA(v)) === 0 ? 'hoy' : `${dd(ultA(v))} días`]], s: (a, v) => { const c = ultA(v); return c ? -dd(c) : 0; } },
+                        { k: 'ctrav', foco: 'contrato', titulo: 'Alquiler venta: últimas cuotas', nota: 'Al terminar de pagar se firma la transferencia; no se renueva.', nivel: 'ambar', f: (a, v) => { const c = ultV(v); return c && dd(c) <= 15 ? `${c.conductor.split(' ')[0]} · ${dd(c) < 0 ? `última cuota hace ${-dd(c)} d` : dd(c) === 0 ? 'última cuota hoy' : `última cuota en ${dd(c)} d`}` : null; }, p: (a, v) => [[v.conductor || ultV(v).conductor, dd(ultV(v)) < 0 ? `hace ${-dd(ultV(v))} d` : dd(ultV(v)) === 0 ? 'hoy' : `${dd(ultV(v))} días`]], s: (a, v) => { const c = ultV(v); return c ? -dd(c) : 0; } },
                         { k: 'ctrs', titulo: 'Por subir', nota: 'Tienen conductor pero no contrato en la página: Cobranzas no puede cobrarles.', nivel: 'ambar', foco: v => puedeRegistrarAnterior(v.placa, contratos) ? 'anterior' : undefined, f: (a, v) => v.activo !== false && String(v.conductor || '').trim() && !contratos.some(c => c.placa === v.placa && c.estado === 'firmado') ? v.conductor : null, p: (a, v) => [[v.conductor, puedeRegistrarAnterior(v.placa, contratos) ? 'Subir' : 'Ver']] },
                     ] }] : []),
             { k: 'mant', t: 'Mantenimiento', icon: Wrench, items: [
@@ -6714,22 +6721,24 @@
                                     const dias = ct && esISO(ct.fin) ? Math.round((iniDia(ct.fin) - iniDia(fechaISO(new Date()))) / DIA_MS) : null;
                                     const est = !ct ? 'ambar' : dias == null ? 'ambar' : dias < 0 ? 'rojo' : dias <= 15 ? 'ambar' : 'verde';
                                     const yaRenovo = ct && (contratos || []).some(x => x.placa === v.placa && x !== ct && (x.estado === 'borrador' || x.estado === 'firmado') && x.inicio > ct.inicio); // ya hay una renovación (firmada o a medias): se entra a verla
-                                    const pill = React.createElement(Pill, { estado: est }, !ct ? 'Sin contrato' : dias == null ? 'Sin dato' : dias < 0 ? `Vencido hace ${-dias} d` : dias === 0 ? 'Vence hoy' : `${dias} días`);
+                                    const pill = React.createElement(Pill, { estado: est }, !ct ? 'Sin contrato' : dias == null ? 'Sin dato' : dias < 0 ? (esVenta(ct) ? `Última cuota hace ${-dias} d` : `Vencido hace ${-dias} d`) : dias === 0 ? (esVenta(ct) ? 'Última cuota hoy' : 'Vence hoy') : `${dias} días`);
                                     return React.createElement("div", { "data-t": "doc-contrato", className: "flex items-center gap-3 p-3" },
                                         React.createElement("span", { className: `w-10 h-10 rounded-full shrink-0 flex items-center justify-center ${COLORS[est].card} ${COLORS[est].icon} border` },
                                             React.createElement(PenLine, { className: "w-5 h-5" })),
                                         React.createElement("div", { className: "flex-1 min-w-0" },
-                                            React.createElement("p", { className: "font-semibold leading-tight" }, "Contrato del conductor"),
+                                            React.createElement("p", { className: "font-semibold leading-tight" }, esVenta(ct) ? 'Contrato del conductor · Alquiler venta' : 'Contrato del conductor'),
                                             React.createElement("p", { className: "text-xs text-slate-600" }, ct ? React.createElement(React.Fragment, null,
                                                 ct.conductor || v.conductor,
                                                 " \u00B7 ",
                                                 ct.codigo,
                                                 esISO(ct.fin) ? React.createElement(React.Fragment, null,
-                                                    " \u00B7 vence ",
+                                                    " \u00B7 ",
+                                                    esVenta(ct) ? 'última cuota' : 'vence',
+                                                    " ",
                                                     React.createElement("span", { className: "nowrap" }, fCorta(ct.fin + 'T12:00'))) : '') : `${v.conductor}: sin contrato firmado en la app`),
                                             React.createElement("div", { className: "mt-1 sm:hidden" }, pill)),
                                         React.createElement("span", { className: "hidden sm:inline-flex" }, pill),
-                                        esGer && ct && ctVigente === ct && est !== 'verde' && !yaRenovo ? React.createElement("button", { onClick: () => { cambiarVtab('contrato'); setPedirRenovar(true); }, "aria-label": "Renovar contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                                        esGer && ct && ctVigente === ct && est !== 'verde' && !yaRenovo && !esVenta(ct) ? React.createElement("button", { onClick: () => { cambiarVtab('contrato'); setPedirRenovar(true); }, "aria-label": "Renovar contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                                             React.createElement(RefreshCw, { className: "w-4 h-4" }),
                                             "Renovar") : esGer && React.createElement("button", { onClick: () => cambiarVtab('contrato'), "aria-label": "Ver contrato", className: "shrink-0 min-h-[44px] px-3 rounded-lg bg-white border border-slate-300 hover:border-slate-500 text-slate-900 font-semibold text-sm inline-flex items-center gap-1 transition" },
                                             React.createElement(FileText, { className: "w-4 h-4 text-[#a87a1c]" }),
@@ -10375,7 +10384,8 @@
         m++; const [y, mo, dd] = fin.split('-').map(Number); const dias = Math.round((new Date(y, mo - 1, dd, 12) - new Date(sumarMeses(inicio, m).setHours(12))) / 864e5); return { m, dias }; };
     const plazoCorteTxt = (inicio, fin) => { const { m, dias } = plazoHasta(inicio, fin); return `${m} ${m === 1 ? 'mes' : 'meses'}${dias ? ` y ${dias} ${dias === 1 ? 'día' : 'días'}` : ''}`; };
     const conCorte = c => !!(c && c.unidad !== 'dias' && esISO(c.finCorte));
-    const finDeContrato = c => { if (conCorte(c)) {
+    const finDeContrato = c => { if (esVenta(c))
+        return avUltima(c.av || {}); if (conCorte(c)) {
         const [a, b, e] = c.finCorte.split('-').map(Number);
         return new Date(a, b - 1, e);
     } const [y, mo, dd] = String(c.inicio).split('-').map(Number); return c.unidad === 'dias' ? new Date(y, mo - 1, dd + Number(c.plazo)) : new Date(y, mo - 1 + Number(c.plazo), dd); };
@@ -10409,14 +10419,14 @@
         const c = s.c, ini = new Date(c.inicio + 'T12:00:00'), renta = Number(c.renta) || 0;
         const mes = MESES_C[ini.getMonth()];
         return {
-            u: s.u, arrendador: arrendadorTxt(s.arr),
+            ...(esVenta(c) ? { av: avLimpio(c.av || {}) } : {}), u: s.u, arrendador: arrendadorTxt(s.arr),
             nombre: String(c.nombre || '').toUpperCase(), dni: c.dni, docTxt: DOC_TXT[tipoDocDe(c)], civil: c.civil, domicilio: String(c.domicilio || '').toUpperCase(), cel: c.cel, ref: c.ref || '—', refRel: c.refRel || '—',
             renta, rentaL: enLetras(renta), garantia: garImpresa(c), garantiaL: enLetras(garImpresa(c)), plazo: conCorte(c) ? plazoHasta(c.inicio, c.finCorte).m : c.plazo, plazoU: plazoUnidad(c), fin: fLargaMay(finDeContrato(c)),
             pen3: renta * 3, pen3L: enLetras(renta * 3), pen2: renta * 2, pen2L: enLetras(renta * 2), km: fmt(s.km), dia: DIAS_MAY[Number(c.dia)], horario: c.horario,
             lugarFecha: `En señal de conformidad las partes suscriben este documento en la ciudad de LIMA, CALLAO ${ini.getDate() === 1 ? 'al 1 día' : 'a los ' + ini.getDate() + ' días'} del mes de ${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${ini.getFullYear()}.`,
         };
     }
-    function clausulasContrato(d) {
+    function clausulasAlquiler(d) {
         const V = k => String(d[k] == null ? '' : d[k]);
         const U = t => String(t == null ? '' : t);
         const u = d.u;
@@ -10453,8 +10463,288 @@
             ['VIGÉSIMO OCTAVO', `EL ARRENDATARIO autoriza a EL ARRENDADOR, como titular del banco de datos${/PAJOR/i.test(String(d.arrendador)) ? '' : ', y a PAJOR S.A.C., como encargada de la administración de la flota,'} a tratar sus datos personales conforme a la Ley N.º 29733, Ley de Protección de Datos Personales, y su Reglamento aprobado por Decreto Supremo N.º 016-2024-JUS. Los datos tratados son: nombres, documento de identidad, domicilio, teléfono, licencia de conducir, firma, huella dactilar, resultados de la consulta de su récord de conductor, papeletas e infracciones, y las fotografías y videos del vehículo tomados en su entrega y devolución, en los que podría aparecer su imagen o su voz. Las finalidades son: identificarlo; celebrar, ejecutar y acreditar el presente contrato; registrar la entrega y devolución del vehículo; atender y asignar papeletas e infracciones; gestionar cobros; y cumplir obligaciones legales o requerimientos de autoridad. Los datos se almacenan en servicios tecnológicos contratados para tal fin, con servidores ubicados fuera del Perú, lo que EL ARRENDATARIO acepta como transferencia internacional; solo se comunicarán a autoridades cuando la ley lo exija. Se conservarán durante la vigencia del contrato y hasta cinco (5) años después de su término. EL ARRENDATARIO podrá ejercer sus derechos de acceso, rectificación, cancelación y oposición mediante solicitud escrita dirigida al domicilio de EL ARRENDADOR señalado en este contrato. Asimismo, autoriza de forma expresa el registro de su huella dactilar, dato sensible, con la única finalidad de identificarlo y acreditar su firma en el presente contrato y sus anexos.`, true],
         ];
     }
+    /* ---------- Alquiler venta (29 dic 2026, pedido de Jefferson) ----------
+       Mismo contrato digital (firma, huella, celular, checklist, Drive), con otro texto y otras condiciones: c.modalidad = 'venta' y c.av = {precio, inicial, cuota…}.
+       Las partes se siguen llamando EL ARRENDADOR y EL ARRENDATARIO: así el PDF del servidor y la página del conductor no cambian. */
+    const esVenta = x => !!x && (x.modalidad === 'venta' || !!(x.datos && x.datos.c && x.datos.c.modalidad === 'venta'));
+    const AV_FREC = [['diaria', 'Diaria'], ['semanal', 'Semanal'], ['mensual', 'Mensual']];
+    const AV_FREC_TXT = { diaria: 'diarias', semanal: 'semanales', mensual: 'mensuales' };
+    const AV_SALTA = [['no', 'Se paga todos los días'], ['dom', 'No se paga los domingos'], ['sab', 'No se paga los sábados']];
+    const AV_GASTOS = [['mant', 'Mantenimiento preventivo (aceite, filtros, frenos)'], ['desg', 'Reparaciones por desgaste normal'], ['soat', 'SOAT'], ['rt', 'Revisión técnica'], ['gas', 'Certificación de gas y cilindro', 1], ['gps', 'GPS', 1], ['imp', 'Impuesto al patrimonio vehicular'], ['seg', 'Seguro contra robo o choque', 1], ['res', 'Inscribir la reserva de propiedad en SUNARP', 1], ['tra', 'Notaría y SUNARP de la transferencia final']];
+    const AV_QUIEN = { arr: 'EL ARRENDADOR', con: 'EL ARRENDATARIO', mitad: 'ambas partes, por mitades' };
+    const avN = x => Number(x) || 0;
+    const avSuma = a => avN(a.inicial) + avN(a.cuota) * avN(a.nCuotas) + avN(a.final);
+    // Fecha de la última cuota
+    const avUltima = a => {
+        const n = Math.max(1, avN(a.nCuotas));
+        const [y, mo, dd] = String(a.primera).split('-').map(Number);
+        if (a.frec === 'mensual') {
+            const m = mo - 1 + n - 1;
+            return new Date(y, m, Math.min(dd, new Date(y, m + 1, 0).getDate()));
+        }
+        if (a.frec === 'semanal')
+            return new Date(y, mo - 1, dd + 7 * (n - 1));
+        const no = a.salta === 'dom' ? 0 : a.salta === 'sab' ? 6 : -1;
+        const d = new Date(y, mo - 1, dd);
+        if (no < 0) {
+            d.setDate(d.getDate() + n - 1);
+            return d;
+        }
+        let q = n - 1;
+        const sem = Math.floor(q / 6);
+        d.setDate(d.getDate() + sem * 7);
+        q -= sem * 6;
+        while (q > 0) {
+            d.setDate(d.getDate() + 1);
+            if (d.getDay() !== no)
+                q--;
+        }
+        return d;
+    };
+    const avLimpio = a => ({ ...a, ...Object.fromEntries(['precio', 'inicial', 'cuota', 'nCuotas', 'final', 'garDias', 'transDias', 'atrasoN', 'atrasoDias', 'devDias', 'devMonto', 'devPct', 'kmSem'].map(k => [k, avN(a[k])])), salta: a.frec === 'diaria' ? a.salta : 'no', cargasTxt: a.cargas === 'si' ? String(a.cargasTxt || '').trim().toUpperCase() : '' });
+    const avFalta = (c, hoy) => {
+        const a = c.av || {};
+        const g = a.gastos || {};
+        if (!(avN(a.precio) > 0))
+            return 'Indique el precio total del vehículo.';
+        if (avN(a.precio) > 999999)
+            return 'Revise el precio total: es demasiado alto.';
+        if (a.inicial == null || a.inicial === '')
+            return 'Indique la cuota inicial (0 si no hay).';
+        if (!(avN(a.cuota) > 0))
+            return 'Indique el monto de cada cuota.';
+        if (!a.frec)
+            return 'Elija cada cuánto se paga la cuota.';
+        if (a.frec === 'diaria' && !a.salta)
+            return 'Elija si hay un día de la semana en que no se paga.';
+        if (!(avN(a.nCuotas) > 0))
+            return 'Indique cuántas cuotas son.';
+        if (avN(a.nCuotas) > 5000)
+            return 'Revise el número de cuotas.';
+        if (!esISO(a.primera))
+            return 'Indique la fecha de la primera cuota.';
+        if (a.primera < c.inicio)
+            return 'La primera cuota no puede ser antes de la firma.';
+        if (a.frec === 'diaria' && a.salta !== 'no' && new Date(a.primera + 'T12:00').getDay() === (a.salta === 'dom' ? 0 : 6))
+            return `La primera cuota cae ${a.salta === 'dom' ? 'domingo' : 'sábado'}, un día en que no se paga. Cambie la fecha.`;
+        const dif = avN(a.precio) - avSuma(a);
+        if (dif)
+            return `Los pagos no cuadran con el precio: ${dif > 0 ? 'faltan' : 'sobran'} ${soles(Math.abs(dif))}.`;
+        if (!a.cargas || (a.cargas === 'si' && !String(a.cargasTxt || '').trim()))
+            return 'Indique si el vehículo tiene cargas (embargo, garantía, préstamo) y cuáles.';
+        const s = AV_GASTOS.find(([k]) => !g[k]);
+        if (s)
+            return `Elija quién paga: ${s[1]}.`;
+        if (c.garantia === '' || !(Number(c.garantia) >= 0))
+            return 'Indique la garantía (0 si no hay).';
+        if (Number(c.garantia) > 0 && !(avN(a.garDias) > 0))
+            return 'Indique en cuántos días se devuelve la garantía.';
+        if (!(avN(a.transDias) > 0))
+            return 'Indique en cuántos días se firma la transferencia al terminar de pagar.';
+        if (!(avN(a.atrasoN) > 0) || !(avN(a.atrasoDias) > 0))
+            return 'Indique con cuántas cuotas atrasadas se le avisa y cuántos días tiene para ponerse al día.';
+        if (!a.devModo)
+            return 'Elija qué pasa con lo pagado si el vehículo se devuelve antes.';
+        if (a.devModo === 'uso' && (!(avN(a.devMonto) > 0) || !a.devCada))
+            return 'Indique cuánto se retiene por el uso del vehículo y cada cuánto.';
+        if (a.devModo === 'pct' && (a.devPct === '' || a.devPct == null || avN(a.devPct) > 100))
+            return 'Indique qué porcentaje de lo pagado se retiene (de 0 a 100).';
+        if (!(avN(a.devDias) > 0))
+            return 'Indique en cuántos días se devuelve lo que corresponda.';
+        return '';
+    };
+    const TITULO_VENTA = 'ARRENDAMIENTO-VENTA DE VEHÍCULO CON RESERVA DE PROPIEDAD';
+    // Borrador pendiente de revisión del abogado. Base: Código Civil, artículos 1583 a 1585.
+    function clausulasVenta(d) {
+        const V = k => String(d[k] == null ? '' : d[k]);
+        const U = t => String(t == null ? '' : t);
+        const u = d.u, a = d.av, g = a.gastos;
+        const S = n => `S/. ${fmt(n)} (${enLetras(n)} ${n === 1 ? 'SOL' : 'SOLES'})`;
+        const N = (n, uno, mas) => `${n} (${enLetras(n).replace(/VEINTIUNO$/, uno === 'cuota' ? 'VEINTIUNA' : 'VEINTIÚN').replace(/UNO$/, uno === 'cuota' ? 'UNA' : 'UN')}) ${n === 1 ? uno : mas}`;
+        const F = iso => { const [y, m, dd] = iso.split('-').map(Number); return fLargaMay(new Date(y, m - 1, dd)); };
+        const saldo = a.cuota * a.nCuotas;
+        const base = clausulasAlquiler(d);
+        const dela = q => AV_GASTOS.slice(0, 8).filter(([k]) => g[k] === q).map(([k, t]) => t.charAt(0).toLowerCase() + t.slice(1)).join('; ').replace('sOAT', 'SOAT').replace('gPS', 'GPS');
+        const gastos = [['arr', 'Son de cargo de EL ARRENDADOR'], ['con', 'Son de cargo de EL ARRENDATARIO'], ['mitad', 'Se pagan por mitades'], ['na', 'No corresponden a este vehículo o no se han contratado']].map(([q, t]) => dela(q) ? `${t}: ${dela(q)}.` : '').filter(Boolean).join(' ');
+        const l = [
+            `Conste por el presente documento el contrato de arrendamiento-venta que celebran de una parte ${U(d.arrendador)}, a quien en lo sucesivo se denominará EL ARRENDADOR (vendedor); y de otra parte don(ña) ${V('nombre')}, identificado con ${d.docTxt || 'D.N.I'} N.º ${V('dni')}, de estado civil ${V('civil')} y con domicilio en ${V('domicilio')}, con número telefónico ${V('cel')}, y con número de referencia ${V('ref')} (${V('refRel')}), a quien en lo sucesivo se denominará EL ARRENDATARIO (comprador), en los términos siguientes:`,
+            `EL ARRENDADOR es propietario del vehículo usado, marca ${U(u.marca)}, modelo ${U(u.modelo)}, año de fabricación ${U(u.anio)}, de color ${U(u.color)}, N.º de motor ${U(u.motor)}, N.º de serie ${U(u.serie)} y con placa de rodaje N.º ${U(u.placa)}, con un recorrido de ${V('km')} km a la fecha. ${a.cargas === 'si' ? `Declara que sobre el vehículo pesan únicamente las siguientes cargas: ${a.cargasTxt}. EL ARRENDADOR se obliga a levantarlas antes de la transferencia.` : 'Declara que sobre el vehículo no pesan embargos, garantías ni otras cargas.'}`,
+            'EL ARRENDADOR entrega el vehículo en uso a EL ARRENDATARIO, quien se obliga a pagar las cuotas pactadas. Cuando EL ARRENDATARIO haya pagado el íntegro del precio total adquirirá la propiedad del vehículo, conforme a los artículos 1583, 1584 y 1585 del Código Civil.',
+            `El precio total del vehículo es de ${S(a.precio)}, que EL ARRENDATARIO paga así: ${a.inicial ? `una cuota inicial de ${S(a.inicial)}, a la fecha de suscripción de este documento; ` : 'sin cuota inicial; '}${a.nCuotas === 1 ? `una cuota de ${S(a.cuota)}, el ${F(a.primera)}` : `${N(a.nCuotas, 'cuota', 'cuotas')} ${AV_FREC_TXT[a.frec]} de ${S(a.cuota)} cada una, que suman ${S(saldo)}, desde el ${F(a.primera)} hasta el ${V('fin')}${a.frec === 'diaria' && a.salta !== 'no' ? `, sin contar los días ${a.salta === 'dom' ? 'domingo' : 'sábado'}, en que no se paga cuota` : ''}`}; ${a.final ? `y un pago final de ${S(a.final)}, el ${V('fin')}` : 'sin pago final adicional'}. La suma de estos pagos es igual al precio total y todos se cuentan como parte del precio. No se cobrarán intereses ni montos distintos de los escritos en este contrato.`,
+            'Los pagos se harán por transferencia o depósito bancario a la cuenta de EL ARRENDADOR, quien dará constancia de cada pago y, cuando se le pida, un estado con lo pagado y lo que falta. EL ARRENDATARIO puede adelantar pagos o pagar todo el saldo antes del plazo, sin penalidad.',
+            `EL ARRENDADOR conserva la propiedad del vehículo hasta que se pague el íntegro del precio total, aunque el vehículo ya haya sido entregado. Mientras tanto, EL ARRENDATARIO no puede venderlo, darlo en garantía, subarrendarlo ni entregarlo a otra persona. ${g.res === 'na' ? 'Las partes acuerdan no inscribir por ahora la reserva de propiedad en el Registro de Propiedad Vehicular; cualquiera de ellas podrá pedirlo después y la otra se obliga a firmar lo necesario.' : `Las partes se obligan a firmar ante notario los documentos necesarios para inscribir la reserva de propiedad en el Registro de Propiedad Vehicular, a fin de que pueda oponerse a terceros. Los gastos de este trámite los asume: ${AV_QUIEN[g.res]}.`}`,
+            `Pagado el íntegro del precio total, las partes firmarán el acta notarial de transferencia dentro de los ${N(a.transDias, 'día', 'días')} calendario siguientes, para su inscripción en SUNARP. Los gastos notariales y registrales los asume: ${AV_QUIEN[g.tra]}. Las papeletas, multas y tributos de cargo de EL ARRENDATARIO deberán estar pagados antes de la firma del acta.`,
+            'EL ARRENDADOR entrega el vehículo con sus llaves y documentos, en el estado que consta en la checklist, las fotos y el video de entrega, que forman parte de este contrato.',
+            `Durante el contrato, los gastos del vehículo se reparten así. ${gastos} Las reparaciones por mal uso o choque son de cargo de EL ARRENDATARIO.`,
+            `El vehículo se usará para transporte particular y/o taxi por aplicativo. Solo puede conducirlo EL ARRENDATARIO, con licencia vigente, salvo autorización escrita de EL ARRENDADOR. No podrá salir de Lima Metropolitana y Callao sin permiso escrito. ${a.kmSem ? `No podrá exceder el recorrido de ${fmt(a.kmSem)} kilómetros semanales.` : 'No hay límite de recorrido.'} Todos los días ${V('dia')} de cada semana, en el horario de ${V('horario')}, EL ARRENDATARIO llevará el vehículo a una inspección presencial en el punto que indique EL ARRENDADOR.${g.gps === 'na' ? '' : ' EL ARRENDATARIO acepta que el vehículo tenga GPS mientras dure el contrato.'}`,
+            'Desde la entrega, EL ARRENDATARIO responde por las papeletas, multas y daños a terceros que se originen por el uso del vehículo. Pagará las papeletas en un plazo de diez días, salvo acuerdo escrito distinto.',
+            'Desde la entrega, EL ARRENDATARIO asume el riesgo de pérdida o deterioro del vehículo. En caso de robo, pérdida o choque avisará de inmediato a EL ARRENDADOR y hará la denuncia policial cuando corresponda. Lo que pague un seguro se aplicará primero a la reparación o al saldo pendiente, y el exceso será de EL ARRENDATARIO.',
+            Number(d.garantia) > 0 ? `En la fecha de suscripción del presente documento EL ARRENDATARIO entrega a EL ARRENDADOR ${S(Number(d.garantia))} como garantía. La garantía no es parte del precio. Se devuelve, sin intereses, dentro de los ${N(a.garDias, 'día hábil', 'días hábiles')} siguientes a la transferencia o a la devolución del vehículo, después de descontar papeletas, daños y deudas comprobadas.` : 'EL ARRENDATARIO no entrega garantía en este contrato.',
+            `Si EL ARRENDATARIO se atrasa en el pago de ${N(a.atrasoN, 'cuota', 'cuotas, seguidas o no')}, EL ARRENDADOR le pedirá por escrito que se ponga al día en ${N(a.atrasoDias, 'día', 'días')}. Si no paga en ese plazo, EL ARRENDADOR podrá dar por terminado el contrato mediante carta notarial y pedir la devolución del vehículo, dentro de lo que permite la ley.`,
+            'EL ARRENDADOR también podrá terminar el contrato, mediante carta notarial, si EL ARRENDATARIO vende, empeña, subarrienda o entrega el vehículo a otra persona; retira o anula el GPS; conduce bajo efectos del alcohol o drogas; o usa el vehículo para un delito.',
+            `Si el contrato termina por incumplimiento de EL ARRENDATARIO, o porque este decide devolver el vehículo, lo devolverá de inmediato. Respecto de lo ya pagado, ${a.devModo === 'uso' ? `EL ARRENDADOR retiene ${S(a.devMonto)} por cada ${a.devCada} de uso, como compensación por el uso del vehículo, y devuelve lo que exceda` : a.devPct === 0 ? 'EL ARRENDADOR devuelve el íntegro' : `EL ARRENDADOR retiene, a título de indemnización, el ${a.devPct} % de lo pagado${a.devPct < 100 ? ' y devuelve el resto' : ''}`}${a.devModo === 'pct' && a.devPct === 100 ? '.' : ', luego de descontar daños, papeletas y deudas comprobadas.'} La devolución que corresponda se hará en un plazo de ${N(a.devDias, 'día', 'días')}. Si el incumplimiento es de EL ARRENDADOR, se aplicará lo que dispone la ley.`,
+            'EL ARRENDATARIO no hará cambios al motor, al sistema de gas ni a la carrocería sin permiso escrito de EL ARRENDADOR mientras no haya pagado el precio total.',
+            'Las comunicaciones se harán en los domicilios indicados al inicio de este documento. Todo cambio se avisará por escrito. En lo no previsto se aplica el Código Civil. Los conflictos se resolverán ante los jueces de Lima.',
+            'Este documento contiene todo lo acordado. Cualquier cambio debe constar por escrito y estar firmado por ambas partes.',
+            base[base.length - 2][1], base[base.length - 1][1],
+        ];
+        return l.map((x, i) => [i ? base[i][0] : '', x]);
+    }
+    const clausulasContrato = d => d.av ? clausulasVenta(d) : clausulasAlquiler(d);
+    if (typeof window !== 'undefined')
+        window.__pruebaVenta = { ultima: a => fechaISO(avUltima(a)), falta: c => avFalta(c), texto: s => textoContrato(s) };
+    /* Casillas del alquiler venta en «Nuevo contrato» */
+    function CondicionesVenta({ c, setC, f, v }) {
+        const a = c.av || {}, g = a.gastos || {};
+        const pon = p => setC(x => ({ ...x, av: { ...(x.av || {}), ...p } }));
+        const num = k => e => pon({ [k]: e.target.value.replace(/\D/g, '').slice(0, 7) });
+        const N = (k, l, hint, ph) => React.createElement(Field, { label: l, hint: hint },
+            React.createElement("input", { inputMode: "numeric", value: a[k] == null ? '' : a[k], placeholder: ph, onChange: num(k), className: inputCls }));
+        const dif = avN(a.precio) - avSuma(a);
+        const listo = avN(a.precio) > 0 && avN(a.cuota) > 0 && avN(a.nCuotas) > 0;
+        const conFin = listo && esISO(a.primera) && a.frec && (a.frec !== 'diaria' || a.salta);
+        const otroDueno = v.propietario && f.arr.nombre && norm(v.propietario) !== norm(f.arr.nombre);
+        const Sel = (val, on, ops) => React.createElement("select", { value: val || '', onChange: e => on(e.target.value), className: inputCls },
+            React.createElement("option", { value: "" }, "Elija\u2026"),
+            ops.map(([k, l]) => React.createElement("option", { key: k, value: k }, l)));
+        const h = 'font-semibold pt-2 border-t border-slate-200';
+        return React.createElement("div", { className: "space-y-3", "data-t": "venta" },
+            React.createElement("div", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2 space-y-1", "data-t": "venta-aviso" },
+                React.createElement("p", null,
+                    React.createElement("b", null, "Texto pendiente de revisi\u00F3n del abogado."),
+                    " Este aviso solo se ve aqu\u00ED, no sale en el contrato."),
+                otroDueno && React.createElement("p", null,
+                    "La ficha dice que el propietario es ",
+                    React.createElement("b", null, v.propietario),
+                    ", pero vende ",
+                    React.createElement("b", null, f.arr.nombre),
+                    ". Solo puede vender quien figura como due\u00F1o en SUNARP: rev\u00EDselo antes de firmar."),
+                f.arr.tipo === 'persona' && React.createElement("p", null, "El due\u00F1o es una persona: si es casado, pregunte al abogado si tambi\u00E9n debe firmar su c\u00F3nyuge.")),
+            React.createElement("p", { className: "font-semibold" }, "Precio y pagos (en soles)"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                N('precio', 'Precio total (S/)'),
+                N('inicial', 'Cuota inicial, al firmar (S/)', '0 si no hay.'),
+                N('cuota', 'Monto de cada cuota (S/)'),
+                N('nCuotas', 'Número de cuotas'),
+                React.createElement(Field, { label: "Cada cu\u00E1nto paga" }, Sel(a.frec, x => pon({ frec: x }), AV_FREC)),
+                React.createElement(Field, { label: "Fecha de la primera cuota" },
+                    React.createElement("input", { type: "date", value: a.primera || '', min: c.inicio, onChange: e => pon({ primera: e.target.value }), className: inputCls })),
+                a.frec === 'diaria' && React.createElement(Field, { label: "\u00BFAlg\u00FAn d\u00EDa sin pago?" }, Sel(a.salta, x => pon({ salta: x }), AV_SALTA)),
+                N('final', 'Pago final (S/)', 'Junto con la última cuota. Vacío si no hay.')),
+            listo && React.createElement("div", { "data-t": "venta-cuadre", className: `text-sm rounded-lg border p-2 ${dif ? 'bg-red-50 border-red-300 text-red-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}` },
+                React.createElement("p", null,
+                    soles(avN(a.inicial)),
+                    " de inicial + ",
+                    fmt(avN(a.nCuotas)),
+                    " \u00D7 ",
+                    soles(avN(a.cuota)),
+                    avN(a.final) ? React.createElement(React.Fragment, null,
+                        " + ",
+                        soles(avN(a.final)),
+                        " final") : '',
+                    " = ",
+                    React.createElement("b", null, soles(avSuma(a)))),
+                dif ? React.createElement("p", { className: "font-semibold" },
+                    dif > 0 ? 'Faltan' : 'Sobran',
+                    " ",
+                    soles(Math.abs(dif)),
+                    " para llegar al precio de ",
+                    soles(avN(a.precio)),
+                    ". As\u00ED no se puede firmar.") : React.createElement("p", { className: "font-semibold" },
+                    "\u2713 Cuadra con el precio.",
+                    conFin ? ` Última cuota: ${fLargaMay(avUltima(a)).toLowerCase()}.` : ''),
+                avN(a.final) + dif > 0 && dif !== 0 && React.createElement("button", { type: "button", onClick: () => pon({ final: String(avN(a.final) + dif) }), className: "underline font-semibold min-h-[44px]" },
+                    "Dejar ",
+                    soles(avN(a.final) + dif),
+                    " como pago final")),
+            [a.inicial, a.cuota, a.final].some(x => avN(x) >= 2000) && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-banco" }, "Hay pagos de S/ 2,000 o m\u00E1s: deben hacerse por banco, no en efectivo (regla de SUNAT)."),
+            React.createElement("p", { className: h }, "El veh\u00EDculo"),
+            React.createElement(Field, { label: "\u00BFTiene cargas? (embargo, garant\u00EDa, pr\u00E9stamo)", hint: "V\u00E9alo en SUNARP antes de firmar: el contrato lo declara." }, Sel(a.cargas, x => pon({ cargas: x }), [['no', 'No tiene'], ['si', 'Sí tiene']])),
+            a.cargas === 'si' && React.createElement(Field, { label: "\u00BFCu\u00E1les?" },
+                React.createElement("input", { value: a.cargasTxt || '', onChange: e => pon({ cargasTxt: e.target.value }), className: inputCls + ' uppercase' })),
+            React.createElement("p", { className: h }, "\u00BFQui\u00E9n paga cada gasto?"),
+            React.createElement("div", { className: "grid sm:grid-cols-2 gap-3" }, AV_GASTOS.map(([k, l, na]) => React.createElement(Field, { key: k, label: l }, Sel(g[k], x => setC(y => ({ ...y, av: { ...(y.av || {}), gastos: { ...((y.av || {}).gastos || {}), [k]: x } } })), [['arr', 'El dueño (arrendador)'], ['con', 'El conductor'], ['mitad', 'Mitad y mitad'], ...(na ? [['na', k === 'res' ? 'No se inscribirá' : 'No aplica']] : [])])))),
+            g.res === 'na' && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" }, "Sin inscribirla, la reserva de propiedad vale entre ustedes dos, pero no frente a otras personas (por ejemplo, si el auto es embargado)."),
+            React.createElement("p", { className: "text-sm text-slate-600" }, "Las reparaciones por mal uso o choque siempre las paga el conductor."),
+            React.createElement("p", { className: h }, "Garant\u00EDa, atrasos y devoluci\u00F3n"),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                React.createElement(Field, { label: "Garant\u00EDa que entrega (S/)", hint: "No es parte del precio. 0 si no hay." },
+                    React.createElement("input", { inputMode: "numeric", value: c.garantia, onChange: e => { const t = e.target.value.replace(/\D/g, ''); setC(x => ({ ...x, garantia: t })); }, className: inputCls })),
+                Number(c.garantia) > 0 ? N('garDias', 'Días hábiles para devolverla') : React.createElement("span", null),
+                N('transDias', 'Días para firmar la transferencia', 'Desde que termina de pagar.'),
+                N('kmSem', 'Límite de km por semana', 'Vacío = sin límite.'),
+                N('atrasoN', 'Cuotas atrasadas para avisarle'),
+                N('atrasoDias', 'Días para ponerse al día')),
+            c.garAnt && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
+                "Tiene ",
+                React.createElement("b", null, soles(c.garAnt.monto)),
+                " de garant\u00EDa por devolver de ",
+                c.garAnt.placa,
+                ". No pasa sola a este contrato: devu\u00E9lvasela o liqu\u00EDdela en Cobranzas."),
+            React.createElement(Field, { label: "Si devuelve el veh\u00EDculo antes de pagar todo, de lo ya pagado\u2026" }, Sel(a.devModo, x => pon({ devModo: x }), [['uso', 'Se retiene un monto por el tiempo que lo usó'], ['pct', 'Se retiene un porcentaje de lo pagado']])),
+            React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                a.devModo === 'uso' && React.createElement(React.Fragment, null,
+                    N('devMonto', 'Se retiene (S/)'),
+                    React.createElement(Field, { label: "Por cada" }, Sel(a.devCada, x => pon({ devCada: x }), [['día', 'Día de uso'], ['semana', 'Semana de uso'], ['mes', 'Mes de uso']]))),
+                a.devModo === 'pct' && N('devPct', 'Porcentaje que se retiene (%)'),
+                a.devModo && N('devDias', 'Días para devolverle el resto')),
+            a.devModo === 'pct' && avN(a.devPct) > 50 && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" }, "Es un porcentaje alto: cons\u00FAltelo con el abogado, porque el conductor podr\u00EDa reclamarlo."));
+    }
+    /* Terminó de pagar: cierra el contrato (no se borra) y deja anotada la transferencia */
+    const MOTIVO_TRANSF = 'Terminó de pagar: vehículo transferido';
+    function TransferirForm({ v, ct, records, onClose, onDone }) {
+        const hoy = fechaISO(new Date());
+        const a = ct.datos.c.av || {};
+        const [fecha, setFecha] = useState(hoy);
+        const [acta, setActa] = useState('');
+        const [nota, setNota] = useState('');
+        const [ok, setOk] = useState(false);
+        const [err, setErr] = useState('');
+        const [busy, setBusy] = useState(false);
+        const guardar = async () => {
+            if (!fecha || fecha < ct.inicio || fecha > hoy)
+                return setErr(`La fecha debe estar entre el ${fCorta(ct.inicio + 'T12:00')} y hoy.`);
+            if (!acta.trim())
+                return setErr('Escriba la notaría y el número del acta de transferencia.');
+            if (!ok)
+                return setErr('Marque que ya pagó el precio completo.');
+            setErr('');
+            setBusy(true);
+            try {
+                const email = (await sb.auth.getUser()).data.user.email;
+                await onDone({ fecha, motivo: MOTIVO_TRANSF, km: null, nota: [`Acta: ${acta.trim()}`, nota.trim()].filter(Boolean).join('. '), transferencia: { acta: acta.trim(), precio: avN(a.precio) }, por: email, registrado: new Date().toISOString() });
+            }
+            catch (e) {
+                setErr('No se pudo guardar. Revise su conexión e intente de nuevo.');
+                setBusy(false);
+            }
+        };
+        return React.createElement(Sheet, { title: `Terminó de pagar · ${v.placa}`, onClose: onClose, icon: FileText },
+            React.createElement("p", { className: "text-sm text-slate-700" },
+                "Use esto cuando ",
+                React.createElement("b", null, ct.conductor),
+                " ya pag\u00F3 todo y se firm\u00F3 la transferencia ante notario. El contrato ",
+                React.createElement("b", null, "no se borra"),
+                ": queda en el historial como terminado, y la unidad queda sin conductor."),
+            React.createElement(PendientesAlIrse, { ct: ct, records: records }),
+            React.createElement(Field, { label: "Fecha del acta de transferencia" },
+                React.createElement("input", { type: "date", value: fecha, min: ct.inicio, max: hoy, onChange: e => setFecha(e.target.value), className: inputCls })),
+            React.createElement(Field, { label: "Notar\u00EDa y N.\u00BA de acta" },
+                React.createElement("input", { value: acta, onChange: e => setActa(e.target.value), className: inputCls })),
+            React.createElement(Field, { label: "Observaciones" },
+                React.createElement("textarea", { value: nota, onChange: e => setNota(e.target.value), rows: 2, className: inputCls + ' py-2 h-auto' })),
+            React.createElement("label", { className: "flex gap-3 items-start p-3 rounded-xl border-2 border-slate-300 cursor-pointer" },
+                React.createElement("input", { type: "checkbox", checked: ok, onChange: e => setOk(e.target.checked), className: "w-6 h-6 mt-0.5 shrink-0 accent-[#c9962b]" }),
+                React.createElement("span", null,
+                    "Confirmo que ya pag\u00F3 el precio completo: ",
+                    React.createElement("b", null, soles(avN(a.precio))))),
+            React.createElement("p", { className: "text-sm rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-amber-950" }, "Despu\u00E9s, retire la unidad de la flota desde \u00ABEditar\u00BB, con el motivo de venta. No se retira sola."),
+            err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
+            React.createElement(Btn, { className: "w-full text-lg", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Registrar la transferencia'));
+    }
+    const resumenVenta = ct => { const a = (ct.datos && ct.datos.c && ct.datos.c.av) || {}; return `Precio ${soles(avN(a.precio))} · inicial ${soles(avN(a.inicial))} · ${fmt(avN(a.nCuotas))} cuotas ${AV_FREC_TXT[a.frec] || ''} de ${soles(avN(a.cuota))}${avN(a.final) ? ` · pago final ${soles(avN(a.final))}` : ''}`; };
     const TITULO_CONTRATO = 'ARRENDAMIENTO DE BIEN MUEBLE (VEHÍCULO)';
-    const textoContrato = s => { const d = datosTexto(s); return [TITULO_CONTRATO, ...clausulasContrato(d).map(([t, x]) => (t ? t + '\n' : '') + x), d.lugarFecha].join('\n\n'); };
+    const textoContrato = s => { const d = datosTexto(s); return [d.av ? TITULO_VENTA : TITULO_CONTRATO, ...clausulasContrato(d).map(([t, x]) => (t ? t + '\n' : '') + x), d.lugarFecha].join('\n\n'); };
     async function sha256Hex(txt) { try {
         const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
         return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -10586,7 +10876,7 @@
         const hoy = new Date();
         const docs = a.docs.filter(d => !d.na && d.fecha && d.dias != null && d.dias <= DIAS_AVISO);
         // Vence = el fin más lejano de sus contratos firmados: si ya renovó (aunque empiece después), no se le avisa
-        const fines = (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && c.fin && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).map(c => c.fin).sort();
+        const fines = (contratos || []).filter(c => c.placa === v.placa && c.estado === 'firmado' && !esVenta(c) && c.fin && norm(c.conductor || (c.datos && c.datos.c && c.datos.c.nombre)) === norm(v.conductor)).map(c => c.fin).sort();
         const ctFin = fines.length ? new Date(fines[fines.length - 1] + 'T12:00') : null;
         const ctDias = ctFin ? Math.round((startOfDay(ctFin) - startOfDay(hoy)) / DAY) : null;
         const paps = a.recs.filter(r => r.tipo === 'papeleta' && !r.anulado && r.estadoPapeleta === 'Pendiente de pago' && norm((r.responsable && r.responsable.nombre) || r.conductor) === norm(v.conductor));
@@ -12069,12 +12359,13 @@
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
+        const [transferir, setTransferir] = useState(null);
         const [anterior, setAnterior] = useState(false);
         const f = fichaVacia(v);
         const faltan = fichaFaltan(v, f);
         const hoy = fechaISO(new Date());
         const mios = (contratos || []).filter(c => c.placa === v.placa).sort((a, b) => String(b.inicio || '').localeCompare(String(a.inicio || '')) || String(b.created_at).localeCompare(String(a.created_at)));
-        const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && c.fin >= hoy) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
+        const vigente = mios.find(c => c.estado === 'firmado' && c.inicio <= hoy && (c.fin >= hoy || esVenta(c))) || mios.find(c => c.estado === 'firmado' && c.inicio > hoy);
         const ultimoFirmado = mios.find(c => c.estado === 'firmado' || c.estado === 'terminado');
         useEffect(() => { if (!abrirAnterior || !contratos)
             return; onAnteriorAbierto && onAnteriorAbierto(); if (!vigente && puedeRegistrarAnterior(v.placa, contratos)) {
@@ -12096,7 +12387,8 @@
         const abierto = ctsAbiertos(mios)[0] || null;
         const [ocupada, setOcupada] = useState(false);
         const nuevo = renov => { if (!online)
-            return toast('Necesita conexión a internet para trabajar con contratos.'); if (!renov && abierto)
+            return toast('Necesita conexión a internet para trabajar con contratos.'); if (renov && esVenta(renov))
+            return setTransferir(renov); /* un alquiler venta no se renueva */ /* un alquiler venta no se renueva */ if (!renov && abierto)
             return setOcupada(true); if (faltan.length)
             return toast('Primero complete la ficha contractual.'); setFlujo({ renov }); };
         useEffect(() => { if (!abrirRenovar)
@@ -12201,7 +12493,7 @@
                     vigente ? (React.createElement("div", { className: `rounded-2xl border-2 p-4 ${diasFin(vigente) <= 15 ? 'border-amber-400 bg-amber-50' : 'border-emerald-300 bg-emerald-50'}` },
                         React.createElement("div", { className: "flex items-start justify-between gap-2" },
                             React.createElement("div", null,
-                                React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, "Contrato vigente"),
+                                React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, esVenta(vigente) ? 'Contrato vigente · Alquiler venta' : 'Contrato vigente'),
                                 React.createElement("p", { className: "font-display font-extrabold text-lg" }, vigente.conductor),
                                 React.createElement("p", { className: "text-sm text-slate-700" },
                                     fCorta(vigente.inicio + 'T12:00'),
@@ -12209,8 +12501,9 @@
                                     fCorta(vigente.fin + 'T12:00'),
                                     " \u00B7 ",
                                     vigente.codigo),
-                                esSubido(vigente) && React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, "Contrato en papel (firmado antes de la app)")),
-                            React.createElement(Pill, { estado: diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde' }, vigente.inicio > hoy ? 'Aún no empieza' : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`)),
+                                esSubido(vigente) && React.createElement("p", { className: "text-xs font-semibold text-slate-600" }, "Contrato en papel (firmado antes de la app)"),
+                                esVenta(vigente) && React.createElement("p", { className: "text-sm text-slate-700", "data-t": "venta-resumen" }, resumenVenta(vigente))),
+                            React.createElement(Pill, { estado: diasFin(vigente) < 0 ? 'rojo' : diasFin(vigente) <= 15 ? 'ambar' : 'verde' }, vigente.inicio > hoy ? 'Aún no empieza' : esVenta(vigente) ? (diasFin(vigente) < 0 ? `Última cuota hace ${-diasFin(vigente)} d` : diasFin(vigente) === 0 ? 'Última cuota hoy' : `Última cuota en ${diasFin(vigente)} d`) : diasFin(vigente) === 0 ? 'Vence hoy' : `Vence en ${diasFin(vigente)} d`)),
                         React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" },
                             vigente.firma_arrendatario && vigente.firma_arrendatario.firmaPendiente && !vigente.firma_arrendatario.img ? React.createElement("span", { className: "min-h-[44px] px-3 rounded-lg bg-amber-100 border-2 border-amber-300 text-amber-900 font-semibold text-sm inline-flex items-center" }, "Falta la firma del conductor: se toma del checklist de entrega") : esSubido(vigente) && !papelDe(vigente) ? React.createElement(SubirPapel, { ct: vigente, toast: toast, online: online, onListo: recargar }) : esSubido(vigente) ? React.createElement("button", { onClick: () => verArchivoContrato(papelDe(vigente).p, toast), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-slate-300 font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(FileText, { className: "w-4 h-4" }),
@@ -12221,10 +12514,13 @@
                             vigente.pdf_path && !(vigente.drive && vigente.drive.espera) && vigente.datos && vigente.datos.c && vigente.datos.c.cel && React.createElement("button", { onClick: () => online ? enviarCopiaConductor(vigente, toast) : toast('Necesita conexión a internet.'), className: "min-h-[44px] px-3 rounded-lg bg-[#1fa855] text-white font-semibold text-sm inline-flex items-center gap-1" },
                                 React.createElement(Smartphone, { className: "w-4 h-4" }),
                                 "Enviar copia al conductor"),
-                            React.createElement("button", { onClick: () => nuevo(vigente), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
+                            React.createElement("button", { onClick: () => nuevo(vigente), className: "min-h-[44px] px-3 rounded-lg bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" }, esVenta(vigente) ? React.createElement(React.Fragment, null,
+                                React.createElement(Check, { className: "w-4 h-4" }),
+                                "Termin\u00F3 de pagar: transferir") : React.createElement(React.Fragment, null,
                                 React.createElement(RefreshCw, { className: "w-4 h-4" }),
-                                "Renovar contrato"),
-                            React.createElement("button", { onClick: () => online ? setTerminar(vigente) : toast('Necesita conexión a internet.'), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm" }, "El conductor deja la unidad")))) : React.createElement("div", { className: "rounded-2xl border-2 border-slate-200 bg-white p-4" },
+                                "Renovar contrato")),
+                            React.createElement("button", { onClick: () => online ? setTerminar(vigente) : toast('Necesita conexión a internet.'), className: "min-h-[44px] px-3 rounded-lg bg-white border-2 border-red-300 text-red-800 font-semibold text-sm" }, "El conductor deja la unidad")),
+                        esVenta(vigente) && React.createElement("p", { className: "text-sm mt-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-cob" }, "Cobranzas todav\u00EDa no lleva los alquileres venta: anote aparte sus pagos y sus papeletas."))) : React.createElement("div", { className: "rounded-2xl border-2 border-slate-200 bg-white p-4" },
                         React.createElement("p", { className: "font-semibold" }, "Sin contrato vigente registrado en la app."),
                         ultimoFirmado && React.createElement("p", { className: "text-sm text-slate-600 mt-1" }, ultimoFirmado.estado === 'terminado' ? `El último (${ultimoFirmado.conductor}) terminó el ${fCorta(ultimoFirmado.terminado.fecha + 'T12:00')}: ${ultimoFirmado.terminado.motivo.toLowerCase()}.` : `El último (${ultimoFirmado.conductor}) venció el ${fCorta(ultimoFirmado.fin + 'T12:00')}.`),
                         ultimoFirmado && ultimoFirmado.estado === 'firmado' && React.createElement("div", { className: "mt-2 flex flex-wrap gap-2" },
@@ -12263,7 +12559,8 @@
                                     " \u2192 ",
                                     fCorta(c.fin + 'T12:00'),
                                     " \u00B7 ",
-                                    c.codigo),
+                                    c.codigo,
+                                    esVenta(c) ? ' · Alquiler venta' : ''),
                                 c.estado === 'terminado' && c.terminado && React.createElement("p", { className: "text-xs text-red-800 font-semibold" },
                                     "Terminado el ",
                                     fCorta(c.terminado.fecha + 'T12:00'),
@@ -12285,11 +12582,13 @@
                     ", hasta el ",
                     fCorta(abierto.fin + 'T12:00'),
                     ")."),
-                React.createElement("p", { className: "text-sm text-slate-600" }, "Si esa persona ya no maneja la unidad, ci\u00E9rrelo con su motivo y la checklist de devoluci\u00F3n (o sin checklist, si fue una emergencia). Si sigue la misma persona, renu\u00E9velo."),
+                React.createElement("p", { className: "text-sm text-slate-600" },
+                    "Si esa persona ya no maneja la unidad, ci\u00E9rrelo con su motivo y la checklist de devoluci\u00F3n (o sin checklist, si fue una emergencia). ",
+                    esVenta(abierto) ? 'Si ya terminó de pagar, registre la transferencia.' : 'Si sigue la misma persona, renuévelo.'),
                 React.createElement(Btn, { className: "w-full", onClick: () => { setOcupada(false); setTerminar(abierto); } }, "El conductor deja la unidad"),
-                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setOcupada(false); nuevo(abierto); } },
+                React.createElement(Btn, { variant: "ghost", className: "w-full", onClick: () => { setOcupada(false); nuevo(abierto); } }, esVenta(abierto) ? 'Terminó de pagar: transferir' : React.createElement(React.Fragment, null,
                     React.createElement(RefreshCw, { className: "w-5 h-5" }),
-                    "Es la misma persona: renovar")),
+                    "Es la misma persona: renovar"))),
             terminar && React.createElement(TerminarForm, { records: records, v: v, ct: terminar, toast: toast, conChecklist: !!onActa && !yaDevolvioDe(terminar), onClose: () => setTerminar(null), onDone: async (t, sinCond, sinCheck) => {
                     const ctT = terminar;
                     if (!sinCheck && onActa && !yaDevolvioDe(ctT)) {
@@ -12301,6 +12600,7 @@
                     setTerminar(null);
                     toast('Contrato terminado');
                 } }),
+            transferir && React.createElement(TransferirForm, { v: v, ct: transferir, records: records, onClose: () => setTransferir(null), onDone: async (t) => { await cerrarContrato(transferir, t, true, v, api, recargar); setTransferir(null); toast('Transferencia registrada. Ahora retire la unidad de la flota.'); } }),
             anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onNuevo: () => { setAnterior(false); nuevo(null); }, onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
             flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
@@ -12632,7 +12932,7 @@
     // Datos que Cobranzas necesita de cada contrato vigente: día libre (obligatorio) y fecha de nacimiento (si se sabe)
     // Día libre y nacimiento de un contrato: los del contrato o, si se completaron después de firmar, los guardados aparte (c.cob)
     const cobC = c => ({ ...((c && c.datos && c.datos.c) || {}), ...Object.fromEntries(['libre', 'nac'].filter(k => c && c.cob && c.cob[k]).map(k => [k, c.cob[k]])) });
-    const faltaCob = c => { if (!(c && c.datos && c.datos.c))
+    const faltaCob = c => { if (!(c && c.datos && c.datos.c) || esVenta(c))
         return null; const d = cobC(c); return { libre: !d.libre, nac: !d.nac }; };
     function DatosCobranzas({ ct, toast, onListo, compacto }) {
         const d = cobC(ct);
@@ -12759,7 +13059,7 @@
         useEffect(() => {
             if (paso !== 'datos' || !cortes)
                 return;
-            const fc = c.unidad !== 'dias' && c.usarCorte !== false ? corteSug : null;
+            const fc = !esVenta(c) && c.unidad !== 'dias' && c.usarCorte !== false ? corteSug : null;
             if ((fc || null) === (c.finCorte || null) && (!fc || Number(c.plazo) === plazoHasta(c.inicio, fc).m))
                 return;
             setC(x => { const y = { ...x }; if (fc) {
@@ -12768,7 +13068,7 @@
             }
             else
                 delete y.finCorte; return y; });
-        }, [paso, cortes, corteSug, c.inicio, c.unidad, c.usarCorte, c.finCorte, c.plazo]);
+        }, [paso, cortes, corteSug, c.modalidad, c.inicio, c.unidad, c.usarCorte, c.finCorte, c.plazo]);
         useEffect(() => {
             if (renov || !/^[A-Za-z0-9]{6,12}$/.test(String(c.dni || ''))) {
                 if (c.garAnt)
@@ -12794,7 +13094,7 @@
         const [aMano, setAMano] = useState(false);
         const [guardarFirma, setGuardarFirma] = useState(false);
         const [tablaFirmas, setTablaFirmas] = useState(false);
-        useEffect(() => { if (paso === 'arrendador' && row)
+        useEffect(() => { if (paso === 'arrendador' && row && !esVenta(row))
             cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => { }); }, [paso, row && row.id]);
         const [dniConf, setDniConf] = useState('');
         const [acepto, setAcepto] = useState(false);
@@ -12884,7 +13184,7 @@
         } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'entregar' : 'datos'); }); }, []);
         useEffect(() => { if (paso === 'conductor' && !abierto)
             setAbierto(new Date().toISOString()); }, [paso]);
-        const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
+        const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia), ...(esVenta(c) ? { renta: 0, plazo: avN((c.av || {}).nCuotas), av: avLimpio(c.av || {}), finCorte: undefined, usarCorte: undefined, garAnt: null, garEntrega: undefined, garPrev: undefined, garComp: undefined } : { modalidad: undefined, av: undefined }) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
         const s = row ? row.datos : snap();
         const texto = useMemo(() => { try {
             return textoContrato(row ? row.datos : snap());
@@ -12931,6 +13231,10 @@
                 return telError(c.cel) || 'Falta el celular.';
             if (c.ref && telError(c.ref))
                 return 'Celular de referencia: ' + telError(c.ref);
+            if (!c.inicio)
+                return 'Indique la fecha de inicio.';
+            if (esVenta(c))
+                return avFalta(c) || (!String(c.horario).trim() ? 'Indique el horario de inspección.' : faltaDocCond(docs));
             if (!(Number(c.renta) > 0))
                 return 'Indique la renta diaria.';
             if (c.garantia === '' || !(Number(c.garantia) >= 0))
@@ -13172,7 +13476,8 @@
                 return;
         } onClose(); };
         const finTxt = (() => { try {
-            return fLargaMay(finDeContrato(c));
+            const x = finDeContrato(c);
+            return isNaN(x) ? '—' : fLargaMay(x);
         }
         catch (e) {
             return '—';
@@ -13255,91 +13560,104 @@
                     React.createElement(DocsConductor, { docs: docs, setDocs: setDocs, placa: v.placa, dni: c.dni, toast: toast })),
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement("h3", { className: "font-display font-extrabold" }, "Condiciones"),
-                    React.createElement("div", { className: "grid grid-cols-2 gap-3" },
-                        React.createElement(Field, { label: "Renta diaria (S/)" },
-                            React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
-                        React.createElement("div", { className: "col-span-2 grid grid-cols-2 gap-3", "data-t": "gar-entrega" },
-                            c.garAnt && Number(c.garantia) > 0 && React.createElement("p", { className: "col-span-2 text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
-                                "Este conductor tiene ",
-                                React.createElement("b", null, soles(c.garAnt.monto)),
-                                " de garant\u00EDa por devolver (de ",
-                                c.garAnt.placa,
-                                "). Se toma para este contrato: ",
-                                garUsa < c.garAnt.monto ? React.createElement(React.Fragment, null,
-                                    "se usan ",
-                                    soles(garUsa),
-                                    " y ",
-                                    soles(c.garAnt.monto - garUsa),
-                                    " siguen por devolver.") : React.createElement(React.Fragment, null,
-                                    "solo debe completar ",
-                                    React.createElement("b", null, soles(garFalta)),
-                                    ".")),
-                            c.garPrev && Number(c.garantia) > 0 && React.createElement("div", { className: "col-span-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2 space-y-2", "data-t": "gar-renovar" },
-                                React.createElement("p", { className: "text-sm" },
-                                    "Al firmar el contrato anterior entreg\u00F3 ",
-                                    React.createElement("b", null, soles(c.garPrev.monto)),
-                                    " de ",
-                                    React.createElement("b", null, soles(c.garPrev.total)),
-                                    " de garant\u00EDa. ",
-                                    React.createElement("b", null, "\u00BFYa la complet\u00F3?")),
-                                React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[true, 'Sí, está completa'], [false, 'Todavía le falta']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": c.garComp === (k ? 'si' : 'no'), onClick: () => responderGar(k), className: `min-h-[44px] rounded-lg border-2 px-2 text-sm font-semibold ${c.garComp === (k ? 'si' : 'no') ? 'bg-black text-[#ecc35e] border-black' : 'bg-white text-slate-900 border-slate-300'}` }, l)))),
-                            React.createElement(Field, { label: esRenov ? 'Garantía que ya tiene entregada (S/) · va en el contrato' : c.garAnt ? 'Garantía que entrega hoy (S/)' : 'Garantía que entrega hoy (S/) · va en el contrato', hint: esRenov ? 'Vacío = la garantía está completa.' : c.garAnt && garUsa > 0 ? `En el contrato irá ${soles(garImpresa(c))}: ${soles(garUsa)} de su contrato anterior + lo que entrega hoy.` : 'Vacío = entrega la garantía completa.' },
-                                React.createElement("input", { inputMode: "decimal", value: c.garEntrega == null ? '' : c.garEntrega, placeholder: String(garFalta), disabled: !(Number(c.garantia) > 0), onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls + ' disabled:bg-slate-100' })),
-                            React.createElement(Field, { label: "Garant\u00EDa completa acordada (S/)" },
-                                React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
-                            Number(c.garantia) > 0 && c.garEntrega != null && c.garEntrega !== '' && Number(c.garEntrega) < garFalta && React.createElement("p", { className: "col-span-2 text-sm font-semibold text-amber-800" },
-                                "Faltan ",
-                                soles(garFalta - Number(c.garEntrega)),
-                                ": ",
-                                esRenov ? 'esa deuda sigue en Cobranzas desde su contrato anterior; no se cobra dos veces.' : 'pasará a Cobranzas como deuda extra "Garantía por completar".'),
-                            renov && renov.datos && Number(c.garantia) > (Number(renov.datos.c.garantia) || 0) && React.createElement("p", { className: "col-span-2 text-sm font-semibold text-amber-800" },
-                                "La garant\u00EDa acordada sube de ",
-                                soles(Number(renov.datos.c.garantia) || 0),
-                                " a ",
-                                soles(Number(c.garantia)),
-                                ". Cobranzas no cobra sola esa diferencia: an\u00F3tela all\u00E1.")),
-                        React.createElement(Field, { label: "D\u00EDa libre semanal (para Cobranzas)" },
-                            React.createElement("select", { value: c.libre || '', onChange: e => setC({ ...c, libre: e.target.value }), className: inputCls },
-                                React.createElement("option", { value: "" }, "Elija\u2026"),
-                                React.createElement("option", { value: "dom" }, "Domingo"),
-                                React.createElement("option", { value: "sab" }, "S\u00E1bado"))),
-                        React.createElement(Field, { label: "Fecha de nacimiento del conductor" },
-                            React.createElement("input", { type: "date", value: c.nac || '', max: fechaISO(new Date()), onChange: e => setC({ ...c, nac: e.target.value }), className: inputCls })),
-                        React.createElement(Field, { label: "Plazo" },
-                            React.createElement("input", { inputMode: "numeric", value: c.plazo, disabled: conCorte(c), onChange: e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) }), className: inputCls + (conCorte(c) ? ' bg-slate-100 text-slate-500' : '') })),
-                        React.createElement(Field, { label: "En" },
-                            React.createElement("select", { value: c.unidad, onChange: set('unidad'), className: inputCls },
-                                React.createElement("option", { value: "meses" }, "Meses"),
-                                React.createElement("option", { value: "dias" }, "D\u00EDas"))),
-                        React.createElement(Field, { label: "Fecha de inicio (firma)" },
-                            React.createElement("input", { type: "date", value: c.inicio, onChange: set('inicio'), className: inputCls })),
-                        React.createElement(Field, { label: "D\u00EDa de inspecci\u00F3n" },
-                            React.createElement("select", { value: c.dia, onChange: set('dia'), className: inputCls }, DIAS_SEM.map((x, i) => React.createElement("option", { key: i, value: i }, x))))),
-                    renov && diaFicha != null && diaAntes != null && diaAntes !== diaFicha && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950", "data-t": "dia-renovar" },
-                        "D\u00EDa de inspecci\u00F3n: se puso ",
-                        React.createElement("b", null, DIAS_SEM[diaFicha]),
-                        ", el de la ficha. El contrato anterior dec\u00EDa ",
-                        DIAS_SEM[diaAntes],
-                        ". C\u00E1mbielo si no es correcto."),
-                    c.unidad !== 'dias' && cortes && (corteSug
-                        ? React.createElement("label", { className: `flex items-start gap-3 rounded-xl border-2 p-3 cursor-pointer ${conCorte(c) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}` },
-                            React.createElement("input", { type: "checkbox", className: "w-5 h-5 mt-0.5", checked: c.usarCorte !== false, onChange: e => setC({ ...c, usarCorte: e.target.checked }) }),
-                            React.createElement("span", { className: "text-sm" },
-                                React.createElement("b", null,
-                                    "Terminar en la fecha de corte: ",
-                                    fCorta(corteSug + 'T12:00')),
-                                React.createElement("br", null),
-                                c.usarCorte !== false ? React.createElement(React.Fragment, null,
-                                    "Plazo: ",
-                                    plazoCorteTxt(c.inicio, corteSug),
-                                    ". As\u00ED lo dir\u00E1 el contrato.") : React.createElement(React.Fragment, null, "Desmarcado: el contrato usa el plazo escrito arriba (solo para casos especiales).")))
-                        : React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900" }, cortes.falla ? 'No se pudieron cargar las fechas de corte (revise la conexión): se usa el plazo escrito.' : 'No hay una fecha de corte al menos 1 mes después del inicio. Se usa el plazo escrito. Puede agregarla en Más → Fechas de corte.')),
+                    !esRenov && React.createElement("div", { className: "space-y-1", "data-t": "modalidad" },
+                        React.createElement("span", { className: "block text-sm font-semibold text-slate-700" }, "Tipo de contrato"),
+                        React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[false, 'Alquiler', 'Al final devuelve el vehículo'], [true, 'Alquiler venta', 'Al terminar de pagar, es suyo']].map(([k, t, d]) => React.createElement("button", { key: t, type: "button", "aria-pressed": esVenta(c) === k, onClick: () => { setErr(''); setC(x => ({ ...x, modalidad: k ? 'venta' : undefined, ...(k ? { av: x.av || {}, garantia: x.av ? x.garantia : '' } : { garantia: x.garantia === '' ? '1000' : x.garantia }) })); }, className: `text-left rounded-xl border-2 p-3 min-h-[56px] ${esVenta(c) === k ? 'border-black bg-black text-white' : 'border-slate-300 bg-white'}` },
+                            React.createElement("span", { className: "block font-semibold" }, t),
+                            React.createElement("span", { className: `block text-xs ${esVenta(c) === k ? 'text-zinc-300' : 'text-slate-500'}` }, d))))),
+                    esVenta(c) ? React.createElement(React.Fragment, null,
+                        React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                            React.createElement(Field, { label: "Fecha de inicio (firma)" },
+                                React.createElement("input", { type: "date", value: c.inicio, onChange: set('inicio'), className: inputCls })),
+                            React.createElement(Field, { label: "D\u00EDa de inspecci\u00F3n" },
+                                React.createElement("select", { value: c.dia, onChange: set('dia'), className: inputCls }, DIAS_SEM.map((x, i) => React.createElement("option", { key: i, value: i }, x))))),
+                        React.createElement(CondicionesVenta, { c: c, setC: setC, f: f, v: v })) : React.createElement(React.Fragment, null,
+                        React.createElement("div", { className: "grid grid-cols-2 gap-3" },
+                            React.createElement(Field, { label: "Renta diaria (S/)" },
+                                React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
+                            React.createElement("div", { className: "col-span-2 grid grid-cols-2 gap-3", "data-t": "gar-entrega" },
+                                c.garAnt && Number(c.garantia) > 0 && React.createElement("p", { className: "col-span-2 text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
+                                    "Este conductor tiene ",
+                                    React.createElement("b", null, soles(c.garAnt.monto)),
+                                    " de garant\u00EDa por devolver (de ",
+                                    c.garAnt.placa,
+                                    "). Se toma para este contrato: ",
+                                    garUsa < c.garAnt.monto ? React.createElement(React.Fragment, null,
+                                        "se usan ",
+                                        soles(garUsa),
+                                        " y ",
+                                        soles(c.garAnt.monto - garUsa),
+                                        " siguen por devolver.") : React.createElement(React.Fragment, null,
+                                        "solo debe completar ",
+                                        React.createElement("b", null, soles(garFalta)),
+                                        ".")),
+                                c.garPrev && Number(c.garantia) > 0 && React.createElement("div", { className: "col-span-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2 space-y-2", "data-t": "gar-renovar" },
+                                    React.createElement("p", { className: "text-sm" },
+                                        "Al firmar el contrato anterior entreg\u00F3 ",
+                                        React.createElement("b", null, soles(c.garPrev.monto)),
+                                        " de ",
+                                        React.createElement("b", null, soles(c.garPrev.total)),
+                                        " de garant\u00EDa. ",
+                                        React.createElement("b", null, "\u00BFYa la complet\u00F3?")),
+                                    React.createElement("div", { className: "grid grid-cols-2 gap-2" }, [[true, 'Sí, está completa'], [false, 'Todavía le falta']].map(([k, l]) => React.createElement("button", { key: l, type: "button", "aria-pressed": c.garComp === (k ? 'si' : 'no'), onClick: () => responderGar(k), className: `min-h-[44px] rounded-lg border-2 px-2 text-sm font-semibold ${c.garComp === (k ? 'si' : 'no') ? 'bg-black text-[#ecc35e] border-black' : 'bg-white text-slate-900 border-slate-300'}` }, l)))),
+                                React.createElement(Field, { label: esRenov ? 'Garantía que ya tiene entregada (S/) · va en el contrato' : c.garAnt ? 'Garantía que entrega hoy (S/)' : 'Garantía que entrega hoy (S/) · va en el contrato', hint: esRenov ? 'Vacío = la garantía está completa.' : c.garAnt && garUsa > 0 ? `En el contrato irá ${soles(garImpresa(c))}: ${soles(garUsa)} de su contrato anterior + lo que entrega hoy.` : 'Vacío = entrega la garantía completa.' },
+                                    React.createElement("input", { inputMode: "decimal", value: c.garEntrega == null ? '' : c.garEntrega, placeholder: String(garFalta), disabled: !(Number(c.garantia) > 0), onChange: e => setC({ ...c, garEntrega: e.target.value.replace(/[^\d.]/g, '') }), className: inputCls + ' disabled:bg-slate-100' })),
+                                React.createElement(Field, { label: "Garant\u00EDa completa acordada (S/)" },
+                                    React.createElement("input", { inputMode: "decimal", value: c.garantia, onChange: e => setC({ ...c, garantia: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
+                                Number(c.garantia) > 0 && c.garEntrega != null && c.garEntrega !== '' && Number(c.garEntrega) < garFalta && React.createElement("p", { className: "col-span-2 text-sm font-semibold text-amber-800" },
+                                    "Faltan ",
+                                    soles(garFalta - Number(c.garEntrega)),
+                                    ": ",
+                                    esRenov ? 'esa deuda sigue en Cobranzas desde su contrato anterior; no se cobra dos veces.' : 'pasará a Cobranzas como deuda extra "Garantía por completar".'),
+                                renov && renov.datos && Number(c.garantia) > (Number(renov.datos.c.garantia) || 0) && React.createElement("p", { className: "col-span-2 text-sm font-semibold text-amber-800" },
+                                    "La garant\u00EDa acordada sube de ",
+                                    soles(Number(renov.datos.c.garantia) || 0),
+                                    " a ",
+                                    soles(Number(c.garantia)),
+                                    ". Cobranzas no cobra sola esa diferencia: an\u00F3tela all\u00E1.")),
+                            React.createElement(Field, { label: "D\u00EDa libre semanal (para Cobranzas)" },
+                                React.createElement("select", { value: c.libre || '', onChange: e => setC({ ...c, libre: e.target.value }), className: inputCls },
+                                    React.createElement("option", { value: "" }, "Elija\u2026"),
+                                    React.createElement("option", { value: "dom" }, "Domingo"),
+                                    React.createElement("option", { value: "sab" }, "S\u00E1bado"))),
+                            React.createElement(Field, { label: "Fecha de nacimiento del conductor" },
+                                React.createElement("input", { type: "date", value: c.nac || '', max: fechaISO(new Date()), onChange: e => setC({ ...c, nac: e.target.value }), className: inputCls })),
+                            React.createElement(Field, { label: "Plazo" },
+                                React.createElement("input", { inputMode: "numeric", value: c.plazo, disabled: conCorte(c), onChange: e => setC({ ...c, plazo: e.target.value.replace(/\D/g, '').slice(0, 4) }), className: inputCls + (conCorte(c) ? ' bg-slate-100 text-slate-500' : '') })),
+                            React.createElement(Field, { label: "En" },
+                                React.createElement("select", { value: c.unidad, onChange: set('unidad'), className: inputCls },
+                                    React.createElement("option", { value: "meses" }, "Meses"),
+                                    React.createElement("option", { value: "dias" }, "D\u00EDas"))),
+                            React.createElement(Field, { label: "Fecha de inicio (firma)" },
+                                React.createElement("input", { type: "date", value: c.inicio, onChange: set('inicio'), className: inputCls })),
+                            React.createElement(Field, { label: "D\u00EDa de inspecci\u00F3n" },
+                                React.createElement("select", { value: c.dia, onChange: set('dia'), className: inputCls }, DIAS_SEM.map((x, i) => React.createElement("option", { key: i, value: i }, x))))),
+                        renov && diaFicha != null && diaAntes != null && diaAntes !== diaFicha && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-950", "data-t": "dia-renovar" },
+                            "D\u00EDa de inspecci\u00F3n: se puso ",
+                            React.createElement("b", null, DIAS_SEM[diaFicha]),
+                            ", el de la ficha. El contrato anterior dec\u00EDa ",
+                            DIAS_SEM[diaAntes],
+                            ". C\u00E1mbielo si no es correcto."),
+                        c.unidad !== 'dias' && cortes && (corteSug
+                            ? React.createElement("label", { className: `flex items-start gap-3 rounded-xl border-2 p-3 cursor-pointer ${conCorte(c) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}` },
+                                React.createElement("input", { type: "checkbox", className: "w-5 h-5 mt-0.5", checked: c.usarCorte !== false, onChange: e => setC({ ...c, usarCorte: e.target.checked }) }),
+                                React.createElement("span", { className: "text-sm" },
+                                    React.createElement("b", null,
+                                        "Terminar en la fecha de corte: ",
+                                        fCorta(corteSug + 'T12:00')),
+                                    React.createElement("br", null),
+                                    c.usarCorte !== false ? React.createElement(React.Fragment, null,
+                                        "Plazo: ",
+                                        plazoCorteTxt(c.inicio, corteSug),
+                                        ". As\u00ED lo dir\u00E1 el contrato.") : React.createElement(React.Fragment, null, "Desmarcado: el contrato usa el plazo escrito arriba (solo para casos especiales).")))
+                            : React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 p-2 text-amber-900" }, cortes.falla ? 'No se pudieron cargar las fechas de corte (revise la conexión): se usa el plazo escrito.' : 'No hay una fecha de corte al menos 1 mes después del inicio. Se usa el plazo escrito. Puede agregarla en Más → Fechas de corte.'))),
                     React.createElement(Field, { label: "Horario de inspecci\u00F3n" },
                         React.createElement("input", { value: c.horario, onChange: set('horario'), className: inputCls })),
                     React.createElement("p", { className: "text-sm text-slate-600" },
-                        "Vence el ",
+                        esVenta(c) ? 'Última cuota: ' : 'Vence el ',
+                        " ",
                         React.createElement("b", null, finTxt),
-                        Number(c.renta) > 0 ? React.createElement(React.Fragment, null,
+                        !esVenta(c) && Number(c.renta) > 0 ? React.createElement(React.Fragment, null,
                             " \u00B7 penalidades S/ ",
                             Number(c.renta) * 3,
                             " y S/ ",
@@ -13360,6 +13678,7 @@
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement(Field, { label: "Nombre de quien firma" },
                         React.createElement("input", { value: nombreA, onChange: e => setNombreA(e.target.value), className: inputCls })),
+                    esVenta(row) && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-firma" }, "Es la venta de un veh\u00EDculo: la firma guardada solo autoriza alquileres. Aqu\u00ED debe firmar en persona."),
                     guardada && !aMano ? React.createElement("div", { className: "space-y-2" },
                         React.createElement("div", { className: "rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex items-center gap-3" },
                             React.createElement("img", { src: guardada.img, alt: "Firma guardada", className: "h-16 bg-white rounded border" }),
@@ -13494,10 +13813,12 @@
                         " \u00B7 ",
                         row.datos.c.nombre),
                     React.createElement("p", { className: "text-sm text-slate-600 mt-1" },
-                        "Vigente del ",
+                        esVenta(row) ? 'Alquiler venta · del' : 'Vigente del',
+                        " ",
                         fCorta(row.inicio + 'T12:00'),
                         " al ",
-                        fCorta(row.fin + 'T12:00'))),
+                        fCorta(row.fin + 'T12:00'),
+                        esVenta(row) ? ' (última cuota)' : '')),
                 row.pdf_path ? React.createElement(Btn, { className: "w-full", onClick: () => verArchivoContrato(row.pdf_path, toast) },
                     React.createElement(FileText, { className: "w-5 h-5" }),
                     "Ver PDF firmado") : !busy && !(row.firma_arrendatario && row.firma_arrendatario.firmaPendiente) && React.createElement("p", { className: "text-center text-sm text-slate-600" }, "El PDF se puede generar desde la pesta\u00F1a Contrato."),
@@ -13700,7 +14021,7 @@
                     React.createElement("input", { value: f.conductor, onChange: set('conductor'), className: inputCls })),
                 React.createElement(Field, { label: "Celular del conductor (WhatsApp)" },
                     React.createElement(PhoneInput, { value: f.telefono, onChange: t => setF({ ...f, telefono: t }) }))),
-            ctPlaca && React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2", "data-t": "renta" },
+            ctPlaca && !esVenta(ctPlaca) && React.createElement("div", { className: "rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2", "data-t": "renta" },
                 React.createElement("p", { className: "text-sm font-semibold" },
                     "Renta diaria: ",
                     soles(rentaHoy),
