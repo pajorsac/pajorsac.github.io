@@ -4400,6 +4400,28 @@
                 React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" }))),
             vivos.length > 3 && React.createElement("button", { onClick: () => setTodos(!todos), className: "w-full min-h-[44px] text-sm underline" }, todos ? 'Ver menos' : `Ver los ${vivos.length}`)));
     }
+    // La cuenta del Sr. Oscar en texto y en Excel: la usan el Kardex y la página del Sr. Oscar
+    const kdxTot = f => kdxR2(Number(f.rep) + Number(f.mano));
+    const kdxPartes = f => [Number(f.rep) ? `Repuestos ${kdxMonto(Number(f.rep))}` : '', Number(f.mano) ? `Mano de obra ${kdxMonto(Number(f.mano))}` : ''].filter(Boolean);
+    const kdxCuentaTxt = (d, cual, estado) => {
+        const linea = f => `${kdxDia(f.fecha)}, ${f.placa}: ${f.tipo === 'retorno' ? 'volvió ' : ''}${f.detalle}`;
+        const propias = d.filas.filter(f => !f.ajuste), aj = d.filas.filter(f => f.ajuste);
+        return `*Cuenta del Sr. Oscar, ${cual}*\n\n` + propias.map(f => `- ${linea(f)}. ${kdxMonto(kdxTot(f))}`).join('\n') + (aj.length ? `\n\n*Ajustes de meses anteriores*\n` + aj.map(f => `- ${linea(f)}. ${f.motivo}. ${kdxMonto(kdxTot(f))}`).join('\n') : '') + `\n\nRepuestos: ${kdxMonto(Number(d.repuestos))}\nMano de obra: ${kdxMonto(Number(d.mano))}\n*Total: ${kdxMonto(Number(d.total))}*${estado ? `\n${estado}` : ''}`;
+    };
+    async function kdxCuentaXls(d, cual, estado, archivo) {
+        let buf;
+        try {
+            buf = await kdxExcel([{ nombre: 'Cuenta', titulo: `Cuenta del Sr. Oscar, ${cual}`, nota: `${estado}. Costos con IGV. Generado el ${fLarga(Date.now())}`, suma: [5, 6, 7], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Placa', w: 11 }, { h: 'Salida', w: 9 }, { h: 'Detalle', w: 60 }, { h: 'Ajuste de un mes anterior', w: 28 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: d.filas.map(f => [xdia(f.fecha), f.placa, f.n, (f.tipo === 'retorno' ? 'Volvió: ' : '') + f.detalle, f.motivo, Number(f.rep), Number(f.mano), kdxTot(f)]) }]);
+        }
+        catch (e) {
+            throw new Error('No se pudo generar el Excel. Revise su conexión.');
+        }
+        const nombre = `Pajor_Cuenta_Sr_Oscar_${archivo}.xlsx`;
+        if (downloadsNS)
+            await downloadsNS.save({ filename: nombre, data: buf });
+        else
+            guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    }
     function KdxCierre({ c, cierres, toast, onClose, onListo, onSalida }) {
         const nuevo = !c.id;
         const [d, setD] = useState(nuevo ? null : c);
@@ -4434,27 +4456,12 @@
         const abrir = () => uno(async () => { if (nota.trim().length < 4)
             throw new Error('Escriba el motivo.'); await rpc('kardex_cierre_anular', { p_id: d.id, p_motivo: nota.trim() }); toast('Mes reabierto'); onClose(); });
         const filas = (d && d.filas) || [], propias = filas.filter(f => !f.ajuste), aj = filas.filter(f => f.ajuste);
-        const tot = f => kdxR2(Number(f.rep) + Number(f.mano));
+        const tot = kdxTot;
         const cerrado = d && d.id, pag = cerrado && d.pagado, total = d ? Number(d.total) : 0;
         const ultimo = cerrado && !cierres.some(x => !x.anulado && x.mes > d.mes);
-        const linea = f => `${kdxDia(f.fecha)}, ${f.placa}: ${f.tipo === 'retorno' ? 'volvió ' : ''}${f.detalle}`;
-        const parte = f => [Number(f.rep) ? `Repuestos ${kdxMonto(Number(f.rep))}` : '', Number(f.mano) ? `Mano de obra ${kdxMonto(Number(f.mano))}` : ''].filter(Boolean);
-        const txt = () => `*Cuenta del Sr. Oscar, ${mesTxt(d.mes)}*\n\n` + propias.map(f => `- ${linea(f)}. ${kdxMonto(tot(f))}`).join('\n') + (aj.length ? `\n\n*Ajustes de meses anteriores*\n` + aj.map(f => `- ${linea(f)}. ${f.motivo}. ${kdxMonto(tot(f))}`).join('\n') : '') + `\n\nRepuestos: ${kdxMonto(Number(d.repuestos))}\nMano de obra: ${kdxMonto(Number(d.mano))}\n*Total: ${kdxMonto(total)}*${pag ? `\n${kdxEstado(d)}` : ''}`;
-        const bajar = () => uno(async () => {
-            let buf;
-            try {
-                buf = await kdxExcel([{ nombre: 'Cuenta', titulo: `Cuenta del Sr. Oscar, ${mesTxt(d.mes)}`, nota: `${cerrado ? kdxEstado(d) : 'Sin cerrar'}. Costos con IGV. Generado el ${fLarga(Date.now())}`, suma: [5, 6, 7], cols: [{ h: 'Fecha', w: 12, fmt: F.fecha }, { h: 'Placa', w: 11 }, { h: 'Salida', w: 9 }, { h: 'Detalle', w: 60 }, { h: 'Ajuste de un mes anterior', w: 28 }, { h: 'Repuestos', fmt: F.sol }, { h: 'Mano de obra', fmt: F.sol }, { h: 'Total', fmt: F.sol }], filas: filas.map(f => [xdia(f.fecha), f.placa, f.n, (f.tipo === 'retorno' ? 'Volvió: ' : '') + f.detalle, f.motivo, Number(f.rep), Number(f.mano), tot(f)]) }]);
-            }
-            catch (e) {
-                throw new Error('No se pudo generar el Excel. Revise su conexión.');
-            }
-            const nombre = `Pajor_Cuenta_Sr_Oscar_${d.mes}.xlsx`;
-            if (downloadsNS)
-                await downloadsNS.save({ filename: nombre, data: buf });
-            else
-                guardarArchivo(nombre, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-            toast('Excel descargado');
-        });
+        const parte = kdxPartes;
+        const txt = () => kdxCuentaTxt(d, mesTxt(d.mes), pag ? kdxEstado(d) : '');
+        const bajar = () => uno(async () => { await kdxCuentaXls(d, mesTxt(d.mes), cerrado ? kdxEstado(d) : 'Sin cerrar', d.mes); toast('Excel descargado'); });
         const lista = l => React.createElement("ul", { className: "divide-y divide-slate-200 border-y border-slate-200 text-sm" }, l.map(f => React.createElement("li", { key: f.id },
             React.createElement("button", { onClick: () => onSalida(f.id), className: "w-full text-left py-2 min-h-[44px] flex justify-between gap-3 hover:bg-slate-50" },
                 React.createElement("span", { className: "min-w-0" },
@@ -4523,6 +4530,126 @@
                         React.createElement("button", { onClick: () => va('pagar'), className: enlace }, "Corregir el pago"),
                         React.createElement("button", { onClick: () => va('quitar'), className: enlace }, "Quitar el pago")),
                     cerrado && !pag && ultimo && React.createElement("button", { onClick: () => va('reabrir'), className: enlace }, "Reabrir el mes")))));
+    }
+    /* Cuenta con el almacén (30 dic 2026). En la base del Sr. Oscar, SOLO PARA MIRAR: qué repuestos usaron sus autos, cuánto debe y qué ya pagó.
+       La entrega la función de servidor «kardex-cuenta» de la base del Sr. Minaya, que revisa la sesión y no da stock, compras ni proveedores. */
+    async function kdxCuentaOscar() {
+        const { data } = await sb.auth.getSession();
+        const token = data && data.session && data.session.access_token;
+        if (!token)
+            throw new Error('Vuelva a iniciar sesión.');
+        let x, j;
+        try {
+            x = await fetch(BASES.minaya.url + '/functions/v1/kardex-cuenta', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: BASES.minaya.key, Authorization: 'Bearer ' + token }, body: '{}' });
+            j = await x.json();
+        }
+        catch (e) {
+            throw new Error('No se pudo leer la cuenta. Revise su conexión.');
+        }
+        if (!x.ok || !j || !j.abierta || !Array.isArray(j.cierres))
+            throw new Error((j && j.error) || 'No se pudo leer la cuenta.');
+        return j;
+    }
+    const kcoAutos = filas => { const g = {}; filas.forEach(f => { const a = g[f.placa] = g[f.placa] || { placa: f.placa, filas: [], total: 0 }; a.filas.push(f); a.total = kdxR2(a.total + kdxTot(f)); }); return Object.values(g).sort((a, b) => b.total - a.total || a.placa.localeCompare(b.placa)); };
+    function KcoAutos({ filas }) {
+        return React.createElement("div", { className: "divide-y divide-slate-200 border-y border-slate-200" }, kcoAutos(filas).map(a => React.createElement("details", { key: a.placa, "data-kco": a.placa, className: "group" },
+            React.createElement("summary", { className: "min-h-[52px] py-2 flex items-center gap-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden" },
+                React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-500 shrink-0 transition group-open:rotate-90" }),
+                React.createElement("b", { className: "flex-1" }, a.placa),
+                React.createElement("b", { className: "shrink-0" }, kdxMonto(a.total))),
+            React.createElement("ul", { className: "pb-2 pl-8 space-y-2 text-sm" }, a.filas.map((f, i) => React.createElement("li", { key: i, className: "flex justify-between gap-3" },
+                React.createElement("span", { className: "min-w-0" },
+                    React.createElement("span", { className: "block break-words" },
+                        f.tipo === 'retorno' ? 'Volvió: ' : '',
+                        f.detalle),
+                    React.createElement("span", { className: "flex flex-wrap gap-x-3 text-xs text-slate-600" },
+                        React.createElement("span", null, kdxDia(f.fecha)),
+                        Number(f.mano) !== 0 && kdxPartes(f).map(x => React.createElement("span", { key: x }, x)),
+                        f.motivo && React.createElement("span", { className: "text-amber-900" }, f.motivo))),
+                React.createElement("span", { className: "shrink-0" }, kdxMonto(kdxTot(f)))))))));
+    }
+    function KcoTotal({ d, pie }) { return React.createElement("div", { className: "rounded-xl bg-slate-100 p-3 space-y-1" },
+        React.createElement("p", { className: "flex justify-between gap-3 text-sm" },
+            React.createElement("span", null, "Repuestos"),
+            React.createElement("span", null, kdxMonto(Number(d.repuestos)))),
+        React.createElement("p", { className: "flex justify-between gap-3 text-sm" },
+            React.createElement("span", null, "Mano de obra"),
+            React.createElement("span", null, kdxMonto(Number(d.mano)))),
+        React.createElement("p", { className: "flex justify-between gap-3 font-bold" },
+            React.createElement("span", null, pie),
+            React.createElement("span", null, kdxMonto(Number(d.total))))); }
+    function CuentaAlmacen({ toast }) {
+        const [d, setD] = useState(null);
+        const [err, setErr] = useState('');
+        const [ver, setVer] = useState(null);
+        const [busy, setBusy] = useState(false);
+        const leer = async () => { setErr(''); setD(null); try {
+            setD(await kdxCuentaOscar());
+        }
+        catch (e) {
+            setErr(e.message);
+        } };
+        useEffect(() => { leer(); }, []);
+        const hoy = dayKey(Date.now());
+        const ab = d && d.abierta, cie = d ? d.cierres : [], porPagar = kdxR2(cie.filter(c => !c.pagado).reduce((s, c) => s + Number(c.total), 0)), debe = d ? kdxR2(porPagar + Number(ab.total)) : 0;
+        const bajar = async (x, cual, estado, arch) => { if (busy)
+            return; setBusy(true); try {
+            await kdxCuentaXls(x, cual, estado, arch);
+            toast('Excel descargado');
+        }
+        catch (e) {
+            toast(e.message);
+        } setBusy(false); };
+        const acc = (x, cual, estado, arch) => React.createElement("div", { className: "flex flex-wrap gap-x-5 text-sm" },
+            React.createElement("button", { onClick: async () => toast(await copiar(kdxCuentaTxt(x, cual, estado)) ? 'Copiado. Ya puede pegarlo en WhatsApp' : 'No se pudo copiar'), className: "min-h-[44px] underline text-slate-700" }, "Copiar para WhatsApp"),
+            React.createElement("button", { disabled: busy, onClick: () => bajar(x, cual, estado, arch), className: "min-h-[44px] underline text-slate-700" }, "Bajar Excel"));
+        return (React.createElement("div", { className: "space-y-4 max-w-3xl", "data-t": "kco" },
+            React.createElement("div", null,
+                React.createElement("h2", { className: "text-xl font-bold" }, "Cuenta con el almac\u00E9n"),
+                React.createElement("p", { className: "text-sm text-slate-600" }, "Repuestos y mano de obra que el almac\u00E9n del Sr. Minaya puso en estos autos, al costo y con IGV. Aqu\u00ED solo se mira.")),
+            err ? React.createElement("div", { role: "alert", className: "bg-red-50 border border-red-300 text-red-800 rounded-2xl p-4 space-y-2" },
+                React.createElement("p", { className: "font-semibold" }, err),
+                React.createElement("button", { onClick: leer, className: "min-h-[44px] underline" }, "Volver a intentar")) : !d ? React.createElement("p", { className: "text-slate-600" }, "Leyendo la cuenta\u2026")
+                : !ab.filas.length && !cie.length ? React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-5", "data-t": "kco-nada" },
+                    React.createElement("p", { className: "font-semibold" }, "Todav\u00EDa no hay nada en la cuenta."),
+                    React.createElement("p", { className: "text-sm text-slate-700" }, "Cuando salga un repuesto del almac\u00E9n para uno de estos autos, aparecer\u00E1 aqu\u00ED.")) : React.createElement(React.Fragment, null,
+                    React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-4 space-y-2", "data-t": "kco-debe" },
+                        React.createElement("p", { className: "text-sm text-slate-600" }, debe < 0 ? 'A favor del Sr. Oscar' : 'Debe al Sr. Minaya'),
+                        React.createElement("p", { className: "text-3xl font-bold" }, soles(Math.abs(debe))),
+                        React.createElement("p", { className: "flex justify-between gap-3 text-sm" },
+                            React.createElement("span", null, "Meses cerrados sin pagar"),
+                            React.createElement("b", null, kdxMonto(porPagar))),
+                        React.createElement("p", { className: "flex justify-between gap-3 text-sm" },
+                            React.createElement("span", null, "Todav\u00EDa sin cerrar"),
+                            React.createElement("b", null, kdxMonto(Number(ab.total))))),
+                    React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 p-4 space-y-3", "data-t": "kco-abierta" },
+                        React.createElement("div", null,
+                            React.createElement("p", { className: "font-bold" }, "Todav\u00EDa sin cerrar"),
+                            React.createElement("p", { className: "text-sm text-slate-600" },
+                                "Hasta hoy, ",
+                                kdxDia(hoy),
+                                ". Puede cambiar hasta que se cierre el mes.")),
+                        ab.filas.length ? React.createElement(React.Fragment, null,
+                            React.createElement(KcoAutos, { filas: ab.filas }),
+                            React.createElement(KcoTotal, { d: ab, pie: "Total sin cerrar" }),
+                            acc(ab, `sin cerrar al ${kdxDia(hoy)}`, 'Todavía sin cerrar', `sin_cerrar_${hoy}`)) : React.createElement("p", { className: "text-sm text-slate-700" }, "No hay nada pendiente de cerrar.")),
+                    React.createElement("section", { className: "bg-white rounded-2xl border border-slate-200 divide-y divide-slate-200", "data-t": "kco-cierres" },
+                        React.createElement("p", { className: "font-bold p-4" }, "Meses cerrados"),
+                        !cie.length && React.createElement("p", { className: "p-4 text-sm text-slate-700" }, "Todav\u00EDa no hay ninguno."),
+                        cie.map(c => React.createElement("button", { key: c.mes, "data-kco-mes": c.mes, onClick: () => setVer(c), className: "w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50" },
+                            React.createElement("span", { className: "flex-1 min-w-0" },
+                                React.createElement("span", { className: "block font-semibold capitalize" }, mesTxt(c.mes)),
+                                React.createElement("span", { className: `block text-xs ${c.pagado ? 'text-emerald-800' : Number(c.total) > 0 ? 'text-amber-900' : 'text-slate-600'}` }, kdxEstado(c))),
+                            React.createElement("b", { className: "shrink-0" }, kdxMonto(Number(c.total))),
+                            React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" }))))),
+            ver && React.createElement(Sheet, { title: `Cuenta de ${mesTxt(ver.mes)}`, icon: Wallet, onClose: () => setVer(null) },
+                React.createElement("div", { className: "space-y-4", "data-t": "kco-mes" },
+                    React.createElement("p", { className: `text-sm rounded-xl p-3 border ${ver.pagado || Number(ver.total) <= 0 ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-900'}` },
+                        React.createElement("b", null, kdxEstado(ver)),
+                        ver.pagado && ver.pagado.nota ? `. ${ver.pagado.nota}` : ''),
+                    ver.filas.length ? React.createElement(KcoAutos, { filas: ver.filas }) : React.createElement("p", { className: "text-slate-600" }, "Ese mes no hubo nada."),
+                    React.createElement(KcoTotal, { d: ver, pie: "Total del mes" }),
+                    ver.filas.length > 0 && acc(ver, mesTxt(ver.mes), kdxEstado(ver), ver.mes)))));
     }
     /* Kardex, paso 5 (28 dic 2026): conteo mensual. Se cuenta sin ver el saldo; al revisar salen las diferencias y al aprobar el saldo pasa a ser lo contado.
        Lo contado manda: si después se registra o corrige algo de antes del conteo, la base vuelve a sacar la diferencia sola (kardex_revisar_saldos). */
@@ -5833,7 +5960,7 @@
                                     "Cerrar sesi\u00F3n"))))),
                 React.createElement("nav", { className: `fixed sm:static bottom-0 inset-x-0 z-30 sm:z-auto bg-black border-t-2 sm:border-t-0 border-[#c9962b] pb-[env(safe-area-inset-bottom)] sm:pb-0 max-w-[1440px] mx-auto sm:mt-2 sm:-mb-3 grid ${verCob ? 'grid-cols-5 sm:grid-cols-7' : 'grid-cols-5'} lg:flex lg:gap-2`, "aria-label": "Secciones" }, TABS.map(([k, l, I]) => {
                     const badge = k === 'presupuestos' ? pendientes.length : k === 'inicio' ? cuenta('rojo') : 0;
-                    const on = tab === k || (k === 'mas' && (!!COB_EXTRA[tab] || tab === 'kardex'));
+                    const on = tab === k || (k === 'mas' && (!!COB_EXTRA[tab] || tab === 'kardex' || tab === 'cuenta-almacen'));
                     return (React.createElement("button", { key: k, onClick: () => cambiarTab(k), "data-atajo-tab": k, title: `${l} (Alt + ${TABS.findIndex(t => t[0] === k) + 1})`, "aria-current": on ? 'page' : undefined, className: `relative min-h-[52px] lg:px-4 ${verCob && enMas.includes(k) ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-[11px] sm:text-sm font-semibold ${on ? 'text-[#ecc35e]' : 'text-zinc-400 hover:text-zinc-200'}` },
                         React.createElement("span", { className: `relative ${badge > 0 ? 'sm:mr-2' : ''}` },
                             React.createElement(I, { className: "w-5 h-5 sm:w-5 sm:h-5" }),
@@ -5969,6 +6096,11 @@
                 tab === 'mas' && verKdx && React.createElement("button", { "data-t": "mas-kardex", onClick: () => cambiarTab('kardex'), className: "w-full min-h-[64px] px-4 rounded-2xl bg-white border border-slate-200 hover:border-slate-400 text-left font-semibold text-sm flex items-center gap-3" },
                     React.createElement(HardDrive, { className: "w-6 h-6 text-[#a87a1c] shrink-0" }),
                     React.createElement("span", { className: "flex-1" }, "Kardex del almac\u00E9n"),
+                    React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })),
+                tab === 'cuenta-almacen' && BASE_ID === 'oscar' && React.createElement(CuentaAlmacen, { toast: toast }),
+                tab === 'mas' && BASE_ID === 'oscar' && React.createElement("button", { "data-t": "mas-cuenta-almacen", onClick: () => cambiarTab('cuenta-almacen'), className: "w-full min-h-[64px] px-4 rounded-2xl bg-white border border-slate-200 hover:border-slate-400 text-left font-semibold text-sm flex items-center gap-3" },
+                    React.createElement(Wallet, { className: "w-6 h-6 text-[#a87a1c] shrink-0" }),
+                    React.createElement("span", { className: "flex-1" }, "Cuenta con el almac\u00E9n"),
                     React.createElement(ChevronRight, { className: "w-5 h-5 text-slate-400 shrink-0" })),
                 tab === 'mas' && React.createElement("div", { className: "lg:columns-2 gap-6 [&>*]:break-inside-avoid [&>*]:mb-6" },
                     React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
