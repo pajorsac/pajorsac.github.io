@@ -2477,9 +2477,8 @@
     } }
     /* ---------- Kardex del almacén (paso 1, 28 dic 2026) ----------
        El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial. Paso 2: compras y devoluciones al proveedor (KdxCompra). Paso 3: salidas (KdxSalida), que crean solas el mantenimiento del auto. Paso 4: avisos y reportes (KdxReportes). Paso 5: conteo mensual (KdxConteo).
-       El conteo se guarda solo con la función kardex_contar de la base: corregirlo pide motivo y el anterior queda anulado, no borrado.
-       Mientras se prueba, solo lo ve Jefferson. */
-    const kdxVisible = email => BASE_ID === 'minaya' && /^jefferson@/i.test(email || '');
+       El conteo se guarda solo con la función kardex_contar de la base: corregirlo pide motivo y el anterior queda anulado, no borrado. */
+    const kdxVisible = email => BASE_ID === 'minaya' && !!email; // 30 dic 2026: abierto a todo el que entra a la base del Sr. Minaya (el almacén es suyo)
     const KDX_MEDIDAS = ['unidad', 'galón', 'litro', 'balde', 'lata', 'botella', 'juego', 'par', 'metro', 'kilo'];
     const kdxNum = (t, d = 3) => { const s = String(t == null ? '' : t).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(s) && (s.split('.')[1] || '').length <= d ? Number(s) : null; };
     const kdxCant = (n, m) => `${Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })} ${!m || Number(n) === 1 ? m || '' : m === 'galón' ? 'galones' : /[aeiou]$/.test(m) ? m + 's' : m + 'es'}`.trim();
@@ -2696,7 +2695,6 @@
                     React.createElement("button", { onClick: () => setAbierto('nuevo'), className: "min-h-[44px] px-3 rounded-xl bg-black text-[#ecc35e] font-semibold text-sm inline-flex items-center gap-1" },
                         React.createElement(Plus, { className: "w-4 h-4" }),
                         "Agregar"))),
-            React.createElement("p", { className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900" }, "En prueba. Ya se registran productos, conteo inicial, compras y salidas, y hay reportes y conteo mensual."),
             porEnviar.length > 0 && envio !== 'enviando' && React.createElement("div", { "data-t": "kdx-porenviar", className: "text-sm bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-900 flex items-center justify-between gap-3" },
                 React.createElement("p", null,
                     porEnviar.length === 1 ? '1 salida todavía no llega' : `${porEnviar.length} salidas todavía no llegan`,
