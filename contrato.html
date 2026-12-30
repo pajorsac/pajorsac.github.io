@@ -68,6 +68,7 @@ button.b:disabled{background:#9a9a94;color:#eee;cursor:not-allowed}
     return texto.split('\n\n').map(function (p, i) {
       if (i === 0) return '<p class="t">' + esc(p) + '</p>';
       var l = p.split('\n');
+      if (/^CLÁUSULA \d+\.[^a-z]*$/.test(p)) return '<p><b>' + esc(p) + '</b></p>';
       return /^[A-ZÉÍÓÚÑ ]+$/.test(l[0]) && l.length > 1 ? '<p><b>' + esc(l[0]) + '</b>\n' + esc(l.slice(1).join('\n')) + '</p>' : '<p>' + esc(p) + '</p>';
     }).join('');
   }
