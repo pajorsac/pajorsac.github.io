@@ -6807,7 +6807,7 @@
                         React.createElement(GaleriaFotos, { v: v, esGer: esGer, onAbrir: setVerFoto }))),
                 vtab === 'historial' && React.createElement(Historial, { tipoIni: histTipo, a: a, esGer: esGer, onAnular: r => setModal({ anular: r }), onCorregir: r => setModal({ corregir: r }), onResponsable: r => setModal({ responsable: r }), onPagoEnt: (r, modo) => setModal({ pagoEnt: r, modo }), extra: r => r.tipo === 'entrega' && r.checklist && !r.anulado ? React.createElement(EntregaExtras, { r: r, v: v, online: online, toast: toast, onVideo: () => setModal({ video: r }) }) : null }),
                 vtab === 'conductores' && React.createElement(ConductoresTab, { v: v, db: db, esGer: esGer, contratos: contratos, onGuardar: rec => { api.addRecord(rec); toast('Periodo guardado'); }, onPapeleta: sg => setModal({ papPeriodo: sg }), onCorregir: r => setModal({ corregir: r }) }),
-                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, vehs: db.vehicles, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirRenovar: pedirRenovar, onRenovarAbierto: () => setPedirRenovar(false), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false), abrirAnterior: pedirAnterior, onAnteriorAbierto: () => setPedirAnterior(false) }),
+                vtab === 'contrato' && esGer && React.createElement(ContratoTab, { v: v, api: api, online: online, toast: toast, contratos: contratos, recargar: recargarContratos || (() => { }), hist: a.hist, records: db.records, onActa: ini => setModal({ entrega: ini }), abrirRenovar: pedirRenovar, onRenovarAbierto: () => setPedirRenovar(false), abrirTerminar: pedirTerminar, onTerminarAbierto: () => setPedirTerminar(false), abrirAnterior: pedirAnterior, onAnteriorAbierto: () => setPedirAnterior(false) }),
                 vtab === 'graficos' && React.createElement("div", { className: "grid lg:grid-cols-2 gap-5 items-start" },
                     React.createElement(PeriodosChart, { periodos: a.periodos }),
                     React.createElement("div", { ref: gastosRef },
@@ -7500,7 +7500,7 @@
         const [modoF, setModoF] = useState('escaneo');
         const [err, setErr] = useState('');
         const [busy, setBusy] = useState(false);
-        const texto = `Yo, ${firmante.trim() || '…'}, autorizo que esta firma se use como mi firma${d.arr.tipo === 'persona' ? '' : `, en representación de ${d.arr.nombre}`}, en los contratos de arrendamiento de sus unidades que se registren en esta aplicación.`;
+        const texto = `Yo, ${firmante.trim() || '…'}, autorizo que esta firma se use como mi firma${d.arr.tipo === 'persona' ? '' : `, en representación de ${d.arr.nombre}`}, en los contratos de arrendamiento y de alquiler venta de sus unidades que se registren en esta aplicación.`;
         const guardar = async () => {
             if (!firmante.trim())
                 return setErr('Escriba el nombre de quien firma.');
@@ -10466,7 +10466,7 @@
     /* ---------- Alquiler venta ----------
        30 dic 2026 (Jefferson): el modelo es SU contrato en papel («Contrato privado de alquiler – venta de vehículo»), con sus 9 cláusulas tal cual; solo cambian los datos.
        Se agregan al final las dos cláusulas que ya lleva el alquiler (firma electrónica y datos personales), porque se firma en la página.
-       Mismo flujo (firma, huella, celular, checklist, Drive): c.modalidad = 'venta', c.av = {precio, inicial, cuota, frec, salta} y c.dueno = quien vende. */
+       Mismo flujo (firma, huella, celular, checklist, Drive): c.modalidad = 'venta', c.av = {precio, inicial, cuota, frec, salta}. El dueño y su firma guardada salen de la ficha, como en el alquiler. */
     const esVenta = x => !!x && (x.modalidad === 'venta' || !!(x.datos && x.datos.c && x.datos.c.modalidad === 'venta'));
     const AV_FREC = [['diaria', 'Diario'], ['semanal', 'Semanal'], ['quincenal', 'Quincenal (cada 14 días)'], ['mensual', 'Mensual']];
     const AV_FREC_TXT = { diaria: 'diarias', semanal: 'semanales', quincenal: 'quincenales', mensual: 'mensuales' };
@@ -10539,7 +10539,6 @@
         return '';
     };
     const TITULO_VENTA = 'CONTRATO PRIVADO DE ALQUILER – VENTA DE VEHÍCULO';
-    const DOC_GERENTE = '07465802'; // la cláusula 9 dice «como representante legal de la empresa PAJOR SAC»: solo vale cuando vende él
     function clausulasVenta(d) {
         const V = k => String(d[k] == null ? '' : d[k]);
         const U = t => String(t == null ? '' : t);
@@ -10560,7 +10559,7 @@
             'CLÁUSULA 6.', 'En caso de incumplimiento de unas de las cláusulas anteriores y de no efectuar el pago respectivo por un plazo de 15 días, se anulará el presente contrato, y los pagos efectuados por EL ARRENDATARIO no serán devueltos y se considerará como pagos por el alquiler de vehículo, así mismo el propietario no asumirá ningún costo por la reparación del vehículo, y se anulará el presente contrato.',
             'CLÁUSULA 7.', 'A partir de la fecha, el propietario no se hará responsable de algunas actividades ilícitas que se pudiera cometer con el vehículo, asimismo de accidentes de tránsito que pueda ocasionar y daños a terceros.',
             'CLÁUSULA 8.', 'EL ARRENDATARIO será responsable de cualquier daño a terceros o pérdida de accesorios que sufra el vehículo durante el tiempo del contrato.',
-            'CLÁUSULA 9.', `A la cancelación del monto pactado en el presente documento, el propietario${docLimpio(arr.doc) === DOC_GERENTE ? ' como representante legal de la empresa PAJOR SAC' : ''} está en la obligación de realizar la transferencia notarial del vehículo a EL ARRENDATARIO, y dando por finalizado el presente documento.`,
+            'CLÁUSULA 9.', `A la cancelación del monto pactado en el presente documento, el propietario como representante legal de la empresa ${arr.tipo === 'persona' ? 'PAJOR SAC' : U(arr.nombre).toUpperCase()} está en la obligación de realizar la transferencia notarial del vehículo a EL ARRENDATARIO, y dando por finalizado el presente documento.`,
             'CLÁUSULA 10. FIRMA ELECTRÓNICA', base[base.length - 2][1],
             'CLÁUSULA 11. DATOS PERSONALES', base[base.length - 1][1],
             'A la firma del presente documento se hace entrega del vehículo en mención en buenas condiciones mecánicas y en buenas condiciones de funcionamiento para el uso que EL ARRENDATARIO desea efectuar.',
@@ -10568,17 +10567,10 @@
         ].map(x => ['', x]);
     }
     const clausulasContrato = d => d.av ? clausulasVenta(d) : clausulasAlquiler(d);
-    // Dueños ya registrados en las fichas: uno por documento, con sus datos más repetidos (para elegirlo sin escribir)
-    const duenosDeFichas = vehs => {
-        const g = {};
-        (vehs || []).forEach(x => { const r = x.ficha && x.ficha.arr; const k = r && docLimpio(r.doc); if (!k || !r.nombre || !r.domicilio || sinRepresentante(r))
-            return; const t = norm([r.nombre, r.domicilio].join('|')); g[k] = g[k] || {}; g[k][t] = g[k][t] || { n: 0, r }; g[k][t].n++; });
-        return Object.values(g).map(o => Object.values(o).sort((a, b) => b.n - a.n)[0].r).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    };
     if (typeof window !== 'undefined')
         window.__pruebaVenta = { ultima: a => fechaISO(avUltima(a)), fin: c => fechaISO(finDeContrato(c)), falta: c => avFalta(c), texto: s => textoContrato(s) };
     /* Casillas del alquiler venta en «Nuevo contrato» */
-    function CondicionesVenta({ c, setC, f, v, vehs }) {
+    function CondicionesVenta({ c, setC, f, v }) {
         const a = c.av || {}, L = avLimpio(a, c.inicio);
         const pon = p => setC(x => ({ ...x, av: { ...(x.av || {}), ...p } }));
         const listo = !avFalta(c);
@@ -10587,19 +10579,20 @@
         const Sel = (val, on, ops) => React.createElement("select", { value: val || '', onChange: e => on(e.target.value), className: inputCls },
             React.createElement("option", { value: "" }, "Elija\u2026"),
             ops.map(([k, l]) => React.createElement("option", { key: k, value: k }, l)));
-        const quien = c.dueno || f.arr;
-        const lista = duenosDeFichas(vehs).filter(r => docLimpio(r.doc) !== docLimpio(f.arr.doc));
-        const ops = [f.arr, ...lista];
+        const quien = f.arr;
         const otroDueno = v.propietario && quien.nombre && !norm(v.propietario).split(/[^a-z0-9ñ]+/).filter(Boolean).every(p => norm(quien.nombre).split(/[^a-z0-9ñ]+/).includes(p));
         return React.createElement("div", { className: "space-y-3", "data-t": "venta" },
-            React.createElement(Field, { label: "Due\u00F1o (quien vende)" },
-                React.createElement("select", { value: docLimpio(quien.doc), onChange: e => { const r = ops.find(o => docLimpio(o.doc) === e.target.value); setC(x => ({ ...x, dueno: r === f.arr ? undefined : r })); }, className: inputCls }, ops.map(o => React.createElement("option", { key: o.doc, value: docLimpio(o.doc) }, o.nombre)))),
-            React.createElement("p", { className: "text-sm text-slate-600 -mt-2", "data-t": "venta-dueno" },
+            React.createElement("p", { className: "text-sm rounded-lg bg-slate-50 border border-slate-200 p-2", "data-t": "venta-dueno" },
+                "Due\u00F1o: ",
+                React.createElement("b", null, quien.nombre),
+                " \u00B7 ",
                 quien.tipo === 'persona' ? 'DNI' : 'RUC',
                 " ",
                 quien.doc,
                 " \u00B7 ",
-                quien.domicilio),
+                quien.domicilio,
+                React.createElement("br", null),
+                React.createElement("span", { className: "text-slate-600" }, "Sale solo de la ficha contractual, igual que en el alquiler.")),
             otroDueno && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-aviso" },
                 "El propietario registrado es ",
                 React.createElement("b", null, v.propietario),
@@ -10639,7 +10632,7 @@
                 ". Terminar\u00EDa hacia el ",
                 fLargaMay(avFin(L)).toLowerCase(),
                 ". ",
-                React.createElement("span", { className: "block" }, "Es un c\u00E1lculo para usted: no sale en el contrato.")),
+                React.createElement("span", { className: "block" }, "Es un c\u00E1lculo: no sale en las cl\u00E1usulas, solo como vigencia en la constancia.")),
             [a.inicial, a.cuota].some(x => avN(x) >= 2000) && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-banco" }, "Los pagos de S/ 2,000 o m\u00E1s deben hacerse por banco, no en efectivo (regla de SUNAT)."),
             c.garAnt && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2" },
                 "Tiene ",
@@ -12318,7 +12311,7 @@
                 err && React.createElement("p", { className: "text-red-700 font-semibold" }, err),
                 React.createElement(Btn, { className: "w-full", onClick: guardar, disabled: busy }, busy ? 'Guardando…' : 'Guardar'))));
     }
-    function ContratoTab({ v, vehs, api, online, toast, contratos, recargar, hist, onActa, records, abrirRenovar, onRenovarAbierto, abrirTerminar, onTerminarAbierto, abrirAnterior, onAnteriorAbierto }) {
+    function ContratoTab({ v, api, online, toast, contratos, recargar, hist, onActa, records, abrirRenovar, onRenovarAbierto, abrirTerminar, onTerminarAbierto, abrirAnterior, onAnteriorAbierto }) {
         const [ficha, setFicha] = useState(false);
         const [flujo, setFlujo] = useState(null);
         const [terminar, setTerminar] = useState(null);
@@ -12566,7 +12559,7 @@
             transferir && React.createElement(TransferirForm, { v: v, ct: transferir, records: records, onClose: () => setTransferir(null), onDone: async (t) => { await cerrarContrato(transferir, t, true, v, api, recargar); setTransferir(null); toast('Transferencia registrada. Ahora retire la unidad de la flota.'); } }),
             anterior && React.createElement(ContratoAnteriorForm, { v: v, todos: contratos, api: api, toast: toast, onClose: () => setAnterior(false), onNuevo: () => { setAnterior(false); nuevo(null); }, onDone: ct => { setAnterior(false); toast(`Contrato anterior registrado (${ct.codigo})`); recargar(); } }),
             ficha && React.createElement(FichaForm, { v: v, online: online, toast: toast, onClose: () => setFicha(false), onSave: patch => { api.editVehicle(v.placa, patch); setFicha(false); toast('Ficha guardada'); } }),
-            flujo && React.createElement(FlujoContrato, { v: v, vehs: vehs, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
+            flujo && React.createElement(FlujoContrato, { v: v, api: api, toast: toast, renov: flujo.renov, id: flujo.id, contratos: mios, todos: contratos || [], records: records || [], onClose: () => { setFlujo(null); recargar(); }, onActa: onActa ? () => { setFlujo(null); recargar(); onActa({ modo: 'entrega' }); } : null })));
     }
     /* ---------- Flujo: datos → firma del arrendador → firma del conductor → listo ---------- */
     const DOCS_COND = [['dniA', 'DNI · frente'], ['dniR', 'DNI · reverso'], ['licA', 'Licencia · frente'], ['licR', 'Licencia · reverso']];
@@ -13001,7 +12994,7 @@
                 d.dias == null ? 'sin fecha registrada' : d.dias < 0 ? `vencido desde el ${fCorta(d.fecha)}` : d.dias === 0 ? 'vence hoy' : `vence el ${fCorta(d.fecha)}`))),
             mal.length > 0 && React.createElement("p", { className: "mt-1" }, "Renu\u00E9velo o corrija su fecha en el Resumen del veh\u00EDculo. Puede seguir con el contrato.")));
     }
-    function FlujoContrato({ v, vehs, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
+    function FlujoContrato({ v, api, toast, renov, id, contratos, todos, records, onClose, onActa }) {
         const [nuevoCond, setNuevoCond] = useState(false);
         const f = fichaVacia(v);
         // Renovación: toma lo último guardado aparte (día libre, nacimiento, celular nuevo y renta vigente al terminar), no solo lo del contrato anterior
@@ -13055,15 +13048,13 @@
         useEffect(() => { if (paso !== 'datos' || !esVenta(c))
             return; const h = new Date(), hISO = fechaISO(h); if (c.inicio === hISO && (c.diaMano || Number(c.dia) === h.getDay()))
             return; setC(x => ({ ...x, inicio: hISO, ...(x.diaMano ? {} : { dia: h.getDay() }) })); }, [paso, c.modalidad, c.inicio, c.dia, c.diaMano]);
-        useEffect(() => { if (paso === 'arrendador' && row && esVenta(row))
-            setNombreA(firmanteArr(row.datos.arr)); }, [paso, row && row.id]);
         const [firmaA, setFirmaA] = useState(null);
         const [nombreA, setNombreA] = useState(firmanteArr(f.arr));
         const [guardada, setGuardada] = useState(null);
         const [aMano, setAMano] = useState(false);
         const [guardarFirma, setGuardarFirma] = useState(false);
         const [tablaFirmas, setTablaFirmas] = useState(false);
-        useEffect(() => { if (paso === 'arrendador' && row && !esVenta(row))
+        useEffect(() => { if (paso === 'arrendador' && row)
             cargarFirmasDueno().then(fs => { setTablaFirmas(true); setGuardada(firmaGuardadaDe(fs, row.datos.arr)); }).catch(() => { }); }, [paso, row && row.id]);
         const [dniConf, setDniConf] = useState('');
         const [acepto, setAcepto] = useState(false);
@@ -13153,8 +13144,7 @@
         } setRow(data); setC(data.datos.c); setVerif(data.datos.verif || null); setDocs(data.datos.docs || {}); setPaso(data.firma_arrendador ? 'entregar' : 'datos'); }); }, []);
         useEffect(() => { if (paso === 'conductor' && !abierto)
             setAbierto(new Date().toISOString()); }, [paso]);
-        const arrC = esVenta(c) && c.dueno ? c.dueno : f.arr;
-        const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: arrC, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia), ...(esVenta(c) ? { renta: 0, garantia: 0, horario: '8 am a 12 pm', av: avLimpio(c.av || {}, c.inicio), plazo: avLimpio(c.av || {}, c.inicio).nCuotas, finCorte: undefined, usarCorte: undefined, garAnt: null, garEntrega: undefined, garPrev: undefined, garComp: undefined } : { modalidad: undefined, av: undefined, dueno: undefined, diaMano: undefined }) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
+        const snap = () => ({ u: { placa: v.placa, marca: v.marca, modelo: v.modelo, anio: v.anio, color: v.color, motor: f.motor, serie: f.serie }, arr: f.arr, c: { ...c, nombre: c.nombre.trim().toUpperCase(), domicilio: c.domicilio.trim().toUpperCase(), renta: Number(c.renta), garantia: Number(c.garantia), plazo: Number(c.plazo), dia: Number(c.dia), ...(esVenta(c) ? { renta: 0, garantia: 0, horario: '8 am a 12 pm', av: avLimpio(c.av || {}, c.inicio), plazo: avLimpio(c.av || {}, c.inicio).nCuotas, finCorte: undefined, usarCorte: undefined, garAnt: null, garEntrega: undefined, garPrev: undefined, garComp: undefined } : { modalidad: undefined, av: undefined, diaMano: undefined }) }, km: v.kmActual, ...(verif ? { verif } : {}), docs });
         const s = row ? row.datos : snap();
         const texto = useMemo(() => { try {
             return textoContrato(row ? row.datos : snap());
@@ -13191,7 +13181,7 @@
             const ocupa = ctDeOtroConductor(todos, v.placa, c.dni);
             if (ocupa)
                 return otroConductorTxt(ocupa);
-            if (sinRepresentante(arrC))
+            if (sinRepresentante(f.arr))
                 return FALTA_REP;
             if (!c.civil)
                 return 'Elija el estado civil del conductor.';
@@ -13288,7 +13278,7 @@
                 if (!conGuardada && guardarFirma && !guardada) {
                     const a = row.datos.arr;
                     const quien = nombreA.trim().split(' · ')[0].toUpperCase();
-                    const aut = `Yo, ${quien}, autorizo que esta firma se use como mi firma${a.tipo === 'persona' ? '' : `, en representación de ${a.nombre}`}, en los contratos de arrendamiento de sus unidades que se registren en esta aplicación.`;
+                    const aut = `Yo, ${quien}, autorizo que esta firma se use como mi firma${a.tipo === 'persona' ? '' : `, en representación de ${a.nombre}`}, en los contratos de arrendamiento y de alquiler venta de sus unidades que se registren en esta aplicación.`;
                     const r = await sb.from('firmas_dueno').insert({ doc: docLimpio(a.doc), dueno: a.nombre, firmante: quien, img, autoriza: aut });
                     toast(r.error ? 'El contrato quedó firmado, pero no se pudo guardar la firma para después.' : `Firma de ${a.nombre} guardada para sus próximos contratos.`);
                 }
@@ -13535,7 +13525,7 @@
                     React.createElement(DocsConductor, { docs: docs, setDocs: setDocs, placa: v.placa, dni: c.dni, toast: toast })),
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement("h3", { className: "font-display font-extrabold" }, "Condiciones"),
-                    esVenta(c) ? React.createElement(CondicionesVenta, { c: c, setC: setC, f: f, v: v, vehs: vehs }) : React.createElement(React.Fragment, null,
+                    esVenta(c) ? React.createElement(CondicionesVenta, { c: c, setC: setC, f: f, v: v }) : React.createElement(React.Fragment, null,
                         React.createElement("div", { className: "grid grid-cols-2 gap-3" },
                             React.createElement(Field, { label: "Renta diaria (S/)" },
                                 React.createElement("input", { inputMode: "decimal", value: c.renta, onChange: e => setC({ ...c, renta: e.target.value.replace(/[^\d]/g, '') }), className: inputCls })),
@@ -13633,7 +13623,7 @@
                         React.createElement(TextoContrato, { texto: texto }))),
                 React.createElement(Btn, { className: "w-full text-lg", onClick: guardarBorrador, disabled: !!busy },
                     "Siguiente: firma de ",
-                    arrC.nombre || 'Pajor',
+                    f.arr.nombre || 'Pajor',
                     " \u2192")),
             paso === 'arrendador' && row && React.createElement(React.Fragment, null,
                 React.createElement("p", { className: "text-slate-700" }, "Firma quien representa al arrendador. Al firmar, el texto del contrato queda fijo: ya no se puede cambiar."),
@@ -13641,7 +13631,6 @@
                 React.createElement("section", { className: "bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3" },
                     React.createElement(Field, { label: "Nombre de quien firma" },
                         React.createElement("input", { value: nombreA, onChange: e => setNombreA(e.target.value), className: inputCls })),
-                    esVenta(row) && React.createElement("p", { className: "text-sm rounded-lg bg-amber-50 border border-amber-300 text-amber-950 p-2", "data-t": "venta-firma" }, "Es la venta de un veh\u00EDculo: la firma guardada solo autoriza alquileres. Aqu\u00ED debe firmar en persona."),
                     guardada && !aMano ? React.createElement("div", { className: "space-y-2" },
                         React.createElement("div", { className: "rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 flex items-center gap-3" },
                             React.createElement("img", { src: guardada.img, alt: "Firma guardada", className: "h-16 bg-white rounded border" }),
