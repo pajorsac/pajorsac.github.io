@@ -2528,8 +2528,9 @@
        en window.__COB_BASE, y guarda lo que el módulo cambie: cada pago, deuda, cuenta y línea del historial es una fila propia de la tabla
        "cobranzas" (dos personas a la vez no se pisan; la base no deja borrar pagos ni cuentas). Lo guardado aparte de los contratos firmados
        (día libre, nacimiento, celular nuevo y renta nueva: filas ctr:) se une aquí a cada contrato; esas filas no se le pasan al módulo.
-       Mientras se prueba (hasta el inicio oficial), solo la ve Jefferson y solo en la base del Sr. Oscar. */
-    const cobVisible = email => BASE_ID === 'oscar' && /^jefferson@/i.test(email || '');
+       Mientras se prueba (hasta el inicio oficial) la ven solo los de COB_VEN, en cada base. */
+    const COB_VEN = { oscar: ['jefferson'], minaya: ['jefferson'] }; // 31 dic 2026: quién ve Cobranzas en cada base (lo que va antes de la @); '*' = todos los de esa base
+    const cobVisible = email => { const l = COB_VEN[BASE_ID] || [], u = String(email || '').toLowerCase().split('@')[0]; return !!u && (l.includes('*') || l.includes(u)); };
     async function leerTodo(q) { const out = []; for (let i = 0;; i += 1000) {
         const { data, error } = await q().range(i, i + 999);
         if (error)
