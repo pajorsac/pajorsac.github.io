@@ -1646,8 +1646,9 @@ const COB_EXTRA = { ajustes: 'Ajustes de Cobranzas', guia: 'Guía de Cobranzas' 
    en window.__COB_BASE, y guarda lo que el módulo cambie: cada pago, deuda, cuenta y línea del historial es una fila propia de la tabla
    "cobranzas" (dos personas a la vez no se pisan; la base no deja borrar pagos ni cuentas). Lo guardado aparte de los contratos firmados
    (día libre, nacimiento, celular nuevo y renta nueva: filas ctr:) se une aquí a cada contrato; esas filas no se le pasan al módulo.
-   Mientras se prueba (hasta el inicio oficial), solo la ve Jefferson y solo en la base del Sr. Oscar. */
-const cobVisible = email => BASE_ID === 'oscar' && /^jefferson@/i.test(email || '');
+   Mientras se prueba (hasta el inicio oficial) la ven solo los de COB_VEN, en cada base. */
+const COB_VEN = { oscar: ['jefferson'], minaya: ['jefferson'] }; // 31 dic 2026: quién ve Cobranzas en cada base (lo que va antes de la @); '*' = todos los de esa base
+const cobVisible = email => { const l = COB_VEN[BASE_ID] || [], u = String(email || '').toLowerCase().split('@')[0]; return !!u && (l.includes('*') || l.includes(u)); };
 async function leerTodo(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000) return out; } }
 /* ---------- Kardex del almacén (paso 1, 28 dic 2026) ----------
    El almacén es del Sr. Minaya: vive solo en su base (tablas kardex_*). Paso 1: productos y conteo inicial. Paso 2: compras y devoluciones al proveedor (KdxCompra). Paso 3: salidas (KdxSalida), que crean solas el mantenimiento del auto. Paso 4: avisos y reportes (KdxReportes). Paso 5: conteo mensual (KdxConteo).
