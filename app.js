@@ -1170,6 +1170,59 @@
     const regTxt = r => r.registradoEn && dayKey(r.registradoEn) !== dayKey(r.fecha) ? ` · registrado el ${fCorta(r.registradoEn)} ${new Date(r.registradoEn).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}` : '';
     const rToDb = r => { const { id, placa, tipo, fecha, km, conductor, registradoPor, registradoEn, ...datos } = r; return { id, placa, tipo, fecha, km: typeof km === 'number' ? Math.round(km) : null, conductor: conductor || null, datos }; };
     const rFromDb = r => ({ ...(r.datos || {}), id: r.id, placa: r.placa, tipo: r.tipo, fecha: r.fecha, ...(r.km != null ? { km: r.km } : {}), conductor: r.conductor || '', registradoPor: r.registrado_por || '', ...(r.created_at ? { registradoEn: r.created_at } : {}) });
+    /* 31 dic 2026 (AUT-567): de un vehículo se envía SOLO lo que cambió, no la fila entera. Antes, un equipo con la copia vieja borraba lo que otro acababa de guardar.
+       camb = { set: {columna: valor}, sub: {docs|componentes|fotos|ficha: { set: {clave: valor}, del: [clave] }} }: las casillas agrupadas se unen con lo que haya en el servidor en ese momento. */
+    const COL_GRUPO = ['docs', 'componentes', 'fotos', 'ficha'];
+    const igualDato = (a, b) => {
+        if (a === b)
+            return true;
+        if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+            return false;
+        return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => igualDato(a[k], b[k]));
+    };
+    const cambiosV = (antes, ahora) => {
+        const set = {}, sub = {};
+        Object.keys(ahora).forEach(c => {
+            if (igualDato(antes[c], ahora[c]))
+                return;
+            if (!COL_GRUPO.includes(c)) {
+                set[c] = ahora[c];
+                return;
+            }
+            const a = antes[c] || {}, b = ahora[c] || {}, g = { set: {}, del: [] };
+            new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if (igualDato(a[k], b[k]))
+                return; if (b[k] === undefined)
+                g.del.push(k);
+            else
+                g.set[k] = b[k]; });
+            sub[c] = g;
+        });
+        return Object.keys(set).length || Object.keys(sub).length ? { set, sub } : null;
+    };
+    const ponerCambiosV = (fila, camb) => { const o = { ...camb.set }; Object.keys(camb.sub).forEach(c => { const g = { ...(fila[c] || {}), ...camb.sub[c].set }; camb.sub[c].del.forEach(k => { delete g[k]; }); o[c] = g; }); return o; };
+    const unirCambiosV = (x, y) => {
+        const sub = { ...x.sub };
+        Object.keys(y.sub).forEach(c => { const a = sub[c] || { set: {}, del: [] }, b = y.sub[c], set = { ...a.set, ...b.set }; b.del.forEach(k => { delete set[k]; }); sub[c] = { set, del: [...new Set([...a.del.filter(k => !(k in b.set)), ...b.del])] }; });
+        return { set: { ...x.set, ...y.set }, sub };
+    };
+    if (typeof window !== 'undefined')
+        window.__pruebaCola = { cambiosV, ponerCambiosV, unirCambiosV };
+    async function enviarVehiculo(op) {
+        if (!op.camb)
+            return sb.from('vehiculos').upsert(op.row); // unidad nueva (o un cambio que quedó en cola con la versión anterior)
+        const placa = op.row.placa, grupos = Object.keys(op.camb.sub), noEsta = { error: { message: `no se encontró la unidad ${placa}. Actualice la página.` } };
+        let fila = {};
+        if (grupos.length) {
+            const cur = await sb.from('vehiculos').select(grupos.join(',')).eq('placa', placa).maybeSingle();
+            if (cur.error)
+                return cur;
+            if (!cur.data)
+                return noEsta;
+            fila = cur.data;
+        }
+        const res = await sb.from('vehiculos').update(ponerCambiosV(fila, op.camb)).eq('placa', placa).select('placa');
+        return res.error || (res.data && res.data.length) ? res : noEsta;
+    }
     let outbox = cacheGet(OUTBOX_KEY) || [];
     let flushing = false;
     let onFlushed = null;
@@ -1185,7 +1238,7 @@
             const i = outbox.findIndex(o => o.k === op.k);
             if (i >= 0) {
                 const prevT = outbox[i].t;
-                outbox[i] = prevT === 'rnew' && op.t === 'rupd' ? { ...op, t: 'rnew' } : op;
+                outbox[i] = prevT === 'rnew' && op.t === 'rupd' ? { ...op, t: 'rnew' } : prevT === 'v' && op.camb ? { ...op, camb: outbox[i].camb && unirCambiosV(outbox[i].camb, op.camb) } : op;
             }
             else
                 outbox.push(op);
@@ -1204,7 +1257,7 @@
                 let res;
                 try {
                     if (op.t === 'v')
-                        res = await sb.from('vehiculos').upsert(op.row);
+                        res = await enviarVehiculo(op);
                     else if (op.t === 'vdel')
                         res = await sb.from('vehiculos').update({ activo: false }).eq('placa', op.placa);
                     else if (op.t === 'rnew') {
@@ -1239,7 +1292,11 @@
                     if (onSyncError)
                         onSyncError(op, res.error);
                 }
-                outbox.shift();
+                // si mientras se enviaba hubo otro cambio de lo mismo, ese cambio sigue en la cola y se envía a continuación
+                if (outbox[0] === op)
+                    outbox.shift();
+                else if (outbox[0] && op.t === 'rnew' && !res.error && outbox[0].t === 'rnew')
+                    outbox[0] = { ...outbox[0], t: 'rupd' };
                 saveOutbox();
             }
         }
@@ -1254,8 +1311,9 @@
         const ops = [];
         const pv = new Map(p.vehicles.map(v => [v.placa, v]));
         const nv = new Set();
-        n.vehicles.forEach(v => { nv.add(v.placa); if (pv.get(v.placa) !== v)
-            ops.push({ k: 'v:' + v.placa, t: 'v', row: vToDb(v) }); });
+        n.vehicles.forEach(v => { nv.add(v.placa); const a = pv.get(v.placa); if (a === v)
+            return; const row = vToDb(v), camb = a ? cambiosV(vToDb(a), row) : null; if (!a || camb)
+            ops.push({ k: 'v:' + v.placa, t: 'v', row, ...(camb ? { camb } : {}) }); });
         p.vehicles.forEach(v => { if (!nv.has(v.placa))
             ops.push({ k: 'v:' + v.placa, t: 'vdel', placa: v.placa }); });
         const pr = new Map(p.records.map(r => [r.id, r]));
@@ -1267,12 +1325,17 @@
         let vehicles = d.vehicles.slice(), records = d.records.slice();
         outbox.forEach(op => {
             if (op.t === 'v') {
-                const v = vFromDb(op.row);
-                const i = vehicles.findIndex(x => x.placa === v.placa);
-                if (i >= 0)
-                    vehicles[i] = v;
+                const i = vehicles.findIndex(x => x.placa === op.row.placa);
+                if (op.camb) {
+                    if (i >= 0) {
+                        const f = vToDb(vehicles[i]);
+                        vehicles[i] = vFromDb({ ...f, ...ponerCambiosV(f, op.camb) });
+                    }
+                }
+                else if (i >= 0)
+                    vehicles[i] = vFromDb(op.row);
                 else
-                    vehicles.push(v);
+                    vehicles.push(vFromDb(op.row));
             }
             else if (op.t === 'vdel')
                 vehicles = vehicles.filter(x => x.placa !== op.placa);
